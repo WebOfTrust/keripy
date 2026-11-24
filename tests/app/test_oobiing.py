@@ -1048,3 +1048,14 @@ def test_oobi_resolves_when_its_replies_precede_the_signers_kel():
 
         assert ctl.pre in dst.kevers
         assert robr.state == Result.resolved
+
+
+def test_error_status_does_not_downgrade_a_resolved_oobi():
+    with openHby(name="oobi-src-down500") as src, openHby(name="oobi-dst-down500") as dst:
+        pre, stream = _witnessOobi(src, "wit")
+        oobiery = Oobiery(hby=dst)
+        url = f"http://127.0.0.1:5555/oobi/{pre}/controller"
+
+        assert _answerOobi(oobiery, dst, url, _cesr(stream)).state == Result.resolved
+        robr = _answerOobi(oobiery, dst, url, dict(status=500, body=b"", headers={}))
+        assert robr.state == Result.resolved
