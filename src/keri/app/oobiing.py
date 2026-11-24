@@ -439,7 +439,10 @@ class Oobiery:
         There should be only one OOBIERY that minds the OOBI table, this should read from the table like an escrow"""
         for (url,), obr in self.hby.db.oobis.getTopItemIter():
             try:
-                # Don't process OOBIs we've already resolved or are in escrow being retried
+                # Skip only an OOBI that is resolved and also waiting in the retry escrow.
+                # A resolved OOBI queued again is fetched again: that is how a caller
+                # refreshes its key state, as KERIA's POST /oobis and config OOBIs at boot do.
+                # recordVerdict keeps a failed refresh from undoing the resolved verdict.
                 if ((fnd := self.hby.db.roobi.get(keys=(url,))) is not None and fnd.state == Result.resolved) and \
                         self.hby.db.eoobi.get(keys=(url,)) is not None:
                     logging.info(f"OOBI {url} already resolved, skipping")
