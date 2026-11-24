@@ -491,14 +491,21 @@ class Oobiery:
     # state of an OOBI waiting in the retry escrow for its escrowed events
     Escrowed = "escrowed"
 
-    def judgeAnswer(self, obr, body):
+    # reply routes an OOBI answer carries that escrow when they precede their signer's KEL
+    ReplyRoutes = ("/end/role/add", "/end/role/cut", "/loc/scheme")
+
+    def judgeAnswer(self, obr, body, aid=None):
         """Return why a parsed CESR OOBI answer left the OOBI unresolved, or None.
 
         The parser logs and discards what it cannot extract or verify, so success is judged
-        by what the answer left in the database: key state for the AID the OOBI names, and
-        for an OOBI naming an endpoint eid, a location for that endpoint. An empty answer
-        never resolves. An OOBI that names no AID (a blind introduction answered without a
-        KERI-AID header) has no further check.
+        by what the answer left in the database, and an answer resolves only when a check
+        passes. It needs key state for the AID the OOBI names. When the OOBI names an
+        endpoint eid in a role, the AID must have authorized that eid in the role, and the
+        eid must have a location. A witness is authorized by the AID's key state, and any
+        other role by an end-role authorization. A witness OOBI that names no eid must
+        locate at least one of the AID's witnesses. An empty answer never resolves, nor does
+        a blind introduction whose answer names no AID. A data OOBI whose SAID names an
+        artifact other than an AID is not judged as a KEL.
 
         Limitation: key state already held before the answer satisfies the check, so an
         answer to a re-resolved OOBI that was discarded cannot be told from one that had
@@ -507,6 +514,7 @@ class Oobiery:
         Parameters:
             obr (OobiRecord): record of the OOBI whose answer was just parsed
             body (bytes): the answer as received
+            aid (str|None): AID to judge the answer by, when the OOBI's record names none
 
         Returns:
             str|None: reason the OOBI is unresolved, or None when it resolved
@@ -514,14 +522,71 @@ class Oobiery:
         if not body:
             return "answer was empty"
 
-        if obr.cid and obr.cid not in self.hby.kevers:
-            return f"answer gave no key state for {obr.cid}"
+        aid = obr.cid or aid
+        if not aid:
+            if obr.said:  # a data OOBI naming an artifact other than an AID
+                return None
+            return "answer named no AID"
 
-        if obr.eid and not any(
-                loc.url for _, loc in self.hby.db.locs.getTopItemIter(keys=(obr.eid, ""))):
-            return f"answer gave no location for {obr.role} {obr.eid}"
+        if aid not in self.hby.kevers:
+            return f"answer gave no key state for {aid}"
+
+        if obr.eid:
+            if not self.isAuthorized(aid, obr.role, obr.eid):
+                return f"{aid} has not authorized {obr.eid} as its {obr.role}"
+            if not self.isLocated(obr.eid):
+                return f"answer gave no location for {obr.role} {obr.eid}"
+
+        elif obr.role == Roles.witness and not any(
+                self.isLocated(wit) for wit in self.hby.kevers[aid].wits):
+            return f"answer gave no location for any witness of {aid}"
 
         return None
+
+    def isAuthorized(self, cid, role, eid):
+        """Return whether cid has authorized eid as its endpoint in role.
+
+        Parameters:
+            cid (str): qb64 identifier prefix of the controller
+            role (str): endpoint role the OOBI names
+            eid (str): qb64 identifier prefix of the endpoint provider
+        """
+        if role == Roles.witness:
+            return eid in self.hby.kevers[cid].wits
+        if role == Roles.controller and eid == cid:
+            return True
+        end = self.hby.db.ends.get(keys=(cid, role, eid))
+        return bool(end and end.allowed)
+
+    def isLocated(self, eid):
+        """Return whether eid has an accepted location for any scheme.
+
+        Parameters:
+            eid (str): qb64 identifier prefix of the endpoint provider
+        """
+        return any(loc.url for _, loc in self.hby.db.locs.getTopItemIter(keys=(eid, "")))
+
+    def countEscrowedReplies(self):
+        """Return how many replies on the routes an OOBI answer carries wait in the reply
+        escrow for their signer's key state."""
+        return sum(1 for route in self.ReplyRoutes
+                   for _ in self.hby.db.rpes.getTopItemIter(keys=(route,)))
+
+    def recordVerdict(self, url, obr):
+        """Record obr as the verdict on the OOBI at url, unless obr failed and the OOBI is
+        already resolved. A resolved OOBI is fetched again to refresh key state, and a
+        failed refresh doesn't undo key state already accepted.
+
+        Parameters:
+            url (str): the OOBI
+            obr (OobiRecord): record carrying the new verdict in its state
+        """
+        prior = self.hby.db.roobi.get(keys=(url,))
+        if (obr.state != Result.resolved and prior is not None
+                and prior.state == Result.resolved):
+            logger.error("OOBI %s: a refresh failed, keeping its resolved verdict", url)
+            return
+        self.hby.db.roobi.pin(keys=(url,), val=obr)
 
     def countEscrowed(self, pre):
         """Return how many events of pre are held in event escrows, whose key state may yet
@@ -557,7 +622,7 @@ class Oobiery:
                     print("invalid status for oobi response: {}".format(response["status"]))
                     self.hby.db.coobi.rem(keys=(url,))
                     obr.state = Result.failed
-                    self.hby.db.roobi.pin(keys=(url,), val=obr)
+                    self.recordVerdict(url, obr)
 
                 elif response["headers"]["Content-Type"] in (
                     CESR_CONTENT_TYPE,
@@ -575,6 +640,7 @@ class Oobiery:
                               if obr.cid is None else None)
                     before = {pre: (pre in self.hby.kevers, self.countEscrowed(pre))
                               for pre in (obr.cid, obr.said, header) if pre}
+                    rbefore = self.countEscrowedReplies()
                     self.parser.version = self.version
                     self.parser.parse(ims=bytearray(body))
 
@@ -583,45 +649,68 @@ class Oobiery:
                         return ((pre in self.hby.kevers and not held)
                                 or self.countEscrowed(pre) > escrowed)
 
+                    judged = None  # AID the answer is judged by when the record names none
                     if obr.cid is None and obr.said and (obr.said in self.hby.kevers
                                                          or delivered(obr.said)):
                         # /oobi/{aid} matches the data-OOBI pattern, so its AID arrives as
                         # obr.said. Judge the answer as that AID's KEL only when the SAID
                         # proves to be an AID, since a data OOBI may name another artifact.
                         obr.cid = obr.said
-                    elif obr.cid is None and header and not before[header][0]:
+                    elif obr.cid is None and header:
                         # The header is unsigned, so it may only name the AID of an OOBI
-                        # whose URL names none, never replace the one the URL names, and
-                        # never bind an alias to an AID already held.
-                        obr.cid = header
+                        # whose URL names none, never replace the one the URL names. It
+                        # binds an alias only to an AID this answer delivered: one already
+                        # held judges the answer but stays out of the record.
+                        if before[header][0]:
+                            judged = header
+                        else:
+                            obr.cid = header
 
+                    aid = obr.cid or judged
                     self.hby.db.coobi.rem(keys=(url,))
-                    reason = self.judgeAnswer(obr, body)
-                    if reason is not None and body and obr.cid and obr.cid not in self.hby.kevers:
-                        self.parser.kvy.processEscrows()  # what escrowed may complete now
-                        if obr.cid in self.hby.kevers:
-                            reason = self.judgeAnswer(obr, body)
-                        elif obr.state != self.Escrowed and delivered(obr.cid):
-                            # this answer's events escrowed: not failed yet. Retry once
-                            # after RetryDelay, by when receipts or seals may have arrived.
-                            logger.info("OOBI %s: events of %s escrowed, will retry",
-                                        url, obr.cid)
-                            obr.state = self.Escrowed
-                            obr.date = toIso8601(nowUTC())
-                            self.hby.db.eoobi.pin(keys=(url,), val=obr)
-                            continue
-                        elif obr.state == self.Escrowed:
-                            reason = f"events of {obr.cid} still escrowed after a retry"
+                    reason = self.judgeAnswer(obr, body, aid=aid)
+                    if reason is not None and body and aid:
+                        # Escrow processing is global, so run it only for what this answer
+                        # escrowed itself, or on the retry an earlier escrowed answer earned.
+                        # Kevery first: escrowed replies may be signed by the AID whose
+                        # events it accepts.
+                        retried = obr.state == self.Escrowed
+                        rerun = False
+                        if aid not in self.hby.kevers and (retried or delivered(aid)):
+                            self.parser.kvy.processEscrows()
+                            rerun = True
+                        if self.countEscrowedReplies() > rbefore or (retried and rerun):
+                            self.parser.rvy.processEscrowReply()
+                            rerun = True
+                        if rerun:
+                            reason = self.judgeAnswer(obr, body, aid=aid)
+
+                        if reason is not None and aid not in self.hby.kevers:
+                            if not retried and delivered(aid):
+                                # this answer's events escrowed: not failed yet. Retry once
+                                # after RetryDelay, by when receipts or seals may have arrived.
+                                logger.info("OOBI %s: events of %s escrowed, will retry",
+                                            url, aid)
+                                obr.state = self.Escrowed
+                                obr.date = toIso8601(nowUTC())
+                                self.hby.db.eoobi.pin(keys=(url,), val=obr)
+                                continue
+                            elif retried:
+                                reason = f"events of {aid} still escrowed after a retry"
 
                     self.hby.db.eoobi.rem(keys=(url,))
                     if reason is None:
-                        if obr.oobialias is not None and obr.cid:
+                        # An answer for an AID already held proves nothing new, so it can't
+                        # rename that AID's contact or repoint the contact's OOBI.
+                        if (obr.oobialias is not None and obr.cid
+                                and not (before[obr.cid][0]
+                                         and self.org.get(obr.cid) is not None)):
                             self.org.update(pre=obr.cid, data=dict(alias=obr.oobialias, oobi=url))
                         obr.state = Result.resolved
                     else:
                         logger.error("OOBI %s did not resolve: %s", url, reason)
                         obr.state = Result.failed
-                    self.hby.db.roobi.pin(keys=(url,), val=obr)
+                    self.recordVerdict(url, obr)
 
                 elif response["headers"]["Content-Type"] == "application/schema+json":  # Schema response to data OOBI
                     try:
@@ -637,7 +726,7 @@ class Oobiery:
 
                     obr.state = result
                     self.hby.db.coobi.rem(keys=(url,))
-                    self.hby.db.roobi.pin(keys=(url,), val=obr)
+                    self.recordVerdict(url, obr)
 
                 elif response["headers"]["Content-Type"].startswith("application/json"):  # Unsigned rpy OOBI or Schema
 
@@ -651,7 +740,7 @@ class Oobiery:
 
                         obr.state = result
                         self.hby.db.coobi.rem(keys=(url,))
-                        self.hby.db.roobi.pin(keys=(url,), val=obr)
+                        self.recordVerdict(url, obr)
                         continue
 
                     except (ValidationError, ValueError):
@@ -662,12 +751,12 @@ class Oobiery:
                     except ValueError:
                         obr.state = Result.failed
                         self.hby.db.coobi.rem(keys=(url,))
-                        self.hby.db.roobi.pin(keys=(url,), val=obr)
+                        self.recordVerdict(url, obr)
                         continue
                     if not serder.ked['t'] == Ilks.rpy:
                         obr.state = Result.failed
                         self.hby.db.coobi.rem(keys=(url,))
-                        self.hby.db.roobi.pin(keys=(url,), val=obr)
+                        self.recordVerdict(url, obr)
 
                     elif serder.ked['r'] in ('/oobi/witness', '/oobi/controller'):
                         self.processMultiOobiRpy(url, serder, obr)
@@ -675,12 +764,12 @@ class Oobiery:
                     else:
                         obr.state = Result.failed
                         self.hby.db.coobi.rem(keys=(url,))
-                        self.hby.db.roobi.pin(keys=(url,), val=obr)
+                        self.recordVerdict(url, obr)
 
                 else:
                     self.hby.db.coobi.rem(keys=(url,))
                     obr.state = Result.failed
-                    self.hby.db.roobi.pin(keys=(url,), val=obr)
+                    self.recordVerdict(url, obr)
                     logger.error("invalid content type for oobi response: {}"
                                  .format(response["headers"]["Content-Type"]))
 
@@ -702,7 +791,7 @@ class Oobiery:
             if complete:
                 obr.state = result
                 self.hby.db.coobi.rem(keys=(url,))
-                self.hby.db.roobi.pin(keys=(url,), val=obr)
+                self.recordVerdict(url, obr)
 
     def processRetries(self):
         """ Process Client responses by parsing the messages and removing the client/doer"""
