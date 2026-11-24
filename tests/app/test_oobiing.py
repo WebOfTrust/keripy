@@ -887,3 +887,164 @@ def test_unsigned_header_cannot_bind_a_blind_oobi_alias_to_an_aid_already_held()
                     _cesr(stream, **{OOBI_AID_HEADER: held}), alias="bank")
 
         assert oobiery.org.get(held) is None
+
+
+def _agentOobi(hby, authorize, role=Roles.agent, url="http://127.0.0.1:5557"):
+    """Return (cid, eid, stream): a controller's KEL and the location an endpoint eid signed
+    for itself, with the controller's authorization of eid in role only when authorize."""
+    ctl = hby.makeHab(name="ctl", isith="1", icount=1, transferable=False)
+    agent = hby.makeHab(name="agent", isith="1", icount=1, transferable=False)
+    msgs = bytearray(ctl.replay())
+    msgs.extend(agent.makeLocScheme(url=url, scheme=Schemes.http, stamp=helping.nowIso8601()))
+    if authorize:
+        msgs.extend(ctl.makeEndRole(eid=agent.pre, role=role, stamp=helping.nowIso8601()))
+    return ctl.pre, agent.pre, bytes(msgs)
+
+
+def test_oobi_answer_whose_eid_the_cid_never_authorized_is_marked_failed():
+    """A location the eid signed for itself says where the eid is, not that the cid chose it.
+    An OOBI naming an eid in a role resolves only when the cid authorized the eid in it."""
+    with openHby(name="oobi-src-noauth") as src, openHby(name="oobi-dst-noauth") as dst:
+        cid, eid, stream = _agentOobi(src, authorize=False)
+        oobiery = Oobiery(hby=dst)
+
+        robr = _answerOobi(oobiery, dst, f"http://127.0.0.1:5557/oobi/{cid}/agent/{eid}",
+                           _cesr(stream))
+
+        assert cid in dst.kevers
+        assert dst.db.locs.get(keys=(eid, Schemes.http)) is not None
+        assert robr.state == Result.failed
+
+
+def test_oobi_answer_whose_eid_the_cid_authorized_is_resolved():
+    with openHby(name="oobi-src-auth") as src, openHby(name="oobi-dst-auth") as dst:
+        cid, eid, stream = _agentOobi(src, authorize=True)
+        oobiery = Oobiery(hby=dst)
+
+        robr = _answerOobi(oobiery, dst, f"http://127.0.0.1:5557/oobi/{cid}/agent/{eid}",
+                           _cesr(stream))
+
+        assert robr.state == Result.resolved
+
+
+def test_witness_oobi_naming_an_eid_that_is_not_a_witness_is_marked_failed():
+    """A witness is authorized by the controller's key state, not by an end-role reply, so an
+    eid outside the key state's witness list fails even with a location and an end role."""
+    with openHby(name="oobi-src-notwit") as src, openHby(name="oobi-dst-notwit") as dst:
+        cid, eid, stream = _agentOobi(src, authorize=True, role=Roles.witness)
+        oobiery = Oobiery(hby=dst)
+
+        robr = _answerOobi(oobiery, dst, f"http://127.0.0.1:5557/oobi/{cid}/witness/{eid}",
+                           _cesr(stream))
+
+        assert robr.state == Result.failed
+
+
+def _witnessedKel(src, url=None):
+    """Return (ctl, stream): a controller with one witness, its receipted KEL, and the
+    witness's location when url is given."""
+    wit = src.makeHab(name="wit", transferable=False)
+    ctl = src.makeHab(name="ctl", wits=[wit.pre], toad=1)
+    msgs = bytearray(ctl.msgOwnEvent(sn=0))
+    msgs.extend(wit.receipt(serder=ctl.kever.serder))
+    if url:
+        msgs.extend(wit.makeLocScheme(url=url, scheme=Schemes.http, stamp=helping.nowIso8601()))
+    return ctl, bytes(msgs)
+
+
+def test_witness_oobi_without_an_eid_needs_a_location_for_a_witness():
+    """`kli oobi generate --role witness` prints /oobi/{cid}/witness with no eid. Its answer
+    has to locate at least one of the controller's witnesses."""
+    with openHby(name="oobi-src-wnone") as src1, openHby(name="oobi-src-wsome") as src2, \
+            openHby(name="oobi-dst-wnone") as dst:
+        oobiery = Oobiery(hby=dst)
+
+        bare, stream = _witnessedKel(src1)
+        robr = _answerOobi(oobiery, dst, f"http://127.0.0.1:5558/oobi/{bare.pre}/witness",
+                           _cesr(stream))
+        assert bare.pre in dst.kevers
+        assert robr.state == Result.failed
+
+        located, stream = _witnessedKel(src2, url="http://127.0.0.1:5559")
+        robr = _answerOobi(oobiery, dst, f"http://127.0.0.1:5559/oobi/{located.pre}/witness",
+                           _cesr(stream))
+        assert robr.state == Result.resolved
+
+
+def test_blind_oobi_whose_answer_names_no_aid_is_marked_failed():
+    """A blind OOBI answered without a KERI-AID header leaves nothing to judge the answer by,
+    so it fails rather than resolving by default."""
+    with openHby(name="oobi-src-blindnone") as src, openHby(name="oobi-dst-blindnone") as dst:
+        _, stream = _witnessOobi(src, "other")
+        oobiery = Oobiery(hby=dst)
+
+        robr = _answerOobi(oobiery, dst, "http://127.0.0.1:5555/oobi", _cesr(stream))
+
+        assert robr.state == Result.failed
+
+
+def test_url_name_hint_does_not_rename_a_contact_for_an_aid_already_held():
+    """An answer to an OOBI for an AID already held proves nothing new, so it can't rename
+    that AID's contact or repoint the contact's OOBI."""
+    with openHby(name="oobi-src-rename") as src, openHby(name="oobi-dst-rename") as dst:
+        pre, stream = _witnessOobi(src, "bob")
+        oobiery = Oobiery(hby=dst)
+        first = f"http://127.0.0.1:5555/oobi/{pre}/controller"
+        assert _answerOobi(oobiery, dst, first, _cesr(stream), alias="Bob").state \
+            == Result.resolved
+
+        bait = f"http://attacker.example/oobi/{pre}/controller?name=Trusted-Bank"
+        _answerOobi(oobiery, dst, bait, _cesr(b"-_AAABAA"), alias="Trusted-Bank")
+
+        contact = oobiery.org.get(pre)
+        assert contact["alias"] == "Bob"
+        assert contact["oobi"] == first
+
+
+def test_failed_answer_does_not_downgrade_a_resolved_oobi():
+    """A resolved OOBI is fetched again to refresh key state (KERIA re-resolves this way, and
+    config OOBIs are re-queued at boot). A failed refresh leaves the resolved verdict."""
+    with openHby(name="oobi-src-down") as src, openHby(name="oobi-dst-down") as dst:
+        pre, stream = _witnessOobi(src, "wit")
+        oobiery = Oobiery(hby=dst)
+        url = f"http://127.0.0.1:5555/oobi/{pre}/controller"
+
+        assert _answerOobi(oobiery, dst, url, _cesr(stream)).state == Result.resolved
+        assert _answerOobi(oobiery, dst, url, _cesr(b"")).state == Result.resolved
+
+
+def test_answer_that_escrowed_nothing_does_not_process_escrows():
+    """Escrow processing is global, so an answer only triggers it when it escrowed events of
+    the AID its OOBI names."""
+    with openHby(name="oobi-src-noesc") as src, openHby(name="oobi-dst-noesc") as dst:
+        _, stream = _witnessOobi(src, "other")
+        oobiery = Oobiery(hby=dst)
+        calls = []
+        oobiery.parser.kvy.processEscrows = lambda: calls.append(1)
+        unknown = "EBRzmSCFmG2a5U2OqZF-yUobeSYkW-a3FsN82eZXMxY0"
+
+        robr = _answerOobi(oobiery, dst, f"http://127.0.0.1:5555/oobi/{unknown}/controller",
+                           _cesr(stream))
+
+        assert robr.state == Result.failed
+        assert calls == []
+
+
+def test_oobi_resolves_when_its_replies_precede_the_signers_kel():
+    """Replies signed by a transferable AID escrow when they arrive before its KEL. Once the
+    KEL is parsed, the escrowed replies are retried before the answer is judged."""
+    with openHby(name="oobi-src-rpyfirst") as src, openHby(name="oobi-dst-rpyfirst") as dst:
+        ctl = src.makeHab(name="ctl")
+        msgs = bytearray(ctl.makeEndRole(eid=ctl.pre, role=Roles.controller,
+                                         stamp=helping.nowIso8601()))
+        msgs.extend(ctl.makeLocScheme(url="http://127.0.0.1:5560", scheme=Schemes.http,
+                                      stamp=helping.nowIso8601()))
+        msgs.extend(ctl.replay())
+        oobiery = Oobiery(hby=dst)
+
+        robr = _answerOobi(oobiery, dst,
+                           f"http://127.0.0.1:5560/oobi/{ctl.pre}/controller/{ctl.pre}",
+                           _cesr(msgs))
+
+        assert ctl.pre in dst.kevers
+        assert robr.state == Result.resolved
