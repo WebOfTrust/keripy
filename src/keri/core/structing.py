@@ -14,7 +14,7 @@ from ..kering import (Colds, ValidationError,
 from ..help import helping
 
 from .coring import (IceMapDom, Diger, DigDex, Prefixer, Number, Verser,
-                     Labeler, Noncer, NonceDex, Texter, Dater)
+                     Labeler, Noncer, NonceDex, Texter, Dater, Tagger)
 from .counting import Codens, Counter
 from .signing import Tiers, Salter
 
@@ -725,6 +725,8 @@ class AllClanDom(IceMapDom):
     FirstSeen: type[NamedTuple] = FirstSeen  # FirstSeen class reference (f,dt)
     Nodage: type[NamedTuple] = Nodage  # Nodage class reference (span, limb, left, right)
     Leafage: type[NamedTuple] = Leafage  # Leafage class reference (span, limb)
+    FullNode: type[NamedTuple] = FullNode  # FullNode class reference (kith, tuid, said, span, limb, left, right)
+    FullLeaf: type[NamedTuple] = FullLeaf  # FullLeaf class reference (kith, tuid, said, span, limb)
 
     def __iter__(self):
         return iter(astuple(self))  # enables value not key inclusion test with "in"
@@ -777,12 +779,24 @@ class AllCastDom(IceMapDom):
                                         mv=Castage(Texter, 'text'))  # TypeMedia instance
     FirstSeen: NamedTuple = FirstSeen(f=Castage(Number, 'numh'),
                                       dt=Castage(Dater, 'dts'))  # FirstSeen instance
-    Nodage: NamedTuple = Nodage(span=Castage(Number),
+    Nodage: NamedTuple = Nodage(span=Castage(Number, 'numh'),
                                 limb=Castage(Noncer, 'nonce'),
                                 left=Castage(Noncer, 'nonce'),
                                 right=Castage(Noncer, 'nonce'))  # Nodage instance
-    Leafage: NamedTuple = Leafage(span=Castage(Number),
+    Leafage: NamedTuple = Leafage(span=Castage(Number, 'numh'),
                                   limb=Castage(Noncer, 'nonce'))  # Leafage instance
+    FullNode: NamedTuple = FullNode(kith=Castage(Tagger, 'tag'),
+                                    tuid=Castage(Noncer, 'nonce'),
+                                    said=Castage(Noncer, 'nonce'),
+                                    span=Castage(Number, 'numh'),
+                                    limb=Castage(Noncer, 'nonce'),
+                                    left=Castage(Noncer, 'nonce'),
+                                    right=Castage(Noncer, 'nonce'))  # FullNode instance
+    FullLeaf: NamedTuple = FullLeaf(kith=Castage(Tagger, 'tag'),
+                                    tuid=Castage(Noncer, 'nonce'),
+                                    said=Castage(Noncer, 'nonce'),
+                                    span=Castage(Number, 'numh'),
+                                    limb=Castage(Noncer, 'nonce'))  # FullLeaf instance
 
     def __iter__(self):
         return iter(astuple(self))  # enables value not key inclusion test with "in"
@@ -808,6 +822,17 @@ ClanToCodens[AClanDom.FirstSeen.__name__] = Codens.FirstSeenReplayCouples
 
 # map counter codename to Structor clan name for ser/des as counted group
 CodenToClans = { val: key for key, val in ClanToCodens.items()}  # invert dict
+
+# map kith names to counter code names for ser/des as counted group
+KithToCodens = dict()
+KithToCodens[Kiths.node] = Codens.TypedStructs
+KithToCodens[Kiths.leaf] = Codens.TypedStructs
+
+# map kith names to clan classes for ser/des as saided tuple
+KithToClans = dict()
+KithToClans[Kiths.node] = FullNode
+KithToClans[Kiths.leaf] = FullLeaf
+
 
 
 class Structor:
@@ -904,17 +929,19 @@ class Structor:
         qb64 (str): concatenated data values as qb64 str of data's primitives
         qb64b (bytes): concatenated data values as qb64b  of data's primitives
         qb2 (bytes): concatenated data values as qb2 bytes of data's primitives
+        said (str): qb64 said given .saids given .saids as saidive .data.d.qb64
+            primary said field value if any. None otherwise
+            primary has same label as zeroth item in .saids
+        saidb (bytes): qb64b said given .saids as saidive fields .data.d.qb64b
+        saidive (bool): True means compute SAID(s) for toplevel fields in .saids
+            False means do not compute SAIDs
         saids (dict):   default saidive field labels and codes at top-level.
             Assumes .mad already in most compact form.
             Each key is label of saidive field.
             Each value is default primitive code of said digest algo for field
                 value to be computed from serialized dummied .mad
-        saidive (bool): True means compute SAID(s) for toplevel fields in .saids
-            False means do not compute SAIDs
-        said (str): qb64 said given .saids given .saids as saidive .data.d.qb64
-            primary said field value if any. None otherwise
-            primary has same label as zeroth item in .saids
-        saidb (bytes): qb64b said given .saids as saidive fields .data.d.qb64b
+        dummy (str): char used to dummy saidive fields when computing said
+
 
     Methods:
 
@@ -923,6 +950,7 @@ class Structor:
         _cast (namedtuple): named Castage instances
         _saids (dict): default top-level said fields and codes
         _saidive (bool): compute saids or not
+        _dummy (str): char used to dummy saidive fields when computing said
 
     Requires that any Castage where castage.ipn is not None must have a
     matching property or attribute name (same as value of ipn) on its Matter
@@ -1008,6 +1036,7 @@ class Structor:
         try:
             coden = cls.ClanCodens[clan.__name__]
         except KeyError as ex:
+            # check for KithClanDoms for kithed clan and get coden from KithToCodens
             raise InvalidValueError(f"Invalid on-the-fly "
                                     f"clan={clan.__name__}") from ex
 
@@ -1080,7 +1109,7 @@ class Structor:
     def __init__(self, data=None, *, clan=None, cast=None, crew=None, naive=False,
                                      qb64b=None, qb64=None, qb2=None,
                                      strip=False, makify=False, verify=True,
-                                     saidive=None, saids=None):
+                                     saidive=None, saids=None, dummy=None):
         """Initialize instance
 
         Parameters:
@@ -1127,13 +1156,11 @@ class Structor:
                 Each key is label of saidive field.
                 Each value is default primitive code of said digest
                     value to be computed from serialized dummied .mad
+            dummy (str): char used to dummy saidive fields when computing said
 
         """
         makify = True if makify else False
         verify = True if verify else False
-
-        self._saidive = saidive if saidive is not None else self.Saidive
-        self._saids = dict(saids if saids is not None else self.Saids)  # make copy
 
 
         if data:
@@ -1144,8 +1171,7 @@ class Structor:
                 if not (hasattr(pi, "qb64") and hasattr(pi, "qb2")):
                     raise InvalidValueError(f"Non-primitive data member={pi}.")
 
-            # when cast is not None then will be used instead of generating
-            # custom cast below
+            # get clan as data.__class__, use cast if provided else create custom below
 
         else:  # no data, can clan (namedtuple class) be inferred from cast or crew
             if not clan:  # attempt to get from cast and/or crew
@@ -1284,38 +1310,6 @@ class Structor:
                 raise EmptyMaterialError(f"Need crew or qb64(b) or qb2 or "
                                          f"eqb64(b) or eqb2.")
 
-        if makify and self.saidive:  # compute saids at top level
-                # dummy serialization of data
-            said = None
-            dqb64 = {l: v.qb64 for l, v in data._asdict().items()}
-            for l in self.saids:
-                if l in data._fields:
-                    v = getattr(data, l)
-                    if isinstance(v, Noncer) and v.code in DigDex:
-                        code = v.code
-                    else:
-                        code = self.saids[l]
-
-                    if code != self.saids[l]:  # different than default
-                        # remember actual code for field when not default so
-                        # eventually computed said uses this code not default
-                        self.saids[l] = code  # replace default with provided
-
-                    size = Noncer._fullSize(code)
-                    dqb64[l] = self.Dummy * size
-
-            ser = ''.join(dqb64.values())  # dummied ser
-            said = Diger(ser=ser.encode(), code=code).qb64
-
-            if said:
-                replace = {}
-                for l, code in self.saids.items():
-                    if l in data._fields:  # has saidive field
-                        noncer = Noncer(qb64=said)
-                        replace[l] = noncer
-                if replace:  # replace saidive field values with saided noncers
-                    data = data._replace(**replace)  # data with saided noncers
-
 
         self._data = data  # now have self.clan which is self._data.__class__
         if cast is None:  # no cast but data and clan so make cast from latter
@@ -1327,13 +1321,39 @@ class Structor:
                 cast = self.clan(*(Castage(val.__class__) for val in self.data))
         self._cast = cast
 
-        if self.saidive and not makify and verify:  # verify saids
-            # dummy serialization of .data
+        if saidive is None:
+            if hasattr(self.data, "Saidive"):  # is data.__class__ a saidive tuple
+                self._saidive = self.data._saidive  # use tuple ._saidive
+            else:
+                self._saidive = self.Saidive
+        else:
+            self._saidive = saidive
+        #self._saidive = saidive if saidive is not None else self.Saidive
+
+        if saids is None:
+            if hasattr(self.data, "Saids"):  # is data.__class__ a saidive tuple
+                self._saids = self.data._saids   # use tuple ._saids
+            else:
+                self._saids = self.Saids
+        else:
+            self._saids = saids
+        #self._saids = dict(saids if saids is not None else self.Saids)  # make copy
+
+        if dummy is None:
+            if hasattr(self.data, "Dummy"):  # is data.__class__ a saidive tuple
+                self._dummy = self.data._dummy   # use tuple ._saids
+            else:
+                self._dummy = self.Dummy
+        else:
+            self._dummy = dummy
+
+        if makify and self.saidive:  # compute saids at top level
+                # dummy serialization of data
             said = None
-            dqb64 = {l: v.qb64 for l, v in self.data._asdict().items()}
+            dqb64 = {l: v.qb64 for l, v in data._asdict().items()}
             for l in self.saids:
-                if l in data._fields:
-                    v = getattr(data, l)
+                if l in self.data._fields:
+                    v = getattr(self.data, l)
                     if isinstance(v, Noncer) and v.code in DigDex:
                         code = v.code
                     else:
@@ -1345,7 +1365,40 @@ class Structor:
                         self.saids[l] = code  # replace default with provided
 
                     size = Noncer._fullSize(code)
-                    dqb64[l] = self.Dummy * size
+                    dqb64[l] = self.dummy * size
+
+            ser = ''.join(dqb64.values())  # dummied ser
+            said = Diger(ser=ser.encode(), code=code).qb64
+
+            if said:
+                replace = {}
+                for l, code in self.saids.items():
+                    if l in data._fields:  # has saidive field
+                        noncer = Noncer(qb64=said)
+                        replace[l] = noncer
+                if replace:  # replace saidive field values with saided noncers
+                    self._data = self.data._replace(**replace)  # data with saided noncers
+
+
+        if self.saidive and not makify and verify:  # verify saids
+            # dummy serialization of .data
+            said = None
+            dqb64 = {l: v.qb64 for l, v in self.data._asdict().items()}
+            for l in self.saids:
+                if l in self.data._fields:
+                    v = getattr(self.data, l)
+                    if isinstance(v, Noncer) and v.code in DigDex:
+                        code = v.code
+                    else:
+                        code = self.saids[l]
+
+                    if code != self.saids[l]:  # different than default
+                        # remember actual code for field when not default so
+                        # eventually computed said uses this code not default
+                        self.saids[l] = code  # replace default with provided
+
+                    size = Noncer._fullSize(code)
+                    dqb64[l] = self.dummy * size
 
                     ser = ''.join(dqb64.values())  # dummied ser
                     said = Diger(ser=ser.encode(), code=code).qb64
@@ -1491,7 +1544,7 @@ class Structor:
                 primary has same label as zeroth item in .saids
         """
         if self.saidive and self.saids:
-            l = list(self.saids.keys())[0]  # primary said is zeroth entry in said
+            l = list(self.saids.keys())[0]  # primary said, zeroth entry in .saids
             v = getattr(self.data, l, None)
             return v.qb64 if v is not None else None
 
@@ -1509,6 +1562,16 @@ class Structor:
         return self.said.encode() if self.said is not None else None
 
 
+    @property
+    def saidive(self):
+        """Getter for ._saidive
+
+        Returns:
+            saidive (bool): True means compute SAID(s) for toplevel fields in .saids
+                False means do not compute SAIDs
+        """
+        return self._saidive
+
 
     @property
     def saids(self):
@@ -1523,16 +1586,15 @@ class Structor:
         """
         return self._saids
 
-
     @property
-    def saidive(self):
-        """Getter for ._saidive
+    def dummy(self):
+        """Getter for ._dummy
 
         Returns:
-            saidive (bool): True means compute SAID(s) for toplevel fields in .saids
-                False means do not compute SAIDs
+            dummy (str): char used to dummy saidive fields when computing saids
         """
-        return self._saidive
+        return self._dummy
+
 
 
 class Sealer(Structor):
@@ -1587,17 +1649,18 @@ class Sealer(Structor):
         qb64 (str): concatenated data values as qb64 str of data's primitives
         qb64b (bytes): concatenated data values as qb64b  of data's primitives
         qb2 (bytes): concatenated data values as qb2 bytes of data's primitives
+        said (str): qb64 said given .saids given .saids as saidive .data.d.qb64
+            primary said field value if any. None otherwise
+            primary has same label as zeroth item in .saids
+        saidb (bytes): qb64b said given .saids as saidive fields .data.d.qb64b
+        saidive (bool): True means compute SAID(s) for toplevel fields in .saids
+            False means do not compute SAIDs
         saids (dict):   default saidive fields at top-level.
             Assumes .mad already in most compact form.
             Each key is label of saidive field.
             Each value is default primitive code of said digest
                 value to be computed from serialized dummied .mad
-        saidive (bool): True means compute SAID(s) for toplevel fields in .saids
-            False means do not compute SAIDs
-        said (str): qb64 said given .saids given .saids as saidive .data.d.qb64
-            primary said field value if any. None otherwise
-            primary has same label as zeroth item in .saids
-        saidb (bytes): qb64b said given .saids as saidive fields .data.d.qb64b
+        dummy (str): char used to dummy saidive fields when computing said
 
     Methods:
 
@@ -1735,17 +1798,19 @@ class Blinder(Structor):
         qb64 (str): concatenated data values as qb64 str of data's primitives
         qb64b (bytes): concatenated data values as qb64b  of data's primitives
         qb2 (bytes): concatenated data values as qb2 bytes of data's primitives
+        said (str): qb64 said given .saids given .saids as saidive .data.d.qb64
+            primary said field value if any. None otherwise
+            primary has same label as zeroth item in .saids
+        saidb (bytes): qb64b said given .saids as saidive fields .data.d.qb64b
+        saidive (bool): True means compute SAID(s) for toplevel fields in .saids
+            False means do not compute SAIDs
         saids (dict):   default saidive fields at top-level.
             Assumes .mad already in most compact form.
             Each key is label of saidive field.
             Each value is default primitive code of said digest
                 value to be computed from serialized dummied .mad
-        saidive (bool): True means compute SAID(s) for toplevel fields in .saids
-            False means do not compute SAIDs
-        said (str): qb64 said given .saids given .saids as saidive .data.d.qb64
-            primary said field value if any. None otherwise
-            primary has same label as zeroth item in .saids
-        saidb (bytes): qb64b said given .saids as saidive fields .data.d.qb64b
+        dummy (str): char used to dummy saidive fields when computing said
+
 
     Properties:
         blid (str): alias of .said property
@@ -2193,17 +2258,18 @@ class Mediar(Structor):
         qb64 (str): concatenated data values as qb64 str of data's primitives
         qb64b (bytes): concatenated data values as qb64b  of data's primitives
         qb2 (bytes): concatenated data values as qb2 bytes of data's primitives
+        said (str): qb64 said given .saids given .saids as saidive .data.d.qb64
+            primary said field value if any. None otherwise
+            primary has same label as zeroth item in .saids
+        saidb (bytes): qb64b said given .saids as saidive fields .data.d.qb64b
+        saidive (bool): True means compute SAID(s) for toplevel fields in .saids
+            False means do not compute SAIDs
         saids (dict):   default saidive fields at top-level.
             Assumes .mad already in most compact form.
             Each key is label of saidive field.
             Each value is default primitive code of said digest
                 value to be computed from serialized dummied .mad
-        saidive (bool): True means compute SAID(s) for toplevel fields in .saids
-            False means do not compute SAIDs
-        said (str): qb64 said given .saids given .saids as saidive .data.d.qb64
-            primary said field value if any. None otherwise
-            primary has same label as zeroth item in .saids
-        saidb (bytes): qb64b said given .saids as saidive fields .data.d.qb64b
+        dummy (str): char used to dummy saidive fields when computing said
 
     Properties:
         uuid (str): qb64 uuid of TypeMedia CESR .data.u.qb64 'u' field

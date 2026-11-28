@@ -227,6 +227,8 @@ def test_structor_doms():
         'FirstSeen': FirstSeen,
         'Nodage': Nodage,
         'Leafage': Leafage,
+        'FullNode': FullNode,
+        'FullLeaf': FullLeaf,
     }
 
 
@@ -261,12 +263,24 @@ def test_structor_doms():
                                mv=Castage(kls=Texter, ipn='text')),
         'FirstSeen': FirstSeen(f=Castage(kls=Number, ipn='numh'),
                                dt=Castage(kls=Dater, ipn='dts')),
-        'Nodage': Nodage(span=Castage(Number),
+        'Nodage': Nodage(span=Castage(Number, 'numh'),
                          limb=Castage(Noncer, 'nonce'),
                          left=Castage(Noncer, 'nonce'),
                          right=Castage(Noncer, 'nonce')),
-        'Leafage': Leafage(span=Castage(Number),
+        'Leafage': Leafage(span=Castage(Number, 'numh'),
                            limb=Castage(Noncer, 'nonce')),
+        'FullNode': FullNode(kith=Castage(Tagger, 'tag'),
+                            tuid=Castage(Noncer, 'nonce'),
+                            said=Castage(Noncer, 'nonce'),
+                            span=Castage(Number, 'numh'),
+                            limb=Castage(Noncer, 'nonce'),
+                            left=Castage(Noncer, 'nonce'),
+                            right=Castage(Noncer, 'nonce')),
+        'FullLeaf': FullLeaf(kith=Castage(Tagger, 'tag'),
+                            tuid=Castage(Noncer, 'nonce'),
+                            said=Castage(Noncer, 'nonce'),
+                            span=Castage(Number, 'numh'),
+                            limb=Castage(Noncer, 'nonce')),
     }
 
 
@@ -326,6 +340,8 @@ def test_structor_class():
         ('f', 'dt'): 'FirstSeen',
         ('span', 'limb', 'left', 'right'): 'Nodage',
         ('span', 'limb'): 'Leafage',
+        ('kith', 'tuid', 'said', 'span', 'limb', 'left', 'right'): 'FullNode',
+        ('kith', 'tuid', 'said', 'span', 'limb'): 'FullLeaf',
     }
 
     assert Structor.ClanCodens == ClanToCodens == \
@@ -418,6 +434,9 @@ def test_structor():
     assert structor.qb2 == qb2
     assert structor.enclose([structor]) == enclqb64
     assert structor.enclose([structor], cold=Colds.bny) == enclqb2
+    assert not structor.saidive
+    assert structor.saids == dict(d=DigDex.Blake3_256)
+    assert structor.dummy == "#"
 
     # rountrip with extract
     buf = bytearray(enclqb64)
@@ -1540,6 +1559,47 @@ def test_structor_saidive():
     structor = Structor(qb64=qb64, cast=cast, saidive=True)
     assert structor.said == said
     assert structor.crew == crew
+
+
+    # test FullNode and FullLeaf Structors with non-default saidive field label
+    tuid = '0ACiicCYoKAqao8qDdnlFVrY'
+
+    # FullNode Structuremake instance
+    data = FullNode(kith=Tagger(tag=Kiths.node),
+                    tuid=Noncer(nonce=tuid),
+                    said=Noncer(nonce=""),  # empty said
+                    span=Number(num=4),
+                    limb=Noncer(num= (5 << 252), code=DigDex.Blake3_256),
+                    left=Noncer(nonce=""),
+                    right=Noncer(nonce=""))
+
+    structor = Structor(data=data, makify=True)  # makify so compute said
+    assert structor.saidive == True == FullNode.Saidive
+    assert structor.saids == dict(said=DigDex.Blake3_256) == FullNode.Saids
+    assert structor.dummy == FullNode.Dummy == "#"
+    assert structor.said == 'EAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2XZqCyq1SOq6s'
+    assert structor.data.said.qb64 == structor.said
+
+    data = structor.data
+    structor = Structor(data=data, verify=True)  # test verify
+    assert structor.said == 'EAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2XZqCyq1SOq6s'
+
+    data = FullLeaf(kith=Tagger(tag=Kiths.leaf),
+                    tuid=Noncer(nonce=tuid),
+                    said=Noncer(nonce=""),
+                    span=Number(num=256),
+                    limb=Noncer(num= (1 << 255), code=DigDex.Blake3_256))
+
+    structor = Structor(data=data, makify=True)  # makify so compute said
+    assert structor.saidive == True == FullLeaf.Saidive
+    assert structor.saids == dict(said=DigDex.Blake3_256) == FullLeaf.Saids
+    assert structor.dummy == FullLeaf.Dummy == "#"
+    assert structor.said == 'EDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQxmQciUfEjROE'
+    assert structor.data.said.qb64 == structor.said
+
+    data = structor.data
+    structor = Structor(data=data, verify=True)  # test verify
+    assert structor.said == 'EDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQxmQciUfEjROE'
 
 
     """Done Test"""
