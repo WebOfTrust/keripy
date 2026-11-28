@@ -10,11 +10,12 @@ import pytest
 
 from keri.kering import (ValidationError, InvalidValueError, EmptyMaterialError,
                          InvalidValueError, Colds)
-from keri.core import (Diger, DigDex, Prefixer, Number, Verser, Labeler,
-                       Noncer, NonceDex, Salter, Texter, Dater, Structor, Sealer,
-                       Blinder, Mediar, SealDigest, SealRoot, SealBack, SealEvent,
-                       SealLast, SealSource, SealKind, SealNonce, BlindState, BoundState,
-                       TypeMedia, FirstSeen, Castage, CodenToClans, ClanToCodens,
+from keri.core import (Diger, DigDex, Prefixer, Number, Verser, Labeler, Tagger,
+                       Noncer, NonceDex, Salter, Tiers, Texter, Dater,
+                       Structor, Sealer, Blinder, Mediar, SealDigest, SealRoot,
+                       SealBack, SealEvent, SealLast, SealSource, SealKind,
+                       SealNonce, BlindState, BoundState, TypeMedia, FirstSeen,
+                       Castage, CodenToClans, ClanToCodens,
                        EmptyClanDom, EmptyCastDom, EClanDom, ECastDom,
                        SealClanDom, SealCastDom, SClanDom, SCastDom,
                        BlindStateClanDom, BlindStateCastDom, BSClanDom, BSCastDom,
@@ -23,9 +24,98 @@ from keri.core import (Diger, DigDex, Prefixer, Number, Verser, Labeler,
                        AllClanDom, AllCastDom, AClanDom, ACastDom, )
 from keri.help import nowIso8601
 
+from keri.core.structing import (Kiths, SaidedTupleBase, FullNode, FullLeaf,
+                                 Nodage, Leafage)
+
+def test_saided_tuples():
+    """Test saided tuples as namedtuple subclasses with class vars"""
+
+    # Test example saided tuple
+    assert SaidedTupleBase.Saidive == True
+    assert SaidedTupleBase.Saids == dict(d=DigDex.Blake3_256)
+    assert SaidedTupleBase.Dummy == '#'
+
+    sti = SaidedTupleBase()  # make instance
+    # test properties
+    assert sti._saidive == True
+    assert sti._saids == dict(d=DigDex.Blake3_256)
+    assert sti._dummy == "#"
+    # test class fields
+    assert sti.Saidive == True
+    assert sti.Saids == dict(d=DigDex.Blake3_256)
+    assert sti.Saids is not sti._saids  # copy
+    assert sti.Dummy == "#"
+
+
+    tuid = '0ACiicCYoKAqao8qDdnlFVrY'
+
+    # test FullNode
+    assert FullNode.Saidive == True
+    assert FullNode.Saids == dict(said=DigDex.Blake3_256)
+    assert FullNode.Dummy == '#'
+
+    # make instance
+    limb = Diger(num=(5 << 252))
+    limb = Noncer(num=(5 << 252), code=DigDex.Blake3_256)
+    node = FullNode(kith=Tagger(tag=Kiths.node),
+                    tuid=Noncer(nonce=tuid),
+                    said=Noncer(nonce=""),
+                    span=Number(num=4),
+                    limb=Noncer(num= (5 << 252), code=DigDex.Blake3_256),
+                    left=Noncer(nonce=""),
+                    right=Noncer(nonce=""))
+    # test properties
+    assert node._saidive == True
+    assert node._saids == dict(said=DigDex.Blake3_256)
+    assert node._dummy == "#"
+    # test class fields
+    assert node.Saidive == True
+    assert node.Saids == dict(said=DigDex.Blake3_256)
+    assert node.Saids is not node._saids  # copy
+    assert node.Dummy == "#"
+
+    assert node.kith.tag == Kiths.node
+    assert node.tuid.qb64 == tuid
+    assert node.said.qb64 == NonceDex.Empty
+    assert node.span.num == 4
+    assert node.limb.qb64 == 'EFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+    assert node.left.qb64 == NonceDex.Empty
+    assert node.right.qb64 == NonceDex.Empty
+
+    # test FullLeaf
+    assert FullLeaf.Saidive == True
+    assert FullLeaf.Saids == dict(said=DigDex.Blake3_256)
+    assert FullLeaf.Dummy == '#'
+
+    # make instance
+    limb = Diger(num=(5 << 252))
+    limb = Noncer(num=(5 << 252), code=DigDex.Blake3_256)
+    leaf = FullLeaf(kith=Tagger(tag=Kiths.leaf),
+                    tuid=Noncer(nonce=tuid),
+                    said=Noncer(nonce=""),
+                    span=Number(num=256),
+                    limb=Noncer(num= (1 << 255), code=DigDex.Blake3_256))
+    # test properties
+    assert leaf._saidive == True
+    assert leaf._saids == dict(said=DigDex.Blake3_256)
+    assert leaf._dummy == "#"
+    # test class fields
+    assert leaf.Saidive == True
+    assert leaf.Saids == dict(said=DigDex.Blake3_256)
+    assert leaf.Saids is not leaf._saids  # copy
+    assert leaf.Dummy == "#"
+
+    assert leaf.kith.tag == Kiths.leaf
+    assert leaf.tuid.qb64 == tuid
+    assert leaf.said.qb64 == NonceDex.Empty
+    assert leaf.span.num == 256
+    assert leaf.limb.qb64 == 'EIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+    assert leaf.limb.numh == '8000000000000000000000000000000000000000000000000000000000000000'
+
+    """Done Test"""
 
 def test_structor_doms():
-    """test doms in structure"""
+    """Test doms in structure"""
 
     assert isinstance(EClanDom, EmptyClanDom)
     assert isinstance(ECastDom, EmptyCastDom)
@@ -135,6 +225,8 @@ def test_structor_doms():
         'BoundState': BoundState,
         'TypeMedia': TypeMedia,
         'FirstSeen': FirstSeen,
+        'Nodage': Nodage,
+        'Leafage': Leafage,
     }
 
 
@@ -169,6 +261,12 @@ def test_structor_doms():
                                mv=Castage(kls=Texter, ipn='text')),
         'FirstSeen': FirstSeen(f=Castage(kls=Number, ipn='numh'),
                                dt=Castage(kls=Dater, ipn='dts')),
+        'Nodage': Nodage(span=Castage(Number),
+                         limb=Castage(Noncer, 'nonce'),
+                         left=Castage(Noncer, 'nonce'),
+                         right=Castage(Noncer, 'nonce')),
+        'Leafage': Leafage(span=Castage(Number),
+                           limb=Castage(Noncer, 'nonce')),
     }
 
 
@@ -226,6 +324,8 @@ def test_structor_class():
         ('d', 'u', 'td', 'ts', 'bn', 'bd'): 'BoundState',
         ('d', 'u', 'mt', 'mv'): 'TypeMedia',
         ('f', 'dt'): 'FirstSeen',
+        ('span', 'limb', 'left', 'right'): 'Nodage',
+        ('span', 'limb'): 'Leafage',
     }
 
     assert Structor.ClanCodens == ClanToCodens == \
@@ -259,6 +359,11 @@ def test_structor_class():
         'TypedMediaQuadruples': 'TypeMedia',
         'FirstSeenReplayCouples': 'FirstSeen',
     }
+
+    assert Structor.Saidive == False
+    assert Structor.Saids == dict(d=DigDex.Blake3_256)
+    assert Structor.Dummy == '#'
+
     """End Test"""
 
 
@@ -1821,6 +1926,10 @@ def test_blinder_class():
         'BoundStateSextuples': 'BoundState'
     }
 
+    assert Blinder.Saidive == True
+    assert Blinder.Saids == dict(d=DigDex.Blake3_256)
+    assert Blinder.Tier == Tiers.low
+
     # test makeUUID class method
     salt = '0ABdM7EmNFAlGe05ng6s1ljh'
     salter = Salter(qb64=salt)  # default tier is Tiers.low
@@ -2975,6 +3084,8 @@ def test_mediar_class():
     assert Mediar.Names == {('d', 'u', 'mt', 'mv'): 'TypeMedia'}
     assert Mediar.ClanCodens == {'TypeMedia': 'TypedMediaQuadruples'}
     assert Mediar.CodenClans == {'TypedMediaQuadruples': 'TypeMedia'}
+    assert Mediar.Saidive == True
+    assert Mediar.Saids == dict(d=DigDex.Blake3_256)
 
     """End Test"""
 

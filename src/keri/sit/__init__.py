@@ -10,4 +10,4 @@ SAIDed Info Tree
 from .siting import (Version, MaxSpan, MaxSpanBytes, Siter)
 
 from .parting import (Kithage, Kiths,
-                      NodeSaidage, Nodage, LeafSaidage, Leafage, Partage)
+                      FullNode, Nodage, FullLeaf, Leafage, Partage)

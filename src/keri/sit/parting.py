@@ -15,7 +15,7 @@ from ..core import Noncer
 Kithage = namedtuple("Kithage", "node leaf")
 Kiths = Kithage(node='nod', leaf="lea")
 
-"""NodeSaidage Doc String
+"""FullNode Doc String
 Full Set of Fields (per tree and per part) used to compute node SAID.
 Values are Matter instances. The said field is computed using the .qb64 property
 of each instance
@@ -27,7 +27,7 @@ Per tree/part type field values:
         Because it is CESR encoded other namespacing information can be included
         in a bigger tuid value as long as it includes at least 128 bits of entropy
 Per node fields:
-    said is Noncer instance digesting NodeSaidage content using SAID protocol
+    said is Noncer instance digesting FullNode content using SAID protocol
         said filled with dummy values for digest then replaced with computed SAID
         saided data = kith+tuid+saiddummy+span+limb+left+right
     span is Number instance encoding 2 byte int of number of MSbits in node limb
@@ -36,9 +36,9 @@ Per node fields:
     left is Noncer instance encoding said of left child (node, leaf or empty)
     right is Noncer instance encoding said of right child (node, leaf or empty)
 """
-NodeSaidage = namedtuple("NodeSaidage", "kith tuid said span limb left right")
+FullNode = namedtuple("FullNode", "kith tuid said span limb left right")
 
-"""LeafSaidage Doc String
+"""FullLeaf Doc String
 Full Set of Fields (per tree and per part) used to compute leaf SAID.
 Values are Matter instances. The said field is computed using the .qb64 property
 of each instance
@@ -50,7 +50,7 @@ Per tree/part type field values:
         Because it is CESR encoded other namespacing information can be included
         in a bigger tuid value as long as it includes at least 128 bits of entropy
 Per leaf fields:
-    said is Noncer instance digesting LeafSaidage content using SAID protocol
+    said is Noncer instance digesting FullLeaf content using SAID protocol
         said filled with dummy values for digest then replaced with computed SAID
         saided data = kith+tuid+saiddummy+span+limb
     span is Number instance encoding 2 byte int of number of MSbits in leaf limb
@@ -64,7 +64,7 @@ Per leaf fields:
         need to store leaf info said per leaf. It may be stored in separate
         field map indexed by limb for convenience.
        """
-LeafSaidage = namedtuple("LeafSaidage", "kith tuid said span limb")
+FullLeaf = namedtuple("FullLeaf", "kith tuid said span limb")
 
 """Nodage Doc String
 A Nodage instance holds the per node fields where values use the appropriate
@@ -125,5 +125,3 @@ Partage fields:
     part is either a Nodage or Leafage instance as appropriate for part
 """
 Partage = namedtuple("Partage", "said part")
-
-

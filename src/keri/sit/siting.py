@@ -10,10 +10,10 @@ import math
 from collections import namedtuple, deque
 
 from .. import Versionage, InvalidCodeError
-from ..core import (MtrDex, DigDex, NonceDex, Noncer,  Ilker, Diger, Number)
+from ..core import (MtrDex, DigDex, NonceDex, Noncer, Tagger, Diger, Number)
 from ..help import intToB64
 
-from .parting import Kiths, NodeSaidage, Nodage, LeafSaidage, Leafage, Partage
+from .parting import Kiths, FullNode, Nodage, FullLeaf, Leafage, Partage
 
 Version = Versionage(major=0, minor=0)
 MaxSpan = 256 # 256 bits or forks == leaf limb span
@@ -378,7 +378,7 @@ class Siter:
                                  False if proof does not verify as kind for leaf
                                  None if problem with proof verification
         Parameters::
-            proof (iterable[NodeSaidage|LeafSaidage]): of parts of branch from
+            proof (iterable[FullNode|FullLeaf]): of parts of branch from
                     root down to bottom.
             kind (bool): of proof True means inclusion False meams exclusion
             root (Partage|Noncer|Diger|str|None): said polymorphic used to get
@@ -400,8 +400,8 @@ class Siter:
                         instance.part.limb as leafer
                     str qb64 use to create leafer from Noncer(qb64=leaf)
 
-        NodeSaidage = (kith, tuid, said, span, limb, left, right)
-        LeafSaidage = (kith, tuid, said, span, limb)
+        FullNode = (kith, tuid, said, span, limb, left, right)
+        FullLeaf = (kith, tuid, said, span, limb)
 
         """
         proof = deque(proof)  # make copy as deque since destructive
@@ -466,14 +466,14 @@ class Siter:
 
 
         Parameters::
-            proof (deque[NodeSaidage|LeafSaidage]): of parts of branch after
+            proof (deque[FullNode|FullLeaf]): of parts of branch after
                         node down to bottom with last part leaf target
             kind (bool): of proof True means inclusion False meams exclusion
-            node (NodeSaidage): current node
+            node (FullNode): current node
             leafer(Noncer): instance of target leaf said
 
-        NodeSaidage = (kith, tuid, said, span, limb, left, right)
-        LeafSaidage = (kith, tuid, said, span, limb)
+        FullNode = (kith, tuid, said, span, limb, left, right)
+        FullLeaf = (kith, tuid, said, span, limb)
         """
         # get childer on side of node that matches limb of leafer
         if Siter.rightAtSpanInt(leafer.num, node.span.num + 1):  # go right
@@ -513,7 +513,7 @@ class Siter:
             # saidage provided as next proof part so branch broken
             return None  # bad proof
 
-        if child.kith.ilk == Kiths.leaf:  # child is leaf not node
+        if child.kith.tag == Kiths.leaf:  # child is leaf not node
             if not kind:  # exclusion get last as target leaf
                 if not proof:  # missing last so bad proof
                     return None
@@ -601,7 +601,7 @@ class Siter:
         as determined by type of partage
 
         Returns::
-            saidage (NodeSaidage|LeafSaidage): instance where said is computed
+            saidage (FullNode|FullLeaf): instance where said is computed
                     from saidage derived from partage as supplemented with tree
                     fields from .self.
 
@@ -614,7 +614,7 @@ class Siter:
 
         """
         if isinstance(partage.part, Nodage):
-            saidage = NodeSaidage(kith=Ilker(ilk=Kiths.node, strict=False),
+            saidage = FullNode(kith=Tagger(tag=Kiths.node),
                                   tuid=self.tuider,
                                   said=partage.said,
                                   span=partage.part.span,
@@ -623,7 +623,7 @@ class Siter:
                                   right=partage.part.right)
 
         elif isinstance(partage.part, Leafage):
-            saidage = LeafSaidage(kith=Ilker(ilk=Kiths.leaf, strict=False),
+            saidage = FullLeaf(kith=Tagger(tag=Kiths.leaf),
                                   tuid=self.tuider,
                                   said=partage.said,
                                   span=partage.part.span,
@@ -665,20 +665,20 @@ class Siter:
 
     def sayNode(self, nodage):
         """Computes and returns said as Matter primitive of node given by nodage
-        where said is computed with a NodeSaidage derived from nodage
+        where said is computed with a FullNode derived from nodage
         supplemented with per tree and per part field values taken from .self
         (Siter instance).
         To 'say' is to 'hash' or to 'digest' the node.
 
         Returns::
-            saider (Diger): instance where said is computed from NodeSaidage
+            saider (Diger): instance where said is computed from FullNode
                             derived from nodage as supplemented with tree fields
 
         Parameters::
             nodage (Nodage): instance of nodage whose field values are Matter
                              instances
         """
-        saidage = NodeSaidage(kith=Ilker(ilk=Kiths.node, strict=False),
+        saidage = FullNode(kith=Tagger(tag=Kiths.node),
                               tuid=self.tuider,
                               said=Noncer(nonce=""),
                               span=nodage.span,
@@ -691,19 +691,19 @@ class Siter:
 
     def sayLeaf(self, leafage):
         """Computes and returns said of leaf as Matter primitive where said is
-        computed with a LeafSaidage derived from leafage supplemented with per
+        computed with a FullLeaf derived from leafage supplemented with per
         tree and per part field values taken from self (Siter instance)
         To 'say' is to 'hash' or to 'digest' the leaf.
 
         Returns::
-            saider (Diger): instance where said is computed from LeafSaidage
+            saider (Diger): instance where said is computed from FullLeaf
                             derived from leafage as supplemented with tree fields
 
         Parameters::
             leafage (Leafage): instance of leafage whose field values are Matter
                              instances
         """
-        saidage = LeafSaidage(kith=Ilker(ilk=Kiths.leaf, strict=False),
+        saidage = FullLeaf(kith=Tagger(tag=Kiths.leaf),
                               tuid=self.tuider,
                               said=Noncer(nonce=""),
                               span=leafage.span,
@@ -1486,7 +1486,7 @@ class Siter:
     def prove(self, info=None, leaf=None):
         """Return proof of leaf derived from infoer in tree,
         either inclusion or exclusion where:
-            proof is branch down from root of saidages (NodeSaidage|LeafSaidage)
+            proof is branch down from root of saidages (FullNode|FullLeaf)
                 where:
                     inclusion proof ends with saidage matching leaf from infoer
                     exclusion proof ends with either saidage of

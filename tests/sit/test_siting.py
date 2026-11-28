@@ -11,7 +11,7 @@ import pytest
 from keri import Versionage
 from keri.core import (NumDex, Number, DigDex, Diger, NonceDex, Noncer, Ilker)
 from keri.sit import (Version, MaxSpan, MaxSpanBytes, Kithage, Kiths,
-                      NodeSaidage, Nodage, LeafSaidage, Leafage, Partage, Siter)
+                      FullNode, Nodage, FullLeaf, Leafage, Partage, Siter)
 
 Emptier = Noncer(nonce="")  # empty string
 
@@ -51,8 +51,8 @@ def test_siting_siter_class():
     nimber = Diger(num=0, code=Siter.Code)
     assert nimber.qb64 == 'EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 
-    # create NodeSaidage and saidify with matter primitive instances
-    saidage = NodeSaidage(kith=nither,
+    # create FullNode and saidify with matter primitive instances
+    saidage = FullNode(kith=nither,
                           tuid=tuider,
                           said=Emptier, # placeholder
                           span=nepther,
@@ -130,8 +130,8 @@ def test_siting_siter_class():
     limber = Diger(ser=infoer.qb64b, code=Siter.Code)
     assert limber.qb64 == 'EKE_SPb9j35_FOnE649CPQfWNRYAq4JaklV-08uPpGP5'
 
-    # create LeafSaidage and saidify with matter primitive instances
-    saidage = LeafSaidage(kith=lither,
+    # create FullLeaf and saidify with matter primitive instances
+    saidage = FullLeaf(kith=lither,
                           tuid=tuider,
                           said=Emptier, # placeholder
                           span=lepther,
@@ -542,23 +542,23 @@ def test_siter_basic():
     # Test .saidagize
     saidnode = node.said.qb64 # save to compare later
     saidage = siter.saidagize(node)
-    assert isinstance(saidage, NodeSaidage)
+    assert isinstance(saidage, FullNode)
     assert saidage.said.qb64 == saidnode
 
     saidleaf = leaf.said.qb64  # save to compare later
     saidage = siter.saidagize(leaf)
-    assert isinstance(saidage, LeafSaidage)
+    assert isinstance(saidage, FullLeaf)
     assert saidage.said.qb64 == saidleaf
 
     # test sayit parameter
     node = node._replace(said=Noncer(nonce=""))  # empty said so can verify it recomputes
     saidage = siter.saidagize(node, sayit=True)
-    assert isinstance(saidage, NodeSaidage)
+    assert isinstance(saidage, FullNode)
     assert saidage.said.qb64 == saidnode
 
     leaf = leaf._replace(said=Noncer(nonce=""))  # remove said so can verify it recomputes
     saidage = siter.saidagize(leaf, sayit=True)
-    assert isinstance(saidage, LeafSaidage)
+    assert isinstance(saidage, FullLeaf)
     assert saidage.said.qb64 == saidleaf
     """Done Test"""
 

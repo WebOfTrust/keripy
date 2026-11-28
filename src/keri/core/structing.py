@@ -20,28 +20,16 @@ from .signing import Tiers, Salter
 
 
 
-"""Rootage Doc String
-Sparse Merkle tree root hash types as derived from the SMT algorithm used for
-the proto field in Verser Versionage. Values must be four Base64 characters
+"""Sealage Doc String
+SealKind types used for the proto field in Verser Versionage.
+Values must be four Base64 characters. SealKind seals use CESR count code TypedSeals
+
+Sparse Merkle tree root hash types as derived from the SMT algorithm
 sit= 'SIT_' is for the sit Saided Info Tree library
 kjf= 'KJF_' is for the sparse-kerkle-tree library impl of the JellyFish algorithm
 """
-Rootage = namedtuple("Rootage", "sit kjf")
-Roots = Rootage(sit="SIT_", kjf="KJF_")
-
-
-"""Kithage Doc String
-Kithage provides tag values for TypedStucts group counters (kithed struct)
-whose first field named kith has a Matter tag (Tagger) value which tag value
-determines the remaining fields in the struct.
-Needed to ser/des groups using codes:
-TypedStructs '-d'  and  BigTypedStructs: str = '--d'
-Kiths (tags):
-node = 'nod' means NodeSaidage for SIT algorithm node
-leaf = 'lea' means LeafSaidage for SIT algorithm leaf
-"""
-Kithage = namedtuple("Kithage", "node leaf")
-Kiths = Kithage(node='nod', leaf="lea")
+Sealage = namedtuple("Sealage", "sit kjf")
+SealKinds = Sealage(sit="SIT_", kjf="KJF_")
 
 
 """Seal Doc String
@@ -56,7 +44,6 @@ seal = SealDigest(**sealdict)
 To check if dict of seal matches fields of associted namedtuple use ._fields,
 tuple(sealdict) == SealEvent._fields
 """
-
 
 """SealDigest Doc String
 Digest Seal: uniple (d,)
@@ -122,45 +109,28 @@ use NonceSealSingles as count code for CESR native
 """
 SealNonce = namedtuple("SealNonce", 'nd')
 
+# Following are only used in database but not as seals or attachments
 
-# Attachments (not anchoring seals)
-
-"""BlindState Doc String
-Blinded State quadruple for Blindable State Update Event 'bup' for Transaction
-Event Registry
-d = SAID digest qb64 of blindable state (Noncer)
-u = UUID blind as deterministically derived from update sn and salty nonce (Noncer)
-td = SAID of ACDC top-level 'd' field value (Noncer)
-ts = state as string text (Labeler)
-use BlindedStateQuadruples count code for CESR native
+"""StateEstEvent Doc String
+State Establishment Event (latest current) : quadruple (s, d, br, ba)
+s = sn of latest est event as lowercase hex string  no leading zeros,
+d = SAID digest qb64  of latest establishment event
+br = backer (witness) remove list (cuts) from latest est event
+ba = backer (witness) add list (adds) from latest est event
 """
-BlindState = namedtuple("BlindState", 'd u td ts')
+StateEstEvent = namedtuple("StateEstEvent", 's d br ba')
 
-"""BoundState Doc String
-Bound Blinded State sextuple for Blindable State Update Event 'bup' for Transaction
-Event Registry. Binds the key state of the issue to the state update. This
-effectively cross anchors the issuees key state to the issuers key state at
-the time of the state update so that downstream issuances by issuee can be
-verified against the delegated entitlements (authorizations) from issuer
-d = SAID digest qb64 of blindable state (Noncer)
-u = UUID blind as deterministically derived from update sn and salty nonce (Noncer)
-td = SAID of ACDC top-level 'd' field value (Noncer)
-ts = state as string text (Labeler)
-bn = bound issuee key event hex sequence number bnh at time of state update
-bd = bound issuee key event SAID at time of state update
-use BoundStateSextuples count code for CESR native
+"""StateEvent Doc String
+State Event   currently not used should this be depricated?
+State Event (latest current) : triple (s, t, d)
+s = sn of latest event as lowercase hex string  no leading zeros,
+t = message type of latest event (ilk)
+d = SAID digest qb64 of latest event
 """
-BoundState = namedtuple("BoundState", 'd u td ts bn bd')
+StateEvent = namedtuple("StateEvent", 's t d')
 
-"""TypeMedia Doc String
-Typed and Blinded Media quadruple for IANA media-type media in attachment
-d = SAID digest qb64 of blindable media  (Noncer)
-u = UUID blind as salty nonce (Noncer)
-mt = IANA media type text string (Labeler)
-mv = media value as Text (Texter)
-use TypedMediaQuadruples count code for CESR native
-"""
-TypeMedia = namedtuple("TypeMedia", 'd u mt mv')
+
+# Following are attachments and may be used in a database but are not anchoring seals
 
 """FirstSeen Doc String
 First seen event couple of fn and datetime
@@ -189,85 +159,15 @@ use TransLastIdxSigGroups count code for CESR native
 TransLastSigs = namedtuple("TransLastSigs", 'i, iss')
 
 
-"""Saidive Structs Doc String
-These include kithed structs (TypedStructs) and non-kithed structs. What is
-common is that these are structs that need to be ser/des to/from qb64 or qb2 to
-Matter instance field values.
 
-The saidive field labels in each of these namedtuples may not be the default 'd'
-Each Python Structor subclass needs to define as a default its 'saids' property
-with dict value as __init__ param  default and it class variable 'Saids' to
-indicate other than the default for saidive field labels.
-A parser can then depend on the correct Structor subclass to know the saidive
-fields so that said make and verify use the correct field label(s) such as 'said'
-instead of 'd'
+""" Other namedtuple (struct) classes to ser/des with Structor
+Structor does ser/des with its .qb64 and .qb2 properties and qb64 and qb2 init
+parameters given clan and cast. Where the ser/des is a concatenation of its
+data fields .qb64 and .qb2 properties respectively.
 
-"""
-
-"""Kithed Structs (TypedStructs) Doc String
-
-These have an entry in Kiths so that deserializer of group code can lookup
-the field  structure KithToClans. See above about Saidive Structs saids field
-
-"""
-
-"""NodeSaidage Doc String
-Full Set of Fields (per tree and per part) used to compute node SAID.
-Values are Matter instances. The said field is computed using the .qb64 property
-of each instance
-
-Per tree/part type field values:
-    kith is Ilker instance encoding of node kith, value == Kiths.node
-    tuid is Noncer instance encoding the tree unique identifier.
-        This default is a CESR encoded crypto strength 16 byte (128 bit) value.
-        Because it is CESR encoded other namespacing information can be included
-        in a bigger tuid value as long as it includes at least 128 bits of entropy
-Per node fields:
-    said is Noncer instance digesting NodeSaidage content using SAID protocol
-        said filled with dummy values for digest then replaced with computed SAID
-        saided data = kith+tuid+saiddummy+span+limb+left+right
-    span is Number instance encoding 2 byte int of number of MSbits in node limb
-             min 0 for root to max of 255 = MaxSpan-1
-    limb is Diger instance encoding of up to 256 bits with limb span MSbits
-    left is Noncer instance encoding said of left child (node, leaf or empty)
-    right is Noncer instance encoding said of right child (node, leaf or empty)
-"""
-NodeSaidage = namedtuple("NodeSaidage", "kith tuid said span limb left right")
-
-"""LeafSaidage Doc String
-Full Set of Fields (per tree and per part) used to compute leaf SAID.
-Values are Matter instances. The said field is computed using the .qb64 property
-of each instance
-
-Per tree/part type field values:
-    kith is Ilker instance encoding of leaf kith, value == Kiths.leaf
-    tuid is Noncer instance encoding the tree unique identifier.
-        This default is a CESR encoded crypto strength 16 byte (128 bit) value.
-        Because it is CESR encoded other namespacing information can be included
-        in a bigger tuid value as long as it includes at least 128 bits of entropy
-Per leaf fields:
-    said is Noncer instance digesting LeafSaidage content using SAID protocol
-        said filled with dummy values for digest then replaced with computed SAID
-        saided data = kith+tuid+saiddummy+span+limb
-    span is Number instance encoding 2 byte int of number of MSbits in leaf limb
-             always 256 == MaxSpan
-    limb is Diger instance encoding of 256 bit branch path to leaf with MSbits
-        always 256 == MaxSpan
-        limb calculated on leaf info said using tree specific digest code so
-        limb inhabits same hash space as all other parts of tree.
-        Leaf info said may use different digest algo from tree wide digest algo.
-        Because limb makes secure committment to leaf info there is no security
-        need to store leaf info said per leaf. It may be stored in separate
-        field map indexed by limb for convenience.
-       """
-LeafSaidage = namedtuple("LeafSaidage", "kith tuid said span limb")
-
-
-""" Other ser/des struct namedtuple classes
-Other structs for ser/des to from database (in memory or on disk) need to able
-to ser/des based on Clan Class name or isinstance of class
-
-See above about Saidive Structs saids field
+These namedtuple (struct) ser/des to from database (in memory or on disk) using
+only ser/des and a provided cast based on a provided Clan as class name, class
+object reference or class instance.
 """
 
 """Nodage Doc String
@@ -314,38 +214,251 @@ Leafage Fields:
 """
 Leafage = namedtuple("Leafage", "span limb")
 
-"""Partage Doc String
-Partage is namedtuple of tree part (node or leaf) of form (said, part).
-A Partage instance field values use the appropriate encoding depending on context.
-For computation each field value is a Matter instance that enables convenient
-access to the corresponding raw value of each instance.
-For compact in memory storage each field value is serialized as the corresponding
-.qb2 value of each instance.
-For archival (disk) storage the field values are serialized as the corresponding
-.qb64 value of each instance
 
-Partage fields:
-    said is Diger instance of said of full Saidage for part
-    part is either a Nodage or Leafage instance as appropriate for part
+
+# Following are saided namedtuples (with one or more saidive fields)
+
+
+"""BlindState Doc String
+Blinded State quadruple for Blindable State Update Event 'bup' for Transaction
+Event Registry
+d = SAID digest qb64 of blindable state (Noncer)
+u = UUID blind as deterministically derived from update sn and salty nonce (Noncer)
+td = SAID of ACDC top-level 'd' field value (Noncer)
+ts = state as string text (Labeler)
+use BlindedStateQuadruples count code for CESR native
 """
-Partage = namedtuple("Partage", "said part")
+BlindState = namedtuple("BlindState", 'd u td ts')
+
+"""BoundState Doc String
+Bound Blinded State sextuple for Blindable State Update Event 'bup' for Transaction
+Event Registry. Binds the key state of the issue to the state update. This
+effectively cross anchors the issuees key state to the issuers key state at
+the time of the state update so that downstream issuances by issuee can be
+verified against the delegated entitlements (authorizations) from issuer
+d = SAID digest qb64 of blindable state (Noncer)
+u = UUID blind as deterministically derived from update sn and salty nonce (Noncer)
+td = SAID of ACDC top-level 'd' field value (Noncer)
+ts = state as string text (Labeler)
+bn = bound issuee key event hex sequence number bnh at time of state update
+bd = bound issuee key event SAID at time of state update
+use BoundStateSextuples count code for CESR native
+"""
+BoundState = namedtuple("BoundState", 'd u td ts bn bd')
+
+"""TypeMedia Doc String
+Typed and Blinded Media quadruple for IANA media-type media in attachment
+d = SAID digest qb64 of blindable media  (Noncer)
+u = UUID blind as salty nonce (Noncer)
+mt = IANA media type text string (Labeler)
+mv = media value as Text (Texter)
+use TypedMediaQuadruples count code for CESR native
+"""
+TypeMedia = namedtuple("TypeMedia", 'd u mt mv')
+
+# example provided as a pattern a namedtuple class cannot be subclassed
+class SaidedTupleBase(namedtuple("SaidedTupleBase", "")):  # no fields
+    """SaidedTupleBase is an example of how to create namedtuple subclasses
+    with class fields and instance propretis that all instances share.
+    In this case the class fields (and associated properties) indicate
+    saidive-ness and saidive field labels and codes for said computation so that
+    given such a  subclass a ser/des processor can calculate the said of the
+    tuple instance without needing an external lookup table to figure it out.
+
+    For example, overriding the class field .Saids allows using the field label
+    'saids" instead of 'd' for the saidive field.
+
+    Using a namedtuple subclass with these class fields and properties avoids
+    the need for a custom python subclasses of Structor to assign custom
+    saidive, saids, and/or dummy values in order to customize said computation.
+    Instead a custom namedtuple subclass with these class fields is sufficient.
+
+    Each namedtuple subclass much redefine the class fields and properties not
+    inherit them from SaidedTupleBase
+
+    Class Fields::
+        Saidive (bool): True means compute saidive fields given by Saids
+                        False do not compute. Default is True
+        Saids (dict): labels are field names and values are digest codes used
+                       to compute SAIDs in saidive fields
+        Dummy (str):  Dummy character used to compute SAIDs
+
+    Properties:
+        _saidive (bool): gets value of .Saidive
+        _saids (dict): gets copy of value of .Saids
+        _dummy (str): get value of .Dummy
+    """
+    __slots__ = ()  # not per instance dict
+    Saidive = True  # class field compute SAIDs for saidive fields from Saids
+    Saids = dict(d=DigDex.Blake3_256)  # class field saidive fields/codes
+    Dummy = "#"  # class field dummy character to compute SAIDs
+
+    @property
+    def _saidive(self):
+        """Gets value of class field .Saidive"""
+        return self.Saidive
+
+    @property
+    def _saids(self):
+        """Gets copy of value of class field .Saids"""
+        return dict(self.Saids)
+
+    @property
+    def _dummy(self):
+        """Gets value of class field .Dummy"""
+        return self.Dummy
 
 
-# Following are not seals or attachments only used in database
+"""Kithage Doc String
+Kithage provides tag values for TypedStucts group counters (kithed struct)
+whose first field named kith has a Matter tag (Tagger) value which tag value
+determines the remaining fields in the struct.
+Needed to ser/des groups using codes:
+TypedStructs '-d'  and  BigTypedStructs: str = '--d'
+Kiths (tags):
+node = 'nod' means FullNode for SIT algorithm node
+leaf = 'lea' means FullLeaf for SIT algorithm leaf
+"""
+Kithage = namedtuple("Kithage", "node leaf")
+Kiths = Kithage(node='nod', leaf="lea")
 
-# State Establishment Event (latest current) : quadruple (s, d, br, ba)
-# s = sn of latest est event as lowercase hex string  no leading zeros,
-# d = SAID digest qb64  of latest establishment event
-# br = backer (witness) remove list (cuts) from latest est event
-# ba = backer (witness) add list (adds) from latest est event
-StateEstEvent = namedtuple("StateEstEvent", 's d br ba')
 
-# not used should this be depricated?
-# State Event (latest current) : triple (s, t, d)
-# s = sn of latest event as lowercase hex string  no leading zeros,
-# t = message type of latest event (ilk)
-# d = SAID digest qb64 of latest event
-StateEvent = namedtuple("StateEvent", 's t d')
+"""Kithed Structs (TypedStructs) Doc String
+These have an entry in Kiths so that deserializer of group code can lookup
+the field  structure KithToClans. See above about Saidive Structs saids field
+"""
+
+class FullNode(namedtuple("FullNode", "kith tuid said span limb left right")):
+    """FullNode is a namedtuple subclass for SIT nodes but with additional
+    class fields and properties. It provides a full set of fields for a SIT node,
+    (per part type, per tree, and per node). It also provides class fields
+    used to compute the node's SAID. Instance field values are Matter instances.
+    The 'said' field is computed using the .qb64 property of each instance
+
+    Per part type fields: kith
+    Per tree fields: tuid
+    Per node fields: said, span, limb, left, right
+
+   Class Fields::
+        Saidive (bool): True means compute said usind said fields given by Saids
+        Saids (dict):  labels are said field labels, values are digest codes used
+                       to compute saided fields. Overrides base class here.
+        Dummy (str): char used to calculate SAIDs
+
+    Properties::
+        _saidive (bool): gets value of .Saidive
+        _saids (dict): gets copy of value of .Saids
+        _dummy (str): get value of .Dummy
+
+    Fields::
+        kith (str): Kiths.node value for node kith
+        tuid (Noncer): instance encoding the Tree Unique IDentifier.
+            This default is a CESR encoded crypto strength 16 byte (128 bit) value.
+            Because it is CESR encoded other namespacing information can be included
+            in a bigger tuid value as long as it includes at least 128 bits of entropy
+        said (Noncer): instance digesting FullNode content using SAID protocol
+            said filled with dummy values for digest then replaced with computed SAID
+            saided data = kith+tuid+saiddummy+span+limb+left+right
+        span (Number): instance encoding 2 byte int of number of MSbits in node limb
+                       min 0 for root to max of 255 = MaxSpan-1
+        limb (Noncer): instance encoding of up to 256 bits with limb span MSbits
+        left (Noncer): instance encoding said of left child (node, leaf or empty)
+        right (Noncer): instance encoding said of right child (node, leaf or empty)
+
+    Equivalent but without class fields and properties of:
+    FullNode = namedtuple("FullNode", "kith tuid said span limb left right")
+    """
+
+    __slots__ = ()  # not per instance dict
+    Saidive = True  # class field compute SAIDs for saidive fields from Saids
+    Saids = dict(said=DigDex.Blake3_256)  # class field saidive fields/codes
+    Dummy = "#"  # class field dummy character to compute SAIDs
+
+    @property
+    def _saidive(self):
+        """Gets value of class field .Saidive"""
+        return self.Saidive
+
+    @property
+    def _saids(self):
+        """Gets copy of value of class field .Saids"""
+        return dict(self.Saids)
+
+    @property
+    def _dummy(self):
+        """Gets value of class field .Dummy"""
+        return self.Dummy
+
+
+
+class FullLeaf(namedtuple("FullLeaf", "kith tuid said span limb")):
+    """FullLeaf is a namedtuple subclass for SIT leaves but with additional
+    class fields and properties. It provides a full set of fields for a SIT leaf,
+    (per part type, per tree, and per node). It also provides class fields
+    used to compute the node's SAID. Instance field values are Matter instances.
+    The 'said' field is computed using the .qb64 property of each instance
+
+    Per part type fields: kith
+    Per tree fields: tuid
+    Per leaf fields: said, span, limb
+
+   Class Fields::
+        Saidive (bool): True means compute said usind said fields given by Saids
+        Saids (dict):  labels are said field labels, values are digest codes used
+                       to compute saided fields. Overrides base class here.
+        Dummy (str): char used to calculate SAIDs
+
+    Properties::
+        _saidive (bool): gets value of .Saidive
+        _saids (dict): gets copy of value of .Saids
+        _dummy (str): get value of .Dummy
+
+    Fields::
+        kith (str): Kiths.node value for node kith
+        tuid (Noncer): instance encoding the Tree Unique IDentifier.
+            This default is a CESR encoded crypto strength 16 byte (128 bit) value.
+            Because it is CESR encoded other namespacing information can be included
+            in a bigger tuid value as long as it includes at least 128 bits of entropy
+        said (Noncer): instance digesting FullNode content using SAID protocol
+            said filled with dummy values for digest then replaced with computed SAID
+            saided data = kith+tuid+saiddummy+span+limb+left+right
+        span (Number): instance encoding 2 byte int of number of MSbits in leaf limb
+            always 256 == MaxSpan
+        limb (Noncer): instance encoding of 256 bit branch path to leaf with MSbits
+            always 256 == MaxSpan
+            limb calculated on leaf info said using tree specific digest code so
+            limb inhabits same hash space as all other parts of tree.
+            Leaf info said may use different digest algo from tree wide digest algo.
+            Because limb makes secure committment to leaf info there is no security
+            need to store leaf info said per leaf. It may be stored in separate
+            field map indexed by limb for convenience.
+
+    Equivalent but without class fields and properties of:
+    FullLeaf = namedtuple("FullLeaf", "kith tuid said span limb")
+    """
+
+    __slots__ = ()  # not per instance dict
+    Saidive = True  # class field compute SAIDs for saidive fields from Saids
+    Saids = dict(said=DigDex.Blake3_256)  # class field saidive fields/codes
+    Dummy = "#"  # class field dummy character to compute SAIDs
+
+    @property
+    def _saidive(self):
+        """Gets value of class field .Saidive"""
+        return self.Saidive
+
+    @property
+    def _saids(self):
+        """Gets copy of value of class field .Saids"""
+        return dict(self.Saids)
+
+    @property
+    def _dummy(self):
+        """Gets value of class field .Dummy"""
+        return self.Dummy
+
+
+
 
 
 # Cast conversion: duple (kls, ipn)
@@ -383,7 +496,8 @@ class EmptyCastDom(IceMapDom):
     Only provide defined namedtuples casts.
     Undefined are left out so that inclusion(exclusion) via 'in' operator works.
 
-    Example: EmptyCastDom[name]"""
+    Example: EmptyCastDom[name]
+    """
 
     def __iter__(self):
         return iter(astuple(self))  # enables value not key inclusion test with "in"
@@ -399,7 +513,8 @@ class SealClanDom(IceMapDom):
     Only provide defined classes.
     Undefined are left out so that inclusion(exclusion) via 'in' operator works.
 
-    Example: SealClanDom[name]"""
+    Example: SealClanDom[name]
+    """
     SealDigest: type[NamedTuple] = SealDigest  # SealDigest class reference (d,)
     SealRoot: type[NamedTuple] = SealRoot  # SealRoot class reference (rd,)
     SealSource: type[NamedTuple] = SealSource  # SealSource class reference couple (s,d)
@@ -426,7 +541,8 @@ class SealCastDom(IceMapDom):
     Only provide defined namedtuples casts.
     Undefined are left out so that inclusion(exclusion) via 'in' operator works.
 
-    Example: SealCastDom[name]"""
+    Example: SealCastDom[name]
+    """
     SealDigest: NamedTuple = SealDigest(d=Castage(Diger))  # SealDigest class reference
     SealRoot: NamedTuple = SealRoot(rd=Castage(Diger))  # SealRoot class reference
     SealSource: NamedTuple = SealSource(s=Castage(Number, 'numh'),
@@ -455,7 +571,8 @@ class BlindStateClanDom(IceMapDom):
     Only provide defined classes.
     Undefined are left out so that inclusion(exclusion) via 'in' operator works.
 
-    Example: BlindStateClanDom[name]"""
+    Example: BlindStateClanDom[name]
+    """
     BlindState: type[NamedTuple] = BlindState  # BlindState class reference (d,u,td,ts)
     BoundState: type[NamedTuple] = BoundState  # BoundState class reference (d,u,td,ts,bn,bd)
 
@@ -478,7 +595,8 @@ class BlindStateCastDom(IceMapDom):
     Example: BlindStateCastDom[name]
 
     Note: the d, and td field values may be empty so instead of Diger users
-    Noncer which allows all the Diger codes plus empty"""
+    Noncer which allows all the Diger codes plus empty
+    """
     BlindState: NamedTuple = BlindState(d=Castage(Noncer, 'nonce'),
                                         u=Castage(Noncer, 'nonce'),
                                         td=Castage(Noncer, 'nonce'),
@@ -504,7 +622,8 @@ class TypeMediaClanDom(IceMapDom):
     Only provide defined classes.
     Undefined are left out so that inclusion(exclusion) via 'in' operator works.
 
-    Example: TypeMediaClanDom[name]"""
+    Example: TypeMediaClanDom[name]
+    """
     TypeMedia: type[NamedTuple] = TypeMedia  # TypeMedia class reference (d,u,mt,mv)
 
     def __iter__(self):
@@ -527,7 +646,8 @@ class TypeMediaCastDom(IceMapDom):
     Example: TypeMediaCastDom[name]
 
     Note: the d field value is a SAID but so instead of Diger users Noncer which
-    allows all the Diger codes plus empty"""
+    allows all the Diger codes plus empty
+    """
     TypeMedia: NamedTuple = TypeMedia(d=Castage(Noncer, 'nonce'),
                                         u=Castage(Noncer, 'nonce'),
                                         mt=Castage(Labeler, 'text'),
@@ -546,7 +666,8 @@ class FirstSeenClanDom(IceMapDom):
     Only provide defined classes.
     Undefined are left out so that inclusion(exclusion) via 'in' operator works.
 
-    Example: FirstSeenClanDom[name]"""
+    Example: FirstSeenClanDom[name]
+    """
     FirstSeen: type[NamedTuple] = FirstSeen  # FirstSeen class reference (f,dt)
 
     def __iter__(self):
@@ -566,7 +687,8 @@ class FirstSeenCastDom(IceMapDom):
     Only provide defined namedtuples casts.
     Undefined are left out so that inclusion(exclusion) via 'in' operator works.
 
-    Example: FirstSeenCastDom[name]"""
+    Example: FirstSeenCastDom[name]
+    """
     FirstSeen: NamedTuple = FirstSeen(f=Castage(Number, 'numh'),
                                       dt=Castage(Dater, 'dts'))  # FirstSeen instance
 
@@ -587,7 +709,8 @@ class AllClanDom(IceMapDom):
     As subclass of MapCodex can get class reference with item syntax using
     name variables.
 
-    Example: AllClanDom[name]"""
+    Example: AllClanDom[name]
+    """
     SealDigest: type[NamedTuple] = SealDigest  # SealDigest class reference (d,)
     SealRoot: type[NamedTuple] = SealRoot  # SealRoot class reference (rd,)
     SealSource: type[NamedTuple] = SealSource  # SealSource class reference couple (s,d)
@@ -600,6 +723,8 @@ class AllClanDom(IceMapDom):
     BoundState: type[NamedTuple] = BoundState  # BoundState class reference (d,u,td,ts,bn,bd)
     TypeMedia: type[NamedTuple] = TypeMedia  # TypeMedia class reference (d,u,mt,mv)
     FirstSeen: type[NamedTuple] = FirstSeen  # FirstSeen class reference (f,dt)
+    Nodage: type[NamedTuple] = Nodage  # Nodage class reference (span, limb, left, right)
+    Leafage: type[NamedTuple] = Leafage  # Leafage class reference (span, limb)
 
     def __iter__(self):
         return iter(astuple(self))  # enables value not key inclusion test with "in"
@@ -621,7 +746,8 @@ class AllCastDom(IceMapDom):
     As subclass of MapCodex can get namedtuple instance with item syntax using
     name variables.
 
-    Example: AllCastDom[name]"""
+    Example: AllCastDom[name]
+    """
     SealDigest: NamedTuple = SealDigest(d=Castage(Diger))  # SealDigest class reference
     SealRoot: NamedTuple = SealRoot(rd=Castage(Diger))  # SealRoot class reference
     SealSource: NamedTuple = SealSource(s=Castage(Number, 'numh'),
@@ -651,6 +777,12 @@ class AllCastDom(IceMapDom):
                                         mv=Castage(Texter, 'text'))  # TypeMedia instance
     FirstSeen: NamedTuple = FirstSeen(f=Castage(Number, 'numh'),
                                       dt=Castage(Dater, 'dts'))  # FirstSeen instance
+    Nodage: NamedTuple = Nodage(span=Castage(Number),
+                                limb=Castage(Noncer, 'nonce'),
+                                left=Castage(Noncer, 'nonce'),
+                                right=Castage(Noncer, 'nonce'))  # Nodage instance
+    Leafage: NamedTuple = Leafage(span=Castage(Number),
+                                  limb=Castage(Noncer, 'nonce'))  # Leafage instance
 
     def __iter__(self):
         return iter(astuple(self))  # enables value not key inclusion test with "in"
@@ -738,14 +870,17 @@ class Structor:
                        class type name so can look up a know clan or cast
                        given a matching tuple
         ClanCodens (dict): map of clan namedtuple to counter code name for
-                           ser/des as group
+                            ser/des as group
         CodenClans (dict): map of counter code name to clan named tuple for
-                           ser/des as group
+                            ser/des as group
+        Saidive (bool): default for top level:
+                       True means compute SAID(s) for toplevel fields in .saids
+                       False means do not compute SAIDs
         Saids (dict):  default saidive fields at top-level. Assumes .mad already
-            in most compact form.
-            Each key is label of saidive field.
-            Each value is default primitive code of said digest value to be
-                computed from serialized dummied .mad
+                            in most compact form.
+                        Each key is label of saidive field.
+                        Each value is default primitive code of said digest
+                            value to be computed from serialized dummied .mad
         Dummy (str): dummy character for computing SAIDs
 
     When known casts or provided in .Clans/.Casts then more flexible creation
@@ -823,6 +958,7 @@ class Structor:
 
     ClanCodens = ClanToCodens  # map of clan namedtuple to counter code name
     CodenClans = CodenToClans  # map of counter code name to clan namedtuple
+    Saidive = False  # default saidive value
     Saids = dict(d=DigDex.Blake3_256)  # default said field label with digestive code
     Dummy = '#'  # default dummy for computing SAIDS
 
@@ -944,7 +1080,7 @@ class Structor:
     def __init__(self, data=None, *, clan=None, cast=None, crew=None, naive=False,
                                      qb64b=None, qb64=None, qb2=None,
                                      strip=False, makify=False, verify=True,
-                                     saids=None, saidive=False):
+                                     saidive=None, saids=None):
         """Initialize instance
 
         Parameters:
@@ -971,7 +1107,7 @@ class Structor:
                 True means when when none of cast, clan, crew provided
                     then create naive cast from fields in data
             qb64b (str|bytes|bytearray|None): concatenation of qb64b data values to
-                generate .data with data and crew missing.
+                generate .data when data and/or crew missing.
             qb64 (str|bytes|bytearray|None): alias for qb64b
             qb2 (bytes|bytearray|None): concatenation of qb2 data values to generate
                 .data when data and crew and qb64 missing.
@@ -984,19 +1120,21 @@ class Structor:
                 False means do not comput saids even when .saidive
             verify (bool): True means verify serialization against mad.
                 False means do not verify
+            saidive (bool): True means compute SAID(s) for toplevel fields in .saids
+                False means do not compute SAIDs
             saids (dict):   default saidive fields at top-level.
                 Assumes .mad already in most compact form.
                 Each key is label of saidive field.
                 Each value is default primitive code of said digest
                     value to be computed from serialized dummied .mad
-            saidive (bool): True means compute SAID(s) for toplevel fields in .saids
-                False means do not compute SAIDs
+
         """
         makify = True if makify else False
         verify = True if verify else False
 
+        self._saidive = saidive if saidive is not None else self.Saidive
         self._saids = dict(saids if saids is not None else self.Saids)  # make copy
-        self._saidive = True if saidive else False
+
 
         if data:
             if not (isinstance(data, tuple) and hasattr(data, "_fields")):
@@ -1420,6 +1558,9 @@ class Sealer(Structor):
                            ser/des as group
         CodenClans (dict): map of counter code name to clan named tuple for
                            ser/des as group
+        Saidive (bool): default for top level:
+                       True means compute SAID(s) for toplevel fields in .saids
+                       False means do not compute SAIDs
         Saids (dict):  default saidive fields at top-level. Assumes .mad already
             in most compact form.
             Each key is label of saidive field.
@@ -1564,6 +1705,9 @@ class Blinder(Structor):
                            ser/des as group
         CodenClans (dict): map of counter code name to clan named tuple for
                            ser/des as group
+        Saidive (bool): default for top level:
+                       True means compute SAID(s) for toplevel fields in .saids
+                       False means do not compute SAIDs
         Saids (dict):  default saidive fields at top-level. Assumes .mad already
             in most compact form.
             Each key is label of saidive field.
@@ -1572,6 +1716,7 @@ class Blinder(Structor):
         Dummy (str): dummy character for computing SAIDs
 
     Class Attributes:
+        Tier (str): Tierage value used to compute blinding factor with Salter
 
     When known casts are provided in .Clans/.Casts then more flexible creation
     is supported for different types of provided cast and crew.
@@ -1675,7 +1820,7 @@ class Blinder(Structor):
 
     # mapcounter code to clan name for ser/des as counted group
     CodenClans = { val: key for key, val in ClanCodens.items()}  # invert dict
-
+    Saidive = True  # binded structors are saidive
     Tier = Tiers.low  # since used as blinding factor not authenticator
 
     @classmethod
@@ -2019,6 +2164,9 @@ class Mediar(Structor):
                            ser/des as group
         CodenClans (dict): map of counter code name to clan named tuple for
                            ser/des as group
+        Saidive (bool): default for top level:
+                       True means compute SAID(s) for toplevel fields in .saids
+                       False means do not compute SAIDs
         Saids (dict):  default saidive fields at top-level. Assumes .mad already
             in most compact form.
             Each key is label of saidive field.
@@ -2073,7 +2221,7 @@ class Mediar(Structor):
         _saids (dict): default top-level said fields and codes
         _saidive (bool): compute saids or not
 
-        Example:"""
+    """
     Clans = TMClanDom  # known namedtuple clans. Override in subclass with non-empty
     Casts = TMCastDom  # known namedtuple casts. Override in subclass with non-empty
     # Create .Names dict that maps clan/cast fields names to its namedtuple
@@ -2087,6 +2235,7 @@ class Mediar(Structor):
 
     # mapcounter code to clan name for ser/des as counted group
     CodenClans = { val: key for key, val in ClanCodens.items()}  # invert dict
+    Saidive = True  # Mediars are saidive so they can be blinded
 
 
     def __init__(self, saidive=True, **kwa):
@@ -2119,13 +2268,14 @@ class Mediar(Structor):
                            False means do not comput saids even when .saidive
             verify (bool): True means verify serialization against mad.
                            False means do not verify
+            saidive (bool): True means compute SAID(s) for toplevel fields in .saids
+                            False means do not compute SAIDs
             saids (dict):   default saidive fields at top-level.
                           Assumes .mad already in most compact form.
                           Each key is label of saidive field.
                           Each value is default primitive code of said digest
                               value to be computed from serialized dummied .mad
-            saidive (bool): True means compute SAID(s) for toplevel fields in .saids
-                        False means do not compute SAIDs"""
+        """
         super(Mediar, self).__init__(saidive=saidive, **kwa)
 
         if self.clan not in self.Clans:
