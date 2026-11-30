@@ -309,33 +309,34 @@ class SaidedTupleBase(namedtuple("SaidedTupleBase", "")):  # no fields
         return self.Dummy
 
 
-"""Kithage Doc String
-Kithage provides tag values for TypedStucts group counters (kithed struct)
-whose first field named kith has a Matter tag (Tagger) value which tag value
-determines the remaining fields in the struct.
+"""Tabage Doc String
+Tabage provides tab values for TABS (TypedAttributeBlocks) group counters
+(tabbed structs) whose first field named tab has a Matter tag (Tagger) instance value
+which tag value determines the remaining fields in the struct.  A tab is the tag
+value that denotes a TAB.
 Needed to ser/des groups using codes:
-TypedStructs '-d'  and  BigTypedStructs: str = '--d'
-Kiths (tags):
+TypedAttributeBlocks '-d'  and  BigTypedAttributeBlocks: str = '--d'
+Tabs (tabs, tag values denoting each TAB):
 node = 'nod' means FullNode for SIT algorithm node
 leaf = 'lea' means FullLeaf for SIT algorithm leaf
 """
-Kithage = namedtuple("Kithage", "node leaf")
-Kiths = Kithage(node='nod', leaf="lea")
+Tabage = namedtuple("Tabage", "node leaf")
+Tabs = Tabage(node='nod', leaf="lea")
 
 
-"""Kithed Structs (TypedStructs) Doc String
-These have an entry in Kiths so that deserializer of group code can lookup
-the field  structure KithToClans. See above about Saidive Structs saids field
+"""Tabbed Structs (TypedAttributeBlocks) Doc String
+These have an entry in Tabs so that deserializer of group code can lookup
+the field  structure TabToClans. Also see above about Saidive Structs saids field
 """
 
-class FullNode(namedtuple("FullNode", "kith tuid said span limb left right")):
+class FullNode(namedtuple("FullNode", "tab tuid said span limb left right")):
     """FullNode is a namedtuple subclass for SIT nodes but with additional
     class fields and properties. It provides a full set of fields for a SIT node,
     (per part type, per tree, and per node). It also provides class fields
     used to compute the node's SAID. Instance field values are Matter instances.
     The 'said' field is computed using the .qb64 property of each instance
 
-    Per part type fields: kith
+    Per part type fields: tab
     Per tree fields: tuid
     Per node fields: said, span, limb, left, right
 
@@ -351,14 +352,14 @@ class FullNode(namedtuple("FullNode", "kith tuid said span limb left right")):
         _dummy (str): get value of .Dummy
 
     Fields::
-        kith (str): Kiths.node value for node kith
+        tab (str): Tabs.node value for node TAB tab tag
         tuid (Noncer): instance encoding the Tree Unique IDentifier.
             This default is a CESR encoded crypto strength 16 byte (128 bit) value.
             Because it is CESR encoded other namespacing information can be included
             in a bigger tuid value as long as it includes at least 128 bits of entropy
         said (Noncer): instance digesting FullNode content using SAID protocol
             said filled with dummy values for digest then replaced with computed SAID
-            saided data = kith+tuid+saiddummy+span+limb+left+right
+            saided data = tab+tuid+saiddummy+span+limb+left+right
         span (Number): instance encoding 2 byte int of number of MSbits in node limb
                        min 0 for root to max of 255 = MaxSpan-1
         limb (Noncer): instance encoding of up to 256 bits with limb span MSbits
@@ -366,7 +367,7 @@ class FullNode(namedtuple("FullNode", "kith tuid said span limb left right")):
         right (Noncer): instance encoding said of right child (node, leaf or empty)
 
     Equivalent but without class fields and properties of:
-    FullNode = namedtuple("FullNode", "kith tuid said span limb left right")
+    FullNode = namedtuple("FullNode", "tab tuid said span limb left right")
     """
 
     __slots__ = ()  # not per instance dict
@@ -391,14 +392,14 @@ class FullNode(namedtuple("FullNode", "kith tuid said span limb left right")):
 
 
 
-class FullLeaf(namedtuple("FullLeaf", "kith tuid said span limb")):
+class FullLeaf(namedtuple("FullLeaf", "tab tuid said span limb")):
     """FullLeaf is a namedtuple subclass for SIT leaves but with additional
     class fields and properties. It provides a full set of fields for a SIT leaf,
     (per part type, per tree, and per node). It also provides class fields
     used to compute the node's SAID. Instance field values are Matter instances.
     The 'said' field is computed using the .qb64 property of each instance
 
-    Per part type fields: kith
+    Per part type fields: tab
     Per tree fields: tuid
     Per leaf fields: said, span, limb
 
@@ -414,14 +415,14 @@ class FullLeaf(namedtuple("FullLeaf", "kith tuid said span limb")):
         _dummy (str): get value of .Dummy
 
     Fields::
-        kith (str): Kiths.node value for node kith
+        tab (str): Tabs.leaf value for leaf tab tag
         tuid (Noncer): instance encoding the Tree Unique IDentifier.
             This default is a CESR encoded crypto strength 16 byte (128 bit) value.
             Because it is CESR encoded other namespacing information can be included
             in a bigger tuid value as long as it includes at least 128 bits of entropy
         said (Noncer): instance digesting FullNode content using SAID protocol
             said filled with dummy values for digest then replaced with computed SAID
-            saided data = kith+tuid+saiddummy+span+limb+left+right
+            saided data = tab+tuid+saiddummy+span+limb+left+right
         span (Number): instance encoding 2 byte int of number of MSbits in leaf limb
             always 256 == MaxSpan
         limb (Noncer): instance encoding of 256 bit branch path to leaf with MSbits
@@ -434,7 +435,7 @@ class FullLeaf(namedtuple("FullLeaf", "kith tuid said span limb")):
             field map indexed by limb for convenience.
 
     Equivalent but without class fields and properties of:
-    FullLeaf = namedtuple("FullLeaf", "kith tuid said span limb")
+    FullLeaf = namedtuple("FullLeaf", "tab tuid said span limb")
     """
 
     __slots__ = ()  # not per instance dict
@@ -456,9 +457,6 @@ class FullLeaf(namedtuple("FullLeaf", "kith tuid said span limb")):
     def _dummy(self):
         """Gets value of class field .Dummy"""
         return self.Dummy
-
-
-
 
 
 # Cast conversion: duple (kls, ipn)
@@ -659,43 +657,122 @@ class TypeMediaCastDom(IceMapDom):
 TMCastDom = TypeMediaCastDom()  # create instance
 
 @dataclass(frozen=True)
-class FirstSeenClanDom(IceMapDom):
-    """FirstSeenClanDom is dataclass of namedtuple first seen class references
-    (clans) each indexed by its class name.
+class OtherClanDom(IceMapDom):
+    """OtherClanDom is dataclass whose field values are class references for
+    namedtuples indexed by the namedtuple class name. The namedtuple
+    classes indexed by OtherClanDom do not have special functionality via their
+    own subclass of Structor.
 
     Only provide defined classes.
     Undefined are left out so that inclusion(exclusion) via 'in' operator works.
 
-    Example: FirstSeenClanDom[name]
+    Example: OtherClanDom[name]
     """
     FirstSeen: type[NamedTuple] = FirstSeen  # FirstSeen class reference (f,dt)
+    Nodage: type[NamedTuple] = Nodage  # Nodage class reference (span, limb, left, right)
+    Leafage: type[NamedTuple] = Leafage  # Leafage class reference (span, limb)
 
     def __iter__(self):
         return iter(astuple(self))  # enables value not key inclusion test with "in"
 
-FSClanDom = FirstSeenClanDom()  # create instance
+OClanDom = OtherClanDom()  # create instance
 
 
 @dataclass(frozen=True)
-class FirstSeenCastDom(IceMapDom):
-    """FirstSeenCastDom is dataclass of namedtuple first seen instances whose
-    field values are Castage instances of named primitive class class references
-    for those fields.
-
-    indexed by its namedtuple class name.
+class OtherCastDom(IceMapDom):
+    """OtherCastDom is dataclass whose field values are Castage instances of
+    named primitive class references for those fields. The Castage instances
+    are indexed by the class name of an associated namedtuple. The namedtuple
+    classes indexed by OtherCastDom do not have special functionality via their
+    own subclass of Structor.
 
     Only provide defined namedtuples casts.
     Undefined are left out so that inclusion(exclusion) via 'in' operator works.
 
-    Example: FirstSeenCastDom[name]
+    Example: OtherCastDom[name]
     """
     FirstSeen: NamedTuple = FirstSeen(f=Castage(Number, 'numh'),
                                       dt=Castage(Dater, 'dts'))  # FirstSeen instance
+    Nodage: NamedTuple = Nodage(span=Castage(Number, 'numh'),
+                                limb=Castage(Noncer, 'nonce'),
+                                left=Castage(Noncer, 'nonce'),
+                                right=Castage(Noncer, 'nonce'))  # Nodage instance
+    Leafage: NamedTuple = Leafage(span=Castage(Number, 'numh'),
+                                  limb=Castage(Noncer, 'nonce'))  # Leafage instance
 
     def __iter__(self):
         return iter(astuple(self))  # enables value not key inclusion test with "in"
 
-FSCastDom = FirstSeenCastDom()  # create instance
+OCastDom = OtherCastDom()  # create instance
+
+
+@dataclass(frozen=True)
+class TabClanDom(IceMapDom):
+    """TabClanDom is dataclass whose field values are class references for
+    namedtuples whose first field is always 'tab', i.e. tabbed namedtuples.
+    TabClanDom fields are indexed by the namedtuple class name. The namedtuple
+    classes indexed by TabClanDom may or may not have special functionality via
+    their own subclass of Structor but do have special functionality when
+    enclosing or extracting as a member of a counted group code.
+
+    Only provide defined classes.
+    Undefined are left out so that inclusion(exclusion) via 'in' operator works.
+
+    Example: TabClanDom[name]
+    """
+    FullNode: type[NamedTuple] = FullNode  # FullNode class reference (tab, tuid, said, span, limb, left, right)
+    FullLeaf: type[NamedTuple] = FullLeaf  # FullLeaf class reference (tab, tuid, said, span, limb)
+
+    def __iter__(self):
+        return iter(astuple(self))  # enables value not key inclusion test with "in"
+
+TClanDom = TabClanDom()  # create instance
+
+
+@dataclass(frozen=True)
+class TabCastDom(IceMapDom):
+    """TabCastDom is dataclass whose field values are Castage instances of
+    named primitive class references for those fields. The Castage instances
+    are indexed by the class name of an associated namedtuple whose first field
+    is always 'tab', i.e. tabbed namedtuples. The namedtuple classes indexed
+    by TabCastDom may or may not have special functionality via their own
+    subclass of Structor but do have special functioality when enclosing or
+    extracting as a member of a counted group code.
+
+    Only provide defined namedtuples casts.
+    Undefined are left out so that inclusion(exclusion) via 'in' operator works.
+
+    Example: TabCastDom[name]
+    """
+    FullNode: NamedTuple = FullNode(tab=Castage(Tagger, 'tag'),
+                                    tuid=Castage(Noncer, 'nonce'),
+                                    said=Castage(Noncer, 'nonce'),
+                                    span=Castage(Number, 'numh'),
+                                    limb=Castage(Noncer, 'nonce'),
+                                    left=Castage(Noncer, 'nonce'),
+                                    right=Castage(Noncer, 'nonce'))  # FullNode instance
+    FullLeaf: NamedTuple = FullLeaf(tab=Castage(Tagger, 'tag'),
+                                    tuid=Castage(Noncer, 'nonce'),
+                                    said=Castage(Noncer, 'nonce'),
+                                    span=Castage(Number, 'numh'),
+                                    limb=Castage(Noncer, 'nonce'))  # FullLeaf instance
+
+    def __iter__(self):
+        return iter(astuple(self))  # enables value not key inclusion test with "in"
+
+TCastDom = TabCastDom()  # create instance
+
+# map tab names to counter code names for ser/des as counted group of tabbed tuples
+TabToCodens = dict()
+TabToCodens[Tabs.node] = Codens.TypedAttributeBlocks
+TabToCodens[Tabs.leaf] = Codens.TypedAttributeBlocks
+
+# two way maps of tabs to clan names and clan name to tab for tabbed namedtuples
+TabToClans = dict()
+TabToClans[Tabs.node] = TClanDom.FullNode.__name__
+TabToClans[Tabs.leaf] = TClanDom.FullLeaf.__name__
+
+ClanToTabs = { val: key for key, val in TabToClans.items()}  # invert dict
 
 
 @dataclass(frozen=True)
@@ -725,8 +802,8 @@ class AllClanDom(IceMapDom):
     FirstSeen: type[NamedTuple] = FirstSeen  # FirstSeen class reference (f,dt)
     Nodage: type[NamedTuple] = Nodage  # Nodage class reference (span, limb, left, right)
     Leafage: type[NamedTuple] = Leafage  # Leafage class reference (span, limb)
-    FullNode: type[NamedTuple] = FullNode  # FullNode class reference (kith, tuid, said, span, limb, left, right)
-    FullLeaf: type[NamedTuple] = FullLeaf  # FullLeaf class reference (kith, tuid, said, span, limb)
+    FullNode: type[NamedTuple] = FullNode  # FullNode class reference (tab, tuid, said, span, limb, left, right)
+    FullLeaf: type[NamedTuple] = FullLeaf  # FullLeaf class reference (tab, tuid, said, span, limb)
 
     def __iter__(self):
         return iter(astuple(self))  # enables value not key inclusion test with "in"
@@ -785,14 +862,14 @@ class AllCastDom(IceMapDom):
                                 right=Castage(Noncer, 'nonce'))  # Nodage instance
     Leafage: NamedTuple = Leafage(span=Castage(Number, 'numh'),
                                   limb=Castage(Noncer, 'nonce'))  # Leafage instance
-    FullNode: NamedTuple = FullNode(kith=Castage(Tagger, 'tag'),
+    FullNode: NamedTuple = FullNode(tab=Castage(Tagger, 'tag'),
                                     tuid=Castage(Noncer, 'nonce'),
                                     said=Castage(Noncer, 'nonce'),
                                     span=Castage(Number, 'numh'),
                                     limb=Castage(Noncer, 'nonce'),
                                     left=Castage(Noncer, 'nonce'),
                                     right=Castage(Noncer, 'nonce'))  # FullNode instance
-    FullLeaf: NamedTuple = FullLeaf(kith=Castage(Tagger, 'tag'),
+    FullLeaf: NamedTuple = FullLeaf(tab=Castage(Tagger, 'tag'),
                                     tuid=Castage(Noncer, 'nonce'),
                                     said=Castage(Noncer, 'nonce'),
                                     span=Castage(Number, 'numh'),
@@ -823,15 +900,6 @@ ClanToCodens[AClanDom.FirstSeen.__name__] = Codens.FirstSeenReplayCouples
 # map counter codename to Structor clan name for ser/des as counted group
 CodenToClans = { val: key for key, val in ClanToCodens.items()}  # invert dict
 
-# map kith names to counter code names for ser/des as counted group
-KithToCodens = dict()
-KithToCodens[Kiths.node] = Codens.TypedStructs
-KithToCodens[Kiths.leaf] = Codens.TypedStructs
-
-# map kith names to clan classes for ser/des as saided tuple
-KithToClans = dict()
-KithToClans[Kiths.node] = FullNode
-KithToClans[Kiths.leaf] = FullLeaf
 
 
 
@@ -894,10 +962,13 @@ class Structor:
         Names (dict):  maps tuple of clan/cast fields names to its namedtuple
                        class type name so can look up a know clan or cast
                        given a matching tuple
-        ClanCodens (dict): map of clan namedtuple to counter code name for
+        ClanCodens (dict): map of clan class name to counter code name for
                             ser/des as group
-        CodenClans (dict): map of counter code name to clan named tuple for
+        CodenClans (dict): map of counter code name to clan class name for
                             ser/des as group
+        KithCodens (dict):  map (one way) of tab to group counter code name
+        KithClans (dict): map of tab to clan class name
+        ClanKiths (dict): mapt of clan class name to tab
         Saidive (bool): default for top level:
                        True means compute SAID(s) for toplevel fields in .saids
                        False means do not compute SAIDs
@@ -984,8 +1055,13 @@ class Structor:
     # field names is a mark of the structor type. This maps a mark to a class name
     Names = {tuple(clan._fields): clan.__name__ for clan in Clans}
 
-    ClanCodens = ClanToCodens  # map of clan namedtuple to counter code name
-    CodenClans = CodenToClans  # map of counter code name to clan namedtuple
+    ClanCodens = ClanToCodens  # map of clan class name to counter code name
+    CodenClans = CodenToClans  # map of counter code name to clan class name
+
+    TabCodens = TabToCodens  # map (one way) of tab to group counter code name
+    TabClans = TabToClans  # map of tab to clan class name
+    ClanTabs = ClanToTabs  # map of clan class name to tab
+
     Saidive = False  # default saidive value
     Saids = dict(d=DigDex.Blake3_256)  # default said field label with digestive code
     Dummy = '#'  # default dummy for computing SAIDS
@@ -1036,7 +1112,7 @@ class Structor:
         try:
             coden = cls.ClanCodens[clan.__name__]
         except KeyError as ex:
-            # check for KithClanDoms for kithed clan and get coden from KithToCodens
+            # check for TabClanDoms for tabed clan and get coden from TabToCodens
             raise InvalidValueError(f"Invalid on-the-fly "
                                     f"clan={clan.__name__}") from ex
 
@@ -1046,6 +1122,13 @@ class Structor:
             return Counter.enclose(qb2=buf, code=coden)
         else:
             raise InvalidValueError(f"Invalid {cold=}, not {Colds.txt} or {Colds.bny}")
+
+
+    @classmethod
+    def _exfilTab(cls, structors, cold=Colds.txt):
+        """Serialize the TABs, tabbed structors each whose first field is tab and whose
+        clan in in TabClanDon. A given tabed group can mix any tabed clan type
+        """
 
 
     @classmethod

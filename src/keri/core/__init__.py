@@ -44,5 +44,6 @@ from .structing import (SealDigest, SealRoot, SealSource, SealEvent, SealLast,
                         SealClanDom, SealCastDom, SClanDom, SCastDom,
                         BlindStateClanDom, BlindStateCastDom, BSClanDom, BSCastDom,
                         TypeMediaClanDom, TypeMediaCastDom, TMClanDom, TMCastDom,
-                        FirstSeenClanDom, FirstSeenCastDom, FSClanDom, FSCastDom,
+                        OtherClanDom, OtherCastDom, OClanDom, OCastDom,
+                        TabClanDom, TabCastDom, TClanDom, TCastDom,
                         AllClanDom, AllCastDom, AClanDom, ACastDom,)

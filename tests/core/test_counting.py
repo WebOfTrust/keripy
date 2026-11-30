@@ -198,8 +198,8 @@ def test_codexes_tags():
         'BigBoundStateSextuples': '--b',
         'TypedMediaQuadruples': '-c',
         'BigTypedMediaQuadruples': '--c',
-        'TypedStructs': '-d',
-        'BigTypedStructs': '--d',
+        'TypedAttributeBlocks': '-d',
+        'BigTypedAttributeBlocks': '--d',
         'KERIACDCGenusVersion': '-_AAA'
     }
 
@@ -324,8 +324,8 @@ def test_codexes_tags():
         'BigBoundStateSextuples',
         'TypedMediaQuadruples',
         'BigTypedMediaQuadruples',
-        'TypedStructs',
-        'BigTypedStructs',
+        'TypedAttributeBlocks',
+        'BigTypedAttributeBlocks',
         'KERIACDCGenusVersion',
     )
 
@@ -386,8 +386,8 @@ def test_codexes_tags():
         BigESSRPayloadGroup='BigESSRPayloadGroup',
         BlindedStateQuadruples='BlindedStateQuadruples',
         BigBlindedStateQuadruples='BigBlindedStateQuadruples',
-        TypedStructs='TypedStructs',
-        BigTypedStructs='BigTypedStructs',
+        TypedAttributeBlocks='TypedAttributeBlocks',
+        BigTypedAttributeBlocks='BigTypedAttributeBlocks',
         KERIACDCGenusVersion='KERIACDCGenusVersion'
     )
 
@@ -559,8 +559,8 @@ def test_counter_class():
                     '--b': 'BigBoundStateSextuples',
                     '-c': 'TypedMediaQuadruples',
                     '--c': 'BigTypedMediaQuadruples',
-                    '-d': 'TypedStructs',
-                    '--d': 'BigTypedStructs',
+                    '-d': 'TypedAttributeBlocks',
+                    '--d': 'BigTypedAttributeBlocks',
                     '-_AAA': 'KERIACDCGenusVersion'
                 }
             }

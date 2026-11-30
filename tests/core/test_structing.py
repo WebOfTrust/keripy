@@ -15,17 +15,20 @@ from keri.core import (Diger, DigDex, Prefixer, Number, Verser, Labeler, Tagger,
                        Structor, Sealer, Blinder, Mediar, SealDigest, SealRoot,
                        SealBack, SealEvent, SealLast, SealSource, SealKind,
                        SealNonce, BlindState, BoundState, TypeMedia, FirstSeen,
-                       Castage, CodenToClans, ClanToCodens,
+                       Castage, Codens, CodenToClans, ClanToCodens,
                        EmptyClanDom, EmptyCastDom, EClanDom, ECastDom,
                        SealClanDom, SealCastDom, SClanDom, SCastDom,
                        BlindStateClanDom, BlindStateCastDom, BSClanDom, BSCastDom,
                        TypeMediaClanDom, TypeMediaCastDom, TMClanDom, TMCastDom,
-                       FirstSeenClanDom, FirstSeenCastDom, FSClanDom, FSCastDom,
+                       OtherClanDom, OtherCastDom, OClanDom, OCastDom,
+                       TabClanDom, TabCastDom, TClanDom, TCastDom,
                        AllClanDom, AllCastDom, AClanDom, ACastDom, )
+
 from keri.help import nowIso8601
 
-from keri.core.structing import (Kiths, SaidedTupleBase, FullNode, FullLeaf,
-                                 Nodage, Leafage)
+from keri.core.structing import (Tabs, Tabage, Nodage, Leafage,
+                                 SaidedTupleBase, FullNode, FullLeaf,
+                                 TabToCodens, TabToClans, ClanToTabs)
 
 def test_saided_tuples():
     """Test saided tuples as namedtuple subclasses with class vars"""
@@ -57,7 +60,7 @@ def test_saided_tuples():
     # make instance
     limb = Diger(num=(5 << 252))
     limb = Noncer(num=(5 << 252), code=DigDex.Blake3_256)
-    node = FullNode(kith=Tagger(tag=Kiths.node),
+    node = FullNode(tab=Tagger(tag=Tabs.node),
                     tuid=Noncer(nonce=tuid),
                     said=Noncer(nonce=""),
                     span=Number(num=4),
@@ -74,7 +77,7 @@ def test_saided_tuples():
     assert node.Saids is not node._saids  # copy
     assert node.Dummy == "#"
 
-    assert node.kith.tag == Kiths.node
+    assert node.tab.tag == Tabs.node
     assert node.tuid.qb64 == tuid
     assert node.said.qb64 == NonceDex.Empty
     assert node.span.num == 4
@@ -90,7 +93,7 @@ def test_saided_tuples():
     # make instance
     limb = Diger(num=(5 << 252))
     limb = Noncer(num=(5 << 252), code=DigDex.Blake3_256)
-    leaf = FullLeaf(kith=Tagger(tag=Kiths.leaf),
+    leaf = FullLeaf(tab=Tagger(tag=Tabs.leaf),
                     tuid=Noncer(nonce=tuid),
                     said=Noncer(nonce=""),
                     span=Number(num=256),
@@ -105,7 +108,7 @@ def test_saided_tuples():
     assert leaf.Saids is not leaf._saids  # copy
     assert leaf.Dummy == "#"
 
-    assert leaf.kith.tag == Kiths.leaf
+    assert leaf.tab.tag == Tabs.leaf
     assert leaf.tuid.qb64 == tuid
     assert leaf.said.qb64 == NonceDex.Empty
     assert leaf.span.num == 256
@@ -125,8 +128,10 @@ def test_structor_doms():
     assert isinstance(BSCastDom, BlindStateCastDom)
     assert isinstance(TMClanDom, TypeMediaClanDom)
     assert isinstance(TMCastDom, TypeMediaCastDom)
-    assert isinstance(FSClanDom, FirstSeenClanDom)
-    assert isinstance(FSCastDom, FirstSeenCastDom)
+    assert isinstance(OClanDom, OtherClanDom)
+    assert isinstance(OCastDom, OtherCastDom)
+    assert isinstance(TClanDom, TabClanDom)
+    assert isinstance(TCastDom, TabCastDom)
     assert isinstance(AClanDom, AllClanDom)
     assert isinstance(ACastDom, AllCastDom)
 
@@ -199,17 +204,84 @@ def test_structor_doms():
                                mv=Castage(kls=Texter, ipn='text')),
     }
 
-    assert asdict(FSClanDom) == \
+    assert asdict(OClanDom) == \
     {
         'FirstSeen': FirstSeen,
+        'Nodage': Nodage,
+        'Leafage': Leafage,
     }
 
 
-    assert asdict(FSCastDom) == \
+    assert asdict(OCastDom) == \
     {
         'FirstSeen': FirstSeen(f=Castage(kls=Number, ipn='numh'),
                                dt=Castage(kls=Dater, ipn='dts')),
+        'Nodage': Nodage(span=Castage(Number, 'numh'),
+                         limb=Castage(Noncer, 'nonce'),
+                         left=Castage(Noncer, 'nonce'),
+                         right=Castage(Noncer, 'nonce')),
+        'Leafage': Leafage(span=Castage(Number, 'numh'),
+                           limb=Castage(Noncer, 'nonce')),
     }
+
+    assert asdict(TClanDom) == \
+    {
+        'FullNode': FullNode,
+        'FullLeaf': FullLeaf,
+    }
+
+
+    assert asdict(TCastDom) == \
+    {
+        'FullNode': FullNode(tab=Castage(Tagger, 'tag'),
+                             tuid=Castage(Noncer, 'nonce'),
+                             said=Castage(Noncer, 'nonce'),
+                             span=Castage(Number, 'numh'),
+                             limb=Castage(Noncer, 'nonce'),
+                             left=Castage(Noncer, 'nonce'),
+                             right=Castage(Noncer, 'nonce')),
+        'FullLeaf': FullLeaf(tab=Castage(Tagger, 'tag'),
+                             tuid=Castage(Noncer, 'nonce'),
+                             said=Castage(Noncer, 'nonce'),
+                             span=Castage(Number, 'numh'),
+                             limb=Castage(Noncer, 'nonce')),
+    }
+
+
+    assert TabToCodens == \
+    {
+        Tabs.node: Codens.TypedAttributeBlocks,
+        Tabs.leaf: Codens.TypedAttributeBlocks
+    }
+    assert TabToCodens == \
+    {
+        'nod': 'TypedAttributeBlocks',
+        'lea': 'TypedAttributeBlocks',
+    }
+
+
+    assert TabToClans == \
+    {
+        Tabs.node: TClanDom.FullNode.__name__,
+        Tabs.leaf: TClanDom.FullLeaf.__name__,
+    }
+    assert TabToClans == \
+    {
+        'nod': 'FullNode',
+        'lea': 'FullLeaf'
+    }
+
+    assert ClanToTabs == \
+    {
+        TClanDom.FullNode.__name__: Tabs.node,
+        TClanDom.FullLeaf.__name__: Tabs.leaf,
+    }
+    assert ClanToTabs == \
+    {
+        'FullNode': 'nod',
+        'FullLeaf': 'lea'
+    }
+
 
     assert asdict(AClanDom) == \
     {
@@ -269,14 +341,14 @@ def test_structor_doms():
                          right=Castage(Noncer, 'nonce')),
         'Leafage': Leafage(span=Castage(Number, 'numh'),
                            limb=Castage(Noncer, 'nonce')),
-        'FullNode': FullNode(kith=Castage(Tagger, 'tag'),
+        'FullNode': FullNode(tab=Castage(Tagger, 'tag'),
                             tuid=Castage(Noncer, 'nonce'),
                             said=Castage(Noncer, 'nonce'),
                             span=Castage(Number, 'numh'),
                             limb=Castage(Noncer, 'nonce'),
                             left=Castage(Noncer, 'nonce'),
                             right=Castage(Noncer, 'nonce')),
-        'FullLeaf': FullLeaf(kith=Castage(Tagger, 'tag'),
+        'FullLeaf': FullLeaf(tab=Castage(Tagger, 'tag'),
                             tuid=Castage(Noncer, 'nonce'),
                             said=Castage(Noncer, 'nonce'),
                             span=Castage(Number, 'numh'),
@@ -340,8 +412,8 @@ def test_structor_class():
         ('f', 'dt'): 'FirstSeen',
         ('span', 'limb', 'left', 'right'): 'Nodage',
         ('span', 'limb'): 'Leafage',
-        ('kith', 'tuid', 'said', 'span', 'limb', 'left', 'right'): 'FullNode',
-        ('kith', 'tuid', 'said', 'span', 'limb'): 'FullLeaf',
+        ('tab', 'tuid', 'said', 'span', 'limb', 'left', 'right'): 'FullNode',
+        ('tab', 'tuid', 'said', 'span', 'limb'): 'FullLeaf',
     }
 
     assert Structor.ClanCodens == ClanToCodens == \
@@ -375,6 +447,23 @@ def test_structor_class():
         'TypedMediaQuadruples': 'TypeMedia',
         'FirstSeenReplayCouples': 'FirstSeen',
     }
+
+    assert Structor.TabCodens == TabToCodens == \
+    {
+        'nod': 'TypedAttributeBlocks',
+        'lea': 'TypedAttributeBlocks',
+    }
+    assert Structor.TabClans == TabToClans == \
+    {
+        'nod': 'FullNode',
+        'lea': 'FullLeaf',
+    }
+    assert Structor.ClanTabs == ClanToTabs == \
+    {
+        'FullNode': 'nod',
+        'FullLeaf': 'lea',
+    }
+
 
     assert Structor.Saidive == False
     assert Structor.Saids == dict(d=DigDex.Blake3_256)
@@ -1565,7 +1654,7 @@ def test_structor_saidive():
     tuid = '0ACiicCYoKAqao8qDdnlFVrY'
 
     # FullNode Structuremake instance
-    data = FullNode(kith=Tagger(tag=Kiths.node),
+    data = FullNode(tab=Tagger(tag=Tabs.node),
                     tuid=Noncer(nonce=tuid),
                     said=Noncer(nonce=""),  # empty said
                     span=Number(num=4),
@@ -1584,7 +1673,7 @@ def test_structor_saidive():
     structor = Structor(data=data, verify=True)  # test verify
     assert structor.said == 'EAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2XZqCyq1SOq6s'
 
-    data = FullLeaf(kith=Tagger(tag=Kiths.leaf),
+    data = FullLeaf(tab=Tagger(tag=Tabs.leaf),
                     tuid=Noncer(nonce=tuid),
                     said=Noncer(nonce=""),
                     span=Number(num=256),
