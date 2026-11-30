@@ -1655,6 +1655,70 @@ class Siter:
         raise ValueError(f"Should never get here")
 
 
+    def shake(self, top=None):
+        """Returns list of leaves from recursive descent depth-first traversal
+        of subtree attached to top node.
+
+        Useful for consistency testing of leaves in tree vs. leaves in database
+
+        Returns:
+            leaves (list[FullLeaf]): should be lexocrographic by leaf limb
+
+        Parameters:
+            node (Partage|None): top node in subtree to shake. When None then
+                                 use self.root at top node.
+
+        """
+        leaves = []  # mutable holds leaves in depth first search order
+        branch = deque()  # mutable nodes on a given branch to leaf
+        top = top if top is not None else self.root
+        branch.appendleft(top)
+        self._shake(top, leaves, branch)
+        return leaves
+
+
+    def _shake(self, node, leaves, branch):
+        """Recursive descent depth-first traversal of tree attached to node.
+        Populates leaves list with leaves as encountered in traversal.
+        Each node's children are traversed in order left then right.
+
+        populates passed in mutable leaves
+
+        Parameters:
+            node (Partage): instance of node at current level of trace
+                            has Matter instance values
+            leaves (list[FullLeaf]): append leave as encountered via depth first traversal
+                           mutable so can update via recursive calls
+            branch (deque): nodes in current branch to leaf
+                           mutable so can update via recursive calls
+        """
+        lefter = node.part.left
+        if lefter.nonce:  # left child not empty
+            if (leafage := self.getLeaf(lefter)) is not None: # left child is leaf
+                leaf = Partage(lefter, leafage)  # make leaf Partage
+                leaves.append(self.fullify(leaf))  # make FullLeaf
+
+            else: # left child is node so recurse
+                nodage = self.getNode(lefter)
+                child = Partage(lefter, nodage)
+                branch.appendleft(child)
+                self._shake(child, leaves, branch)
+                branch.popleft()
+
+        righter = node.part.right
+        if righter.nonce:  # right child not empty
+            if (leafage := self.getLeaf(righter)) is not None:  # right child is leaf
+                leaf = Partage(lefter, leafage)  # make leaf Partage
+                leaves.append(self.fullify(leaf))  # make FullLeaf
+
+            else:  # right child is node so recurse
+                nodage = self.getNode(righter)
+                child = Partage(lefter, nodage)
+                branch.appendleft(child)
+                self._shake(child, leaves, branch)
+                branch.popleft()
+
+
     def trace(self, terse=True, leafive=True):
         """Returns list of leaves in depth first search order.
         Children firt left then right.
@@ -1695,8 +1759,6 @@ class Siter:
     def _trace(self, node, leaves, branch, metrics, terse=True, leafive=True):
         """Recursive descent depth first trace starting at node to find attached
         leaves where chidren are searched first left then right
-
-        Each entry is tuple of (leaf limb, node limb MSb)
 
         Parameters:
             node (Partage): instance of node at current level of trace
@@ -1811,16 +1873,4 @@ class Siter:
 
         return show
 
-    def shake(self, node=None):
-        """Returns list of leaves from recursive descent traveral of tree attached
-        to node.
 
-        Useful for consistency testing of leaves in tree vs. leaves in database
-        """
-        node = node if node is not None else self.root
-
-
-    def _shake(self, node, leaves):
-        """Recursive depth first traversal of tree attached to node.
-        Populates leaves list with leaves as encountered in traversal
-        """

@@ -1537,6 +1537,108 @@ def test_delete():
 
     """Done Test"""
 
+
+def test_shake():
+    """Test .shake method of Siter"""
+    code = DigDex.Blake3_256
+    tuid = '0ACiicCYoKAqao8qDdnlFVrY'
+
+    # make infoers
+    count = 8
+    infoers = {}
+    for i in range(0, count):
+        key = f"info_{i:04x}"
+        val = Noncer(ser=key.encode(), code=code)
+        infoers[key] = val
+
+    infoersqb64 = {key: val.qb64 for key, val in infoers.items()}
+    assert infoersqb64 == \
+    {
+        'info_0000': 'EPEyrH2H4BwnYnoBMa1f_BgOUGkjbgb4401f74WkXiq9',
+        'info_0001': 'EBg0nWFi_-_5S_qmdHAMuHEN5S5lR3BWRmX9q27O8Sdj',
+        'info_0002': 'EBnVf13snqclzWJ6TRZJ2IpBu_YlHBMD0v4urifXoCNF',
+        'info_0003': 'ECwvvGbzhpdbKnM-PCYaDFi984QYP5jH_1nto6O8xSzR',
+        'info_0004': 'EHFqFW8w0TUZTs53RdI5CH5nLMGDN_laoKTqJd444tK-',
+        'info_0005': 'EPgOUHTHcRHuY4uaQ2UMr0SgWWe_i8Vw0LX4tGmNpbCm',
+        'info_0006': 'ENlDE5eJ-HfSSdURrQ8P313-ymKScOeadQEc7T6GSqHj',
+        'info_0007': 'EAkFX_ou2tauGDzxd7rRGehYiq3xRjL5TW7wVzDQ6TAe'
+    }
+
+    vals = list(infoers.values())
+    siter = Siter(tuid=tuid, code=code)  # create Siter with known tuid
+    for val in vals:  # infoers
+        siter.insert(info=val)
+
+    assert len(siter.leaves) == count
+    assert len(siter.nodes) == count - 1
+
+    leaves = siter.shake()  # default top is root
+    assert len(leaves) == len(siter.leaves) == count
+    for leaf in leaves:
+        assert isinstance(leaf, FullLeaf)
+
+    limbs = [f"{leaf.limb.num:064x}" for leaf in leaves]
+    assert limbs == \
+    [
+        '06f7d7c15b1ff92fb9b2d67584efc3c93fa106173a08235b06c1f501ab4ff120',
+        '0b270a16e41491606e21f2b378f5e9655ff519de6d4aaa485b64d762ea3b4507',
+        '0d58c15d9f6b72b223981eaa489763340fb16a1431f49235a4dd398ef0e14f73',
+        '26b6db51531728635d6fead71c240f2837a54e05c35af5c7ca046dd267133bb7',
+        '580e09879f2f1533fa84f33e91972597e2140344c6d827fb9b67ad6c505840c8',
+        '72f0d9ba47e94d898c3742f382e33b9bc888b2f9825294b7ac21c8715e16a58f',
+        'cbeffbaddbe2fd5758857e7e2b633596fe9c5c41dae66fad368faba28372a988',
+        'e9a52caced99580fc4cc7baa8a682ec6c2fc3762e9981634ff560413840bc845'
+    ]
+    # note lexocographic order
+
+
+    # make infoers
+    count = 16
+    infoers = {}
+    for i in range(0, count):
+        key = f"info_{i:04x}"
+        val = Noncer(ser=key.encode(), code=code)
+        infoers[key] = val
+
+    vals = list(infoers.values())
+    siter = Siter(tuid=tuid, code=code)  # create Siter with known tuid
+    for val in vals:
+        siter.insert(info=val)
+
+    assert len(siter.leaves) == count
+    assert len(siter.nodes) == count - 1
+
+    leaves = siter.shake()  # default top is root
+    assert len(leaves) == len(siter.leaves) == count
+    for leaf in leaves:
+        assert isinstance(leaf, FullLeaf)
+
+    limbs = [f"{leaf.limb.num:064x}" for leaf in leaves]
+    assert limbs == \
+    [
+        '037b92fc42a6bc994f5161cefc1f1534c1a8483262d9ed8eaa9cd6d26dfbf1fb',
+        '06f7d7c15b1ff92fb9b2d67584efc3c93fa106173a08235b06c1f501ab4ff120',
+        '0b270a16e41491606e21f2b378f5e9655ff519de6d4aaa485b64d762ea3b4507',
+        '0d58c15d9f6b72b223981eaa489763340fb16a1431f49235a4dd398ef0e14f73',
+        '26b6db51531728635d6fead71c240f2837a54e05c35af5c7ca046dd267133bb7',
+        '475a415d555c6927f3abaa91b5acda7aa36c79960b3658966e94820992efa101',
+        '4f12e0e6bb308e11dcfacc5346d8c74bc1d5d66848e83837ed2b950dc81ad865',
+        '580e09879f2f1533fa84f33e91972597e2140344c6d827fb9b67ad6c505840c8',
+        '6ee01e0ee9a49bb17ab1f7b4910612f0bf766233da7633fdc7fe24854d045a54',
+        '72f0d9ba47e94d898c3742f382e33b9bc888b2f9825294b7ac21c8715e16a58f',
+        '866239539c007772fb21488b63f50dc5edc37ccbd90e5a43dc36c86f9542c33b',
+        'ab41929a7f0d329d3378c1a681551be07a75c3aa20319e2fb7d28f33c669ce4b',
+        'cbeffbaddbe2fd5758857e7e2b633596fe9c5c41dae66fad368faba28372a988',
+        'e1bf23b4f03ae6dac3c18800ddd35e0db3ad84fb8dfcecc500bfdf43a684f842',
+        'e1c66bb3ba82fde24bbae3cb88b2a46c33725ac0e0c950643a5a098a70a97d77',
+        'e9a52caced99580fc4cc7baa8a682ec6c2fc3762e9981634ff560413840bc845'
+    ]
+    # note lexocographic order
+
+    """Done Test"""
+
+
+
 def test_prove_verify():
     """Test Siter.proof and Siter.verify methods"""
     code = DigDex.Blake3_256
@@ -1603,6 +1705,7 @@ def test_prove_verify():
 
     assert Siter.verify(proof, kind)  # root and leaf default extract from proof
     assert Siter.verify(proof, kind, root=siter.root, leaf=leaves[key])
+    assert not Siter.verify(proof, not kind)  # verify with opposite kind
 
     key = 'info_0007'
     proof, kind = siter.prove(infoers[key])
@@ -1613,6 +1716,7 @@ def test_prove_verify():
 
     assert Siter.verify(proof, kind)  # root and leaf default extract from proof
     assert Siter.verify(proof, kind, root=siter.root.said, leaf=leaves[key].part.limb)
+    assert not Siter.verify(proof, not kind)  # verify with opposite kind
 
     key = 'info_000d'
     proof, kind = siter.prove(infoers[key])
@@ -1623,6 +1727,7 @@ def test_prove_verify():
 
     assert Siter.verify(proof, kind)  # root and leaf default extract from proof
     assert Siter.verify(proof, kind, root=siter.root.said.qb64, leaf=leaves[key].part.limb.qb64)
+    assert not Siter.verify(proof, not kind)  # verify with opposite kind
 
     # test all leaves
     for key in leaves.keys():
@@ -1642,6 +1747,7 @@ def test_prove_verify():
     assert proof[-2].said.qb64 != leaf.said.qb64  # different said bottom
 
     assert Siter.verify(proof, kind)
+    assert not Siter.verify(proof, not kind)  # verify with opposite kind
 
     # test exclusion with empty siter
     siter = Siter(tuid=tuid, code=code)  # create Siter with known tuid and code
@@ -1653,6 +1759,7 @@ def test_prove_verify():
     assert proof[-2].said.qb64 != leaf.said.qb64  # different said root at bottom
 
     assert Siter.verify(proof, kind)
+    assert not Siter.verify(proof, not kind)  # verify with opposite kind
 
     # add leaf to root
     siter.insert(infoers['info_0003'])  # limb starts with 0
@@ -1668,6 +1775,7 @@ def test_prove_verify():
     assert len(siter.nodes) == 1
 
     assert Siter.verify(proof, kind)
+    assert not Siter.verify(proof, not kind)  # verify with opposite kind
 
     infoer = infoers['info_0000' ]  # key not in leaves
     leaf = siter.leafFromInfoer(infoer)
@@ -1681,6 +1789,7 @@ def test_prove_verify():
     assert len(siter.nodes) == 1
 
     assert Siter.verify(proof, kind)
+    assert not Siter.verify(proof, not kind)  # verify with opposite kind
 
     # add another leaf to root
     siter.insert(infoers['info_000b'])
@@ -1697,6 +1806,7 @@ def test_prove_verify():
     assert len(siter.nodes) == 1
 
     assert Siter.verify(proof, kind)
+    assert not Siter.verify(proof, not kind)  # verify with opposite kind
 
     infoer = infoers['info_0000' ]  # key not in leaves
     proof, kind = siter.prove(infoer)
@@ -1710,6 +1820,7 @@ def test_prove_verify():
     assert len(siter.nodes) == 1
 
     assert Siter.verify(proof, kind)
+    assert not Siter.verify(proof, not kind)  # verify with opposite kind
 
     # build tree from leaves from leafers (leaf limbers) directly using .insert
     leafers = setup_leafer_vectors(code=code)
@@ -1759,6 +1870,7 @@ def test_prove_verify():
     assert proof[-1].said.qb64 == leaves[key].said.qb64  # bottom is leaf
 
     assert Siter.verify(proof, kind)
+    assert not Siter.verify(proof, not kind)  # verify with opposite kind
 
 
     key = '10000000'
@@ -1769,6 +1881,7 @@ def test_prove_verify():
     assert proof[-1].said.qb64 == leaves[key].said.qb64  # bottom is leaf
 
     assert Siter.verify(proof, kind)
+    assert not Siter.verify(proof, not kind)  # verify with opposite kind
 
     # now create exclusion proof
     key = '00010000'
@@ -1780,6 +1893,7 @@ def test_prove_verify():
     assert proof[-2].said.qb64 != leaf.said.qb64  # different said of bottom
 
     assert Siter.verify(proof, kind)
+    assert not Siter.verify(proof, not kind)  # verify with opposite kind
 
     # now test all inserted leaves
     for i in range(2, 14):
@@ -1788,6 +1902,7 @@ def test_prove_verify():
         assert kind
         assert proof[-1].said.qb64 == leaf.said.qb64  # bottom is leaf
         assert Siter.verify(proof, kind)
+        assert not Siter.verify(proof, not kind)  # verify with opposite kind
 
     # now test all inserted leaves again but with qb64 for leaf
     for i in range(2, 14):
@@ -1796,8 +1911,7 @@ def test_prove_verify():
         assert kind
         assert proof[-1].said.qb64 == leaf.said.qb64  # bottom is leaf
         assert Siter.verify(proof, kind)
-
-
+        assert not Siter.verify(proof, not kind)  # verify with opposite kind
     """Done Test"""
 
 
@@ -1809,3 +1923,5 @@ if __name__ == "__main__":
     test_insert_logic()
     test_insert()
     test_delete()
+    test_shake()
+    test_prove_verify()
