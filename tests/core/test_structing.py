@@ -15,7 +15,9 @@ from keri.core import (Diger, DigDex, Prefixer, Number, Verser, Labeler, Tagger,
                        Structor, Sealer, Blinder, Mediar, SealDigest, SealRoot,
                        SealBack, SealEvent, SealLast, SealSource, SealKind,
                        SealNonce, BlindState, BoundState, TypeMedia, FirstSeen,
+                       Tabs, Tabage, Nodage, Leafage, FullNode, FullLeaf,
                        Castage, Codens, CodenToClans, ClanToCodens,
+                       TabClanToCodens, TabToClans, ClanToTabs,
                        EmptyClanDom, EmptyCastDom, EClanDom, ECastDom,
                        SealClanDom, SealCastDom, SClanDom, SCastDom,
                        BlindStateClanDom, BlindStateCastDom, BSClanDom, BSCastDom,
@@ -26,10 +28,7 @@ from keri.core import (Diger, DigDex, Prefixer, Number, Verser, Labeler, Tagger,
 
 from keri.help import nowIso8601
 
-from keri.core.structing import (Tabs, Tabage, Nodage, Leafage,
-                                 SaidedTupleBase, FullNode, FullLeaf,
-                                 TabClanToCodens,
-                                 TabToClans, ClanToTabs)
+from keri.core.structing import SaidedTupleBase
 
 def test_saided_tuples():
     """Test saided tuples as namedtuple subclasses with class vars"""

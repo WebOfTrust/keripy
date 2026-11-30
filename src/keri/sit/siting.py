@@ -7,13 +7,14 @@ Siter functionality
 """
 
 import math
-from collections import namedtuple, deque
+from collections import deque
 
 from .. import Versionage, InvalidCodeError
-from ..core import (MtrDex, DigDex, NonceDex, Noncer, Tagger, Diger, Number)
-from ..help import intToB64
+from ..core import (MtrDex, DigDex, Noncer, Tagger, Number,
+                    Tabs, FullNode, FullLeaf, Nodage, Leafage)
 
-from .parting import Kiths, FullNode, Nodage, FullLeaf, Leafage, Partage
+
+from .parting import Partage
 
 Version = Versionage(major=0, minor=0)
 MaxSpan = 256 # 256 bits or forks == leaf limb span
@@ -400,8 +401,8 @@ class Siter:
                         instance.part.limb as leafer
                     str qb64 use to create leafer from Noncer(qb64=leaf)
 
-        FullNode = (kith, tuid, said, span, limb, left, right)
-        FullLeaf = (kith, tuid, said, span, limb)
+        FullNode = (tab, tuid, said, span, limb, left, right)
+        FullLeaf = (tab, tuid, said, span, limb)
 
         """
         proof = deque(proof)  # make copy as deque since destructive
@@ -472,8 +473,8 @@ class Siter:
             node (FullNode): current node
             leafer(Noncer): instance of target leaf said
 
-        FullNode = (kith, tuid, said, span, limb, left, right)
-        FullLeaf = (kith, tuid, said, span, limb)
+        FullNode = (tab, tuid, said, span, limb, left, right)
+        FullLeaf = (tab, tuid, said, span, limb)
         """
         # get childer on side of node that matches limb of leafer
         if Siter.rightAtSpanInt(leafer.num, node.span.num + 1):  # go right
@@ -513,7 +514,7 @@ class Siter:
             # saidage provided as next proof part so branch broken
             return None  # bad proof
 
-        if child.kith.tag == Kiths.leaf:  # child is leaf not node
+        if child.tab.tag == Tabs.leaf:  # child is leaf not node
             if not kind:  # exclusion get last as target leaf
                 if not proof:  # missing last so bad proof
                     return None
@@ -614,20 +615,20 @@ class Siter:
 
         """
         if isinstance(partage.part, Nodage):
-            saidage = FullNode(kith=Tagger(tag=Kiths.node),
-                                  tuid=self.tuider,
-                                  said=partage.said,
-                                  span=partage.part.span,
-                                  limb=partage.part.limb,
-                                  left=partage.part.left,
-                                  right=partage.part.right)
+            saidage = FullNode(tab=Tagger(tag=Tabs.node),
+                               tuid=self.tuider,
+                               said=partage.said,
+                               span=partage.part.span,
+                               limb=partage.part.limb,
+                               left=partage.part.left,
+                               right=partage.part.right)
 
         elif isinstance(partage.part, Leafage):
-            saidage = FullLeaf(kith=Tagger(tag=Kiths.leaf),
-                                  tuid=self.tuider,
-                                  said=partage.said,
-                                  span=partage.part.span,
-                                  limb=partage.part.limb)
+            saidage = FullLeaf(tab=Tagger(tag=Tabs.leaf),
+                               tuid=self.tuider,
+                               said=partage.said,
+                               span=partage.part.span,
+                               limb=partage.part.limb)
 
         else:
             raise ValueError(f"Unrecognized {partage=}")
@@ -678,13 +679,13 @@ class Siter:
             nodage (Nodage): instance of nodage whose field values are Matter
                              instances
         """
-        saidage = FullNode(kith=Tagger(tag=Kiths.node),
-                              tuid=self.tuider,
-                              said=Noncer(nonce=""),
-                              span=nodage.span,
-                              limb=nodage.limb,
-                              left=nodage.left,
-                              right=nodage.right)
+        saidage = FullNode(tab=Tagger(tag=Tabs.node),
+                           tuid=self.tuider,
+                           said=Noncer(nonce=""),
+                           span=nodage.span,
+                           limb=nodage.limb,
+                           left=nodage.left,
+                           right=nodage.right)
         saidage = self.saidify(saidage)
         return saidage.said
 
@@ -703,11 +704,11 @@ class Siter:
             leafage (Leafage): instance of leafage whose field values are Matter
                              instances
         """
-        saidage = FullLeaf(kith=Tagger(tag=Kiths.leaf),
-                              tuid=self.tuider,
-                              said=Noncer(nonce=""),
-                              span=leafage.span,
-                              limb=leafage.limb)
+        saidage = FullLeaf(tab=Tagger(tag=Tabs.leaf),
+                           tuid=self.tuider,
+                           said=Noncer(nonce=""),
+                           span=leafage.span,
+                           limb=leafage.limb)
         saidage = self.saidify(saidage)
         return saidage.said
 

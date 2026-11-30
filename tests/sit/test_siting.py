@@ -9,9 +9,9 @@ from collections import deque
 
 import pytest
 from keri import Versionage
-from keri.core import (NumDex, Number, DigDex, Diger, NonceDex, Noncer, Ilker)
-from keri.sit import (Version, MaxSpan, MaxSpanBytes, Kithage, Kiths,
-                      FullNode, Nodage, FullLeaf, Leafage, Partage, Siter)
+from keri.core import (NumDex, Number, DigDex, Diger, NonceDex, Noncer, Tagger,
+                       Tabage, Tabs, FullNode, FullLeaf, Nodage,  Leafage)
+from keri.sit import (Version, MaxSpan, MaxSpanBytes, Partage, Siter)
 
 Emptier = Noncer(nonce="")  # empty string
 
@@ -24,8 +24,8 @@ def test_siting_siter_class():
     assert MaxSpanBytes == 32
     assert MaxSpan == 2 ** 3 * MaxSpanBytes
 
-    assert isinstance(Kiths, Kithage)
-    assert Kiths._asdict() == {'node': 'nod', 'leaf': 'lea'}
+    assert isinstance(Tabs, Tabage)
+    assert Tabs._asdict() == {'node': 'nod', 'leaf': 'lea'}
 
     assert Siter.Code == DigDex.Blake3_256
     assert Siter.Dummy == '#'
@@ -41,8 +41,8 @@ def test_siting_siter_class():
 
     # test node saidify
     # node type specific
-    nither = Ilker(ilk=Kiths.node, strict=False)
-    assert nither.tag == Kiths.node
+    nither = Tagger(tag=Tabs.node, strict=False)
+    assert nither.tag == Tabs.node
     assert nither.qb64 == 'Xnod'
 
     # per node
@@ -52,7 +52,7 @@ def test_siting_siter_class():
     assert nimber.qb64 == 'EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 
     # create FullNode and saidify with matter primitive instances
-    saidage = FullNode(kith=nither,
+    saidage = FullNode(tab=nither,
                           tuid=tuider,
                           said=Emptier, # placeholder
                           span=nepther,
@@ -62,7 +62,7 @@ def test_siting_siter_class():
 
     assert saidage._asdict() == \
     {
-        'kith': nither,
+        'tab': nither,
         'tuid': tuider,
         'said': Emptier,
         'span': nepther,
@@ -77,7 +77,7 @@ def test_siting_siter_class():
     dqb64 = {l: v.qb64 for l, v in saidage._asdict().items()}
     assert dqb64 == \
     {
-        'kith': 'Xnod',
+        'tab': 'Xnod',
         'tuid': '0AAKbe-QRrZVxTMgs7gVAfp1',
         'said': 'EEg3acFSwntGOgT81WZPlcqup7ix1w9GTqDnVsXK3Mgr',
         'span': 'MAAA',
@@ -118,8 +118,8 @@ def test_siting_siter_class():
     # test leaf saidify
     # leaf specific
     # leaf type specific
-    lither = Ilker(ilk=Kiths.leaf, strict=False)
-    assert lither.tag == Kiths.leaf
+    lither = Tagger(tag=Tabs.leaf, strict=False)
+    assert lither.tag == Tabs.leaf
     assert lither.qb64 == 'Xlea'
 
     # per leaf
@@ -131,7 +131,7 @@ def test_siting_siter_class():
     assert limber.qb64 == 'EKE_SPb9j35_FOnE649CPQfWNRYAq4JaklV-08uPpGP5'
 
     # create FullLeaf and saidify with matter primitive instances
-    saidage = FullLeaf(kith=lither,
+    saidage = FullLeaf(tab=lither,
                           tuid=tuider,
                           said=Emptier, # placeholder
                           span=lepther,
@@ -139,7 +139,7 @@ def test_siting_siter_class():
 
     assert saidage._asdict() == \
     {
-        'kith': lither,
+        'tab': lither,
         'tuid': tuider,
         'said': Emptier,
         'span': lepther,
@@ -152,7 +152,7 @@ def test_siting_siter_class():
     dqb64 = {l: v.qb64 for l, v in saidage._asdict().items()}
     assert dqb64 == \
     {
-        'kith': 'Xlea',
+        'tab': 'Xlea',
         'tuid': '0AAKbe-QRrZVxTMgs7gVAfp1',
         'said': 'EKKDHvefxLQO_OGhjDAxf22fJVDsvTOYZqzo5mBhskbR',
         'span': 'MAEA',
