@@ -72,7 +72,7 @@ def test_siting_siter_class():
      }
 
     # replace saidage with SAIDed copy
-    saidage = Siter.saidify(saidage=saidage)
+    saidage = Siter.saidify(full=saidage)
     assert saidage.said.qb64 == 'EEg3acFSwntGOgT81WZPlcqup7ix1w9GTqDnVsXK3Mgr'
     dqb64 = {l: v.qb64 for l, v in saidage._asdict().items()}
     assert dqb64 == \
@@ -147,7 +147,7 @@ def test_siting_siter_class():
      }
 
     # replace saidage with SAIDed copy
-    saidage = Siter.saidify(saidage=saidage)
+    saidage = Siter.saidify(full=saidage)
     assert saidage.said.qb64 == 'EKKDHvefxLQO_OGhjDAxf22fJVDsvTOYZqzo5mBhskbR'
     dqb64 = {l: v.qb64 for l, v in saidage._asdict().items()}
     assert dqb64 == \
@@ -541,23 +541,23 @@ def test_siter_basic():
 
     # Test .saidagize
     saidnode = node.said.qb64 # save to compare later
-    saidage = siter.saidagize(node)
+    saidage = siter.fullify(node)
     assert isinstance(saidage, FullNode)
     assert saidage.said.qb64 == saidnode
 
     saidleaf = leaf.said.qb64  # save to compare later
-    saidage = siter.saidagize(leaf)
+    saidage = siter.fullify(leaf)
     assert isinstance(saidage, FullLeaf)
     assert saidage.said.qb64 == saidleaf
 
     # test sayit parameter
     node = node._replace(said=Noncer(nonce=""))  # empty said so can verify it recomputes
-    saidage = siter.saidagize(node, sayit=True)
+    saidage = siter.fullify(node, sayit=True)
     assert isinstance(saidage, FullNode)
     assert saidage.said.qb64 == saidnode
 
     leaf = leaf._replace(said=Noncer(nonce=""))  # remove said so can verify it recomputes
-    saidage = siter.saidagize(leaf, sayit=True)
+    saidage = siter.fullify(leaf, sayit=True)
     assert isinstance(saidage, FullLeaf)
     assert saidage.said.qb64 == saidleaf
     """Done Test"""
