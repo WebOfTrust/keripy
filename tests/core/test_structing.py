@@ -28,7 +28,8 @@ from keri.help import nowIso8601
 
 from keri.core.structing import (Tabs, Tabage, Nodage, Leafage,
                                  SaidedTupleBase, FullNode, FullLeaf,
-                                 TabToCodens, TabToClans, ClanToTabs)
+                                 TabToCodens, TabClanToCodens,
+                                 TabToClans, ClanToTabs)
 
 def test_saided_tuples():
     """Test saided tuples as namedtuple subclasses with class vars"""
@@ -250,15 +251,25 @@ def test_structor_doms():
 
     assert TabToCodens == \
     {
-        Tabs.node: Codens.TypedAttributeBlocks,
-        Tabs.leaf: Codens.TypedAttributeBlocks
+        Tabs.node: Codens.TypedStructs,
+        Tabs.leaf: Codens.TypedStructs
     }
     assert TabToCodens == \
     {
-        'nod': 'TypedAttributeBlocks',
-        'lea': 'TypedAttributeBlocks',
+        'nod': 'TypedStructs',
+        'lea': 'TypedStructs',
     }
 
+    assert TabClanToCodens == \
+    {
+        TClanDom.FullNode.__name__: Codens.TypedStructs,
+        TClanDom.FullLeaf.__name__: Codens.TypedStructs,
+    }
+    assert TabClanToCodens == \
+    {
+        'FullNode': 'TypedStructs',
+        'FullLeaf': 'TypedStructs',
+    }
 
     assert TabToClans == \
     {
@@ -450,8 +461,13 @@ def test_structor_class():
 
     assert Structor.TabCodens == TabToCodens == \
     {
-        'nod': 'TypedAttributeBlocks',
-        'lea': 'TypedAttributeBlocks',
+        'nod': 'TypedStructs',
+        'lea': 'TypedStructs',
+    }
+    assert Structor.TabClanCodens == TabClanToCodens == \
+    {
+        'FullNode': 'TypedStructs',
+        'FullLeaf': 'TypedStructs',
     }
     assert Structor.TabClans == TabToClans == \
     {
@@ -1689,7 +1705,61 @@ def test_structor_saidive():
     data = structor.data
     structor = Structor(data=data, verify=True)  # test verify
     assert structor.said == 'EDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQxmQciUfEjROE'
+    """Done Test"""
 
+
+def test_structor_enclose_tabbed():
+    """Test Structor .enclose with tabbed clans"""
+
+    # test FullNode and FullLeaf Structors with non-default saidive field label
+    tuid = '0ACiicCYoKAqao8qDdnlFVrY'
+
+    # FullNode Structuremake instance
+    data = FullNode(tab=Tagger(tag=Tabs.node),
+                    tuid=Noncer(nonce=tuid),
+                    said=Noncer(nonce=""),  # empty said
+                    span=Number(num=4),
+                    limb=Noncer(num= (5 << 252), code=DigDex.Blake3_256),
+                    left=Noncer(nonce=""),
+                    right=Noncer(nonce=""))
+
+    noder = Structor(data=data, makify=True)  # makify so compute said
+    assert noder.clan == FullNode
+    assert noder.clan in TClanDom
+
+    data = FullLeaf(tab=Tagger(tag=Tabs.leaf),
+                    tuid=Noncer(nonce=tuid),
+                    said=Noncer(nonce=""),
+                    span=Number(num=256),
+                    limb=Noncer(num= (1 << 255), code=DigDex.Blake3_256))
+
+    leafer = Structor(data=data, makify=True)  # makify so compute said
+    assert leafer.clan == FullLeaf
+    assert leafer.clan in TClanDom
+
+    ims = Structor.enclose([noder, leafer])
+    assert ims == (b'-dA-Xnod0ACiicCYoKAqao8qDdnlFVrYEAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2'
+                   b'XZqCyq1SOq6sMAAEEFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1AAP'
+                   b'1AAPXlea0ACiicCYoKAqao8qDdnlFVrYEDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQ'
+                   b'xmQciUfEjROEMAEAEIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')
+
+    ims = Structor.enclose([leafer, noder])
+    assert ims == (b'-dA-Xlea0ACiicCYoKAqao8qDdnlFVrYEDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQ'
+                   b'xmQciUfEjROEMAEAEIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAXnod'
+                   b'0ACiicCYoKAqao8qDdnlFVrYEAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2XZqCyq1S'
+                   b'Oq6sMAAEEFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1AAP1AAP')
+    ims = Structor.enclose([noder, noder])
+    assert ims == (b'-dBAXnod0ACiicCYoKAqao8qDdnlFVrYEAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2'
+                   b'XZqCyq1SOq6sMAAEEFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1AAP'
+                   b'1AAPXnod0ACiicCYoKAqao8qDdnlFVrYEAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2'
+                   b'XZqCyq1SOq6sMAAEEFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1AAP'
+                   b'1AAP')
+
+    ims = Structor.enclose([leafer, leafer])
+    assert ims == (b'-dA8Xlea0ACiicCYoKAqao8qDdnlFVrYEDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQ'
+                   b'xmQciUfEjROEMAEAEIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAXlea'
+                   b'0ACiicCYoKAqao8qDdnlFVrYEDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQxmQciUfE'
+                   b'jROEMAEAEIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')
 
     """Done Test"""
 
@@ -3467,6 +3537,7 @@ if __name__ == "__main__":
     test_structor()
     test_structor_firstseen()
     test_structor_saidive()
+    test_structor_enclose_tabbed()
     test_sealer_class()
     test_sealer()
     test_blinder_class()

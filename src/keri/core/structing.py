@@ -310,13 +310,15 @@ class SaidedTupleBase(namedtuple("SaidedTupleBase", "")):  # no fields
 
 
 """Tabage Doc String
-Tabage provides tab values for TABS (TypedAttributeBlocks) group counters
-(tabbed structs) whose first field named tab has a Matter tag (Tagger) instance value
-which tag value determines the remaining fields in the struct.  A tab is the tag
-value that denotes a TAB.
+Tabage provides tab values for TABS (TypedAttributeBlocks) or tabbed structs
+using CESR TypedStucts group counters when serialized as attachments.
+A TABs first field is named 'tab' and has a Matter tag (Tagger) instance value
+which tag value determines the remaining fields in the struct.  A field label
+'tab' indicates a field whose Tagger instance tag value denotes the type of TAB.
 Needed to ser/des groups using codes:
-TypedAttributeBlocks '-d'  and  BigTypedAttributeBlocks: str = '--d'
-Tabs (tabs, tag values denoting each TAB):
+TypedStucts '-d'  and  BigTypedStucts: str = '--d'
+
+Tabs (tab names and tab (tag) values denoting each TAB):
 node = 'nod' means FullNode for SIT algorithm node
 leaf = 'lea' means FullLeaf for SIT algorithm leaf
 """
@@ -762,10 +764,15 @@ class TabCastDom(IceMapDom):
 
 TCastDom = TabCastDom()  # create instance
 
-# map tab names to counter code names for ser/des as counted group of tabbed tuples
+# map tab values to counter code names for ser/des as counted group of tabbed tuples
 TabToCodens = dict()
-TabToCodens[Tabs.node] = Codens.TypedAttributeBlocks
-TabToCodens[Tabs.leaf] = Codens.TypedAttributeBlocks
+TabToCodens[Tabs.node] = Codens.TypedStructs
+TabToCodens[Tabs.leaf] = Codens.TypedStructs
+
+# map Tab Clan names to counter code names for ser/dex as counted group of tabbed tuples
+TabClanToCodens = dict()
+TabClanToCodens[TClanDom.FullNode.__name__] = Codens.TypedStructs
+TabClanToCodens[TClanDom.FullLeaf.__name__] = Codens.TypedStructs
 
 # two way maps of tabs to clan names and clan name to tab for tabbed namedtuples
 TabToClans = dict()
@@ -1059,6 +1066,7 @@ class Structor:
     CodenClans = CodenToClans  # map of counter code name to clan class name
 
     TabCodens = TabToCodens  # map (one way) of tab to group counter code name
+    TabClanCodens = TabClanToCodens  # map (one way) of tab clan name to group counter code name
     TabClans = TabToClans  # map of tab to clan class name
     ClanTabs = ClanToTabs  # map of clan class name to tab
 
@@ -1085,6 +1093,128 @@ class Structor:
                 When cold==Colds.bny then enclosure is in qb2 binary domain
 
         Parameters:
+            structors (Iterable[Structor]): of instances to be enclosed
+                    When clan not in TClanDom then
+                        all structors must share the same clan
+                    When clan in TClanDom then all structors
+                        must have a clan in TClanDom
+            cold (str): Colds value, 'txt' means qb64b text domain
+                        Colds value, 'bny' means qb2 binary domain
+        """
+        buf = bytearray()
+        clan = None
+        if structors:  # structor[0] determines clan or tabbed clan
+            clan = structors[0].clan
+            if clan in TClanDom:  # tabbed structor
+                buf = cls._exfilTab(structors, clan, cold)
+            else:  # regular structor
+                buf = cls._exfil(structors, clan, cold)
+        else:  # empty enclosure use default
+            clan = list(cls.ClanCodens.keys())[0]  # use default as zeroth clan
+
+        if clan.__name__ in cls.ClanCodens:
+            coden = cls.ClanCodens[clan.__name__]
+        elif clan.__name__ in cls.TabClanCodens:
+            coden = cls.TabClanCodens[clan.__name__]  # all tab clans share same coden
+        else:
+            raise InvalidValueError(f"Invalid clan={clan.__name__}, maybe on-the-fly")
+
+        if cold == Colds.txt:
+            return Counter.enclose(qb64=buf, code=coden)
+        elif cold == Colds.bny:
+            return Counter.enclose(qb2=buf, code=coden)
+        else:
+            raise InvalidValueError(f"Invalid {cold=}, not {Colds.txt} or {Colds.bny}")
+
+    @classmethod
+    def _exfil(cls, structors, clan, cold=Colds.txt):
+        """Serialize the structors each whose .data must be of type clan.
+
+        Returns:
+           buf (bytearray): of concatenated serialized elements of each structor
+                            in turn based on cold.
+                            when cold = Colds.txt then qb64 serialization
+                            when codl = Colds.bny then qb2 serialization
+
+        Parameters:
+            structors (Iterable[Structor]): of instances to be enclosed
+                        all structors must share the same clan
+            clan (type[NamedTuple]): structor instance .data's namedtuple class
+                                     class object reference
+            cold (str): Colds value, 'txt' means qb64b text domain
+                        Colds value, 'bny' means qb2 binary domain
+
+        """
+        buf = bytearray()
+        for structor in structors:
+            if structor.clan != clan:  # all structors must be same clan
+                raise InvalidValueError(f"Invalid  as clan={structor.clan.__name__}"
+                                        f" not sames as clan={clan.__name__}")
+            if cold == Colds.txt:
+                buf.extend(structor.qb64b)
+            elif cold == Colds.bny:
+                buf.extend(structor.qb2)
+            else:
+                raise InvalidValueError(f"Invalid {cold=}, not {Colds.txt} or {Colds.bny}")
+        return buf
+
+
+    @classmethod
+    def _exfilTab(cls, structors, clan, cold=Colds.txt):
+        """Serialize the structors each whose .data must be a clan in TClanDom
+        and .data first field is labeld tab. A given tabbed struct (TAB) group
+        can mix any tabbed clan type
+
+        Returns:
+           buf (bytearray): of concatenated serialized elements of each structor
+                            in turn based on cold.
+                            when cold = Colds.txt then qb64 serialization
+                            when codl = Colds.bny then qb2 serialization
+
+        Parameters:
+            structors (Iterable[Structor]): of instances to be enclosed
+                        all structors must have a clan in TClanDom
+            clan (type[NamedTuple]): structor instance .data's namedtuple class
+                                     class object reference
+            cold (str): Colds value, 'txt' means qb64b text domain
+                        Colds value, 'bny' means qb2 binary domain
+        """
+        buf = bytearray()
+        for structor in structors:
+            if structor.clan not in TClanDom:  # all must be in TClanDom
+                raise InvalidValueError(f"Invalid  as clan={structor.clan.__name__}"
+                                        f" not TAB clan")
+            if structor.data.tab.tag not in Tabs:  # not a valid tab tag value
+                raise InvalidValueError(f"Invalid tab={stuctor.data.tab.tag}"
+                                        f" not valid TAB tag")
+            if cold == Colds.txt:
+                buf.extend(structor.qb64b)
+            elif cold == Colds.bny:
+                buf.extend(structor.qb2)
+            else:
+                raise InvalidValueError(f"Invalid {cold=}, not {Colds.txt} or {Colds.bny}")
+        return buf
+
+
+    @classmethod
+    def encloseOld(cls, structors, cold=Colds.txt):
+        """Serializes a group of one or more structors all of same clan with a
+        prepended counter code in either text or binary domain as bytes determined
+        by cold where text='txt' qb64 or binary='bny' qb2.
+        All structors must be of the same clan in order join into one group with
+        one prepended group count code.
+
+        Uses .clan of zeroth member of structor group to determine counter.code
+        for all members of group from .ClanCodes
+
+        Returns:
+            enclosure (bytearray): encloses a group of serialized structors with
+                leading group Counter using .clan of zeroth structor that maps to
+                Counter code given by .ClanCodes.
+                When cold==Colds.txt then enclosure is in qb64 text domain
+                When cold==Colds.bny then enclosure is in qb2 binary domain
+
+        Parameters:
             structors (list[Structor]): instances of Structure.
                 Must all share the same clan
             cold (str): Colds value, 'txt' means qb64b text domain
@@ -1092,6 +1222,7 @@ class Structor:
         """
         buf = bytearray()
         clan = None
+
         for structor in structors:
             if clan is None:  # zeroth structor
                 clan = structor.clan # uses clan from zeroth structor
@@ -1124,11 +1255,6 @@ class Structor:
             raise InvalidValueError(f"Invalid {cold=}, not {Colds.txt} or {Colds.bny}")
 
 
-    @classmethod
-    def _exfilTab(cls, structors, cold=Colds.txt):
-        """Serialize the TABs, tabbed structors each whose first field is tab and whose
-        clan in in TabClanDon. A given tabed group can mix any tabed clan type
-        """
 
 
     @classmethod
