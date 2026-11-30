@@ -28,7 +28,7 @@ from keri.help import nowIso8601
 
 from keri.core.structing import (Tabs, Tabage, Nodage, Leafage,
                                  SaidedTupleBase, FullNode, FullLeaf,
-                                 TabToCodens, TabClanToCodens,
+                                 TabClanToCodens,
                                  TabToClans, ClanToTabs)
 
 def test_saided_tuples():
@@ -248,18 +248,6 @@ def test_structor_doms():
                              limb=Castage(Noncer, 'nonce')),
     }
 
-
-    assert TabToCodens == \
-    {
-        Tabs.node: Codens.TypedStructs,
-        Tabs.leaf: Codens.TypedStructs
-    }
-    assert TabToCodens == \
-    {
-        'nod': 'TypedStructs',
-        'lea': 'TypedStructs',
-    }
-
     assert TabClanToCodens == \
     {
         TClanDom.FullNode.__name__: Codens.TypedStructs,
@@ -459,11 +447,8 @@ def test_structor_class():
         'FirstSeenReplayCouples': 'FirstSeen',
     }
 
-    assert Structor.TabCodens == TabToCodens == \
-    {
-        'nod': 'TypedStructs',
-        'lea': 'TypedStructs',
-    }
+    assert Structor.AllTabCoden == Codens.TypedStructs
+
     assert Structor.TabClanCodens == TabClanToCodens == \
     {
         'FullNode': 'TypedStructs',
@@ -1708,8 +1693,8 @@ def test_structor_saidive():
     """Done Test"""
 
 
-def test_structor_enclose_tabbed():
-    """Test Structor .enclose with tabbed clans"""
+def test_structor_enclose_extract_tabbed():
+    """Test Structor .enclose and .extract with tabbed clans"""
 
     # test FullNode and FullLeaf Structors with non-default saidive field label
     tuid = '0ACiicCYoKAqao8qDdnlFVrY'
@@ -1737,29 +1722,133 @@ def test_structor_enclose_tabbed():
     assert leafer.clan == FullLeaf
     assert leafer.clan in TClanDom
 
-    ims = Structor.enclose([noder, leafer])
+    enstructors = [noder, leafer]
+    ims = Structor.enclose(enstructors)
     assert ims == (b'-dA-Xnod0ACiicCYoKAqao8qDdnlFVrYEAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2'
                    b'XZqCyq1SOq6sMAAEEFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1AAP'
                    b'1AAPXlea0ACiicCYoKAqao8qDdnlFVrYEDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQ'
                    b'xmQciUfEjROEMAEAEIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')
 
-    ims = Structor.enclose([leafer, noder])
+    exstructors = Structor.extract(qb64b=ims, strip=True)
+    assert not ims
+    for i in range(len(enstructors)):
+        assert enstructors[i].qb64 == exstructors[i].qb64
+        assert enstructors[i].qb2 == exstructors[i].qb2
+
+    ims = Structor.enclose(enstructors, cold=Colds.bny)
+    assert ims == (b'\xf9\xd0>^z\x1d\xd0\x00\xa2\x89\xc0\x98\xa0\xa0*j\x8f*\r\xd9'
+                b'\xe5\x15Z\xd8\x10\n>S\x8e\x8ak\x98\\\xa9\xb1s\x13\xb5\x19\x90'
+                b'x\x9b3Tm\xb92v]\x9a\x82\xca\xadR:\xae\xac0\x00\x04\x10P\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xd4\x00\x0f'
+                b'\xd4\x00\x0f^W\x9a\xd0\x00\xa2\x89\xc0\x98\xa0\xa0*j\x8f*\r\xd9'
+                b'\xe5\x15Z\xd8\x102\xdb\x08^\x9f\x1a\xbc\xb8\x06\xc8\xbcl\x85\xfcf'
+                b'\xc44P\xd4\xcf?\x8c\xd0\xc6d\x1c\x89G\xc4\x8d\x13\x840\x01\x00'
+                b'\x10\x80\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00')
+
+    exstructors = Structor.extract(qb2=ims, strip=True)
+    assert not ims
+    for i in range(len(enstructors)):
+        assert enstructors[i].qb64 == exstructors[i].qb64
+        assert enstructors[i].qb2 == exstructors[i].qb2
+
+    enstructors = [leafer, noder]
+    ims = Structor.enclose(enstructors)
     assert ims == (b'-dA-Xlea0ACiicCYoKAqao8qDdnlFVrYEDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQ'
                    b'xmQciUfEjROEMAEAEIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAXnod'
                    b'0ACiicCYoKAqao8qDdnlFVrYEAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2XZqCyq1S'
                    b'Oq6sMAAEEFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1AAP1AAP')
-    ims = Structor.enclose([noder, noder])
+
+    exstructors = Structor.extract(qb64b=ims, strip=True)
+    assert not ims
+    for i in range(len(enstructors)):
+        assert enstructors[i].qb64 == exstructors[i].qb64
+        assert enstructors[i].qb2 == exstructors[i].qb2
+
+    ims = Structor.enclose(enstructors, cold=Colds.bny)
+    assert ims == (b'\xf9\xd0>^W\x9a\xd0\x00\xa2\x89\xc0\x98\xa0\xa0*j\x8f*\r\xd9'
+                b'\xe5\x15Z\xd8\x102\xdb\x08^\x9f\x1a\xbc\xb8\x06\xc8\xbcl\x85\xfcf'
+                b'\xc44P\xd4\xcf?\x8c\xd0\xc6d\x1c\x89G\xc4\x8d\x13\x840\x01\x00'
+                b'\x10\x80\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00^z\x1d\xd0\x00\xa2\x89\xc0\x98\xa0\xa0*j\x8f*\r\xd9\xe5\x15'
+                b'Z\xd8\x10\n>S\x8e\x8ak\x98\\\xa9\xb1s\x13\xb5\x19\x90x\x9b3Tm\xb9'
+                b'2v]\x9a\x82\xca\xadR:\xae\xac0\x00\x04\x10P\x00\x00\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xd4\x00\x0f\xd4\x00'
+                b'\x0f')
+
+    exstructors = Structor.extract(qb2=ims, strip=True)
+    assert not ims
+    for i in range(len(enstructors)):
+        assert enstructors[i].qb64 == exstructors[i].qb64
+        assert enstructors[i].qb2 == exstructors[i].qb2
+
+    enstructors = [noder, noder]
+    ims = Structor.enclose(enstructors)
     assert ims == (b'-dBAXnod0ACiicCYoKAqao8qDdnlFVrYEAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2'
                    b'XZqCyq1SOq6sMAAEEFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1AAP'
                    b'1AAPXnod0ACiicCYoKAqao8qDdnlFVrYEAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2'
                    b'XZqCyq1SOq6sMAAEEFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1AAP'
                    b'1AAP')
 
-    ims = Structor.enclose([leafer, leafer])
+    exstructors = Structor.extract(qb64b=ims, strip=True)
+    assert not ims
+    for i in range(len(enstructors)):
+        assert enstructors[i].qb64 == exstructors[i].qb64
+        assert enstructors[i].qb2 == exstructors[i].qb2
+
+    ims = Structor.enclose(enstructors, cold=Colds.bny)
+    assert ims == (b'\xf9\xd0@^z\x1d\xd0\x00\xa2\x89\xc0\x98\xa0\xa0*j\x8f*\r\xd9'
+                b'\xe5\x15Z\xd8\x10\n>S\x8e\x8ak\x98\\\xa9\xb1s\x13\xb5\x19\x90'
+                b'x\x9b3Tm\xb92v]\x9a\x82\xca\xadR:\xae\xac0\x00\x04\x10P\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xd4\x00\x0f'
+                b'\xd4\x00\x0f^z\x1d\xd0\x00\xa2\x89\xc0\x98\xa0\xa0*j\x8f*\r\xd9'
+                b'\xe5\x15Z\xd8\x10\n>S\x8e\x8ak\x98\\\xa9\xb1s\x13\xb5\x19\x90'
+                b'x\x9b3Tm\xb92v]\x9a\x82\xca\xadR:\xae\xac0\x00\x04\x10P\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xd4\x00\x0f'
+                b'\xd4\x00\x0f')
+
+    exstructors = Structor.extract(qb2=ims, strip=True)
+    assert not ims
+    for i in range(len(enstructors)):
+        assert enstructors[i].qb64 == exstructors[i].qb64
+        assert enstructors[i].qb2 == exstructors[i].qb2
+
+    enstructors = [leafer, leafer]
+    ims = Structor.enclose(enstructors)
     assert ims == (b'-dA8Xlea0ACiicCYoKAqao8qDdnlFVrYEDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQ'
                    b'xmQciUfEjROEMAEAEIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAXlea'
                    b'0ACiicCYoKAqao8qDdnlFVrYEDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQxmQciUfE'
                    b'jROEMAEAEIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')
+
+    exstructors = Structor.extract(qb64b=ims, strip=True)
+    assert not ims
+    for i in range(len(enstructors)):
+        assert enstructors[i].qb64 == exstructors[i].qb64
+        assert enstructors[i].qb2 == exstructors[i].qb2
+
+    ims = Structor.enclose(enstructors, cold=Colds.bny)
+    assert ims == (b'\xf9\xd0<^W\x9a\xd0\x00\xa2\x89\xc0\x98\xa0\xa0*j\x8f*\r\xd9'
+                b'\xe5\x15Z\xd8\x102\xdb\x08^\x9f\x1a\xbc\xb8\x06\xc8\xbcl\x85\xfcf'
+                b'\xc44P\xd4\xcf?\x8c\xd0\xc6d\x1c\x89G\xc4\x8d\x13\x840\x01\x00'
+                b'\x10\x80\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00^W\x9a\xd0\x00\xa2\x89\xc0\x98\xa0\xa0*j\x8f*\r\xd9\xe5\x15'
+                b'Z\xd8\x102\xdb\x08^\x9f\x1a\xbc\xb8\x06\xc8\xbcl\x85\xfcf\xc44'
+                b'P\xd4\xcf?\x8c\xd0\xc6d\x1c\x89G\xc4\x8d\x13\x840\x01\x00\x10\x80'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00')
+
+    exstructors = Structor.extract(qb2=ims, strip=True)
+    assert not ims
+    for i in range(len(enstructors)):
+        assert enstructors[i].qb64 == exstructors[i].qb64
+        assert enstructors[i].qb2 == exstructors[i].qb2
 
     """Done Test"""
 
@@ -3537,7 +3626,7 @@ if __name__ == "__main__":
     test_structor()
     test_structor_firstseen()
     test_structor_saidive()
-    test_structor_enclose_tabbed()
+    test_structor_enclose_extract_tabbed()
     test_sealer_class()
     test_sealer()
     test_blinder_class()

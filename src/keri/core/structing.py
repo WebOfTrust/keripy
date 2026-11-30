@@ -9,7 +9,7 @@ from collections import namedtuple
 from collections.abc import Mapping
 from dataclasses import dataclass, astuple
 
-from ..kering import (Colds, ValidationError,
+from ..kering import (Colds, ValidationError, InvalidCodeError,
                       InvalidValueError, EmptyMaterialError)
 from ..help import helping
 
@@ -764,11 +764,6 @@ class TabCastDom(IceMapDom):
 
 TCastDom = TabCastDom()  # create instance
 
-# map tab values to counter code names for ser/des as counted group of tabbed tuples
-TabToCodens = dict()
-TabToCodens[Tabs.node] = Codens.TypedStructs
-TabToCodens[Tabs.leaf] = Codens.TypedStructs
-
 # map Tab Clan names to counter code names for ser/dex as counted group of tabbed tuples
 TabClanToCodens = dict()
 TabClanToCodens[TClanDom.FullNode.__name__] = Codens.TypedStructs
@@ -973,9 +968,11 @@ class Structor:
                             ser/des as group
         CodenClans (dict): map of counter code name to clan class name for
                             ser/des as group
-        KithCodens (dict):  map (one way) of tab to group counter code name
-        KithClans (dict): map of tab to clan class name
-        ClanKiths (dict): mapt of clan class name to tab
+        AllTabCoden (str): coden used for all TabClans
+        TabClanCodens (dict): map (one way) of tab clan to group counter code name
+        TabCodens (dict):  map (one way) of tab tag to group counter code name
+        TabClans (dict): map of tab to clan class name
+        ClanTabs (dict): mapt of clan class name to tab
         Saidive (bool): default for top level:
                        True means compute SAID(s) for toplevel fields in .saids
                        False means do not compute SAIDs
@@ -1054,8 +1051,8 @@ class Structor:
         matter.qb64 == value
     """
 
-    Clans = AClanDom  # EClanDom known namedtuple clans. Override in subclass with non-empty
-    Casts = ACastDom  # ECastDom known namedtuple casts. Override in subclass with non-empty
+    Clans = AClanDom  # AClanDom all non-tabbed namedtuple clans. Override in subclass with non-empty
+    Casts = ACastDom  # ACastDom all non-tabbed namedtuple casts. Override in subclass with non-empty
     # Create .Names dict that maps tuple of clan/cast fields names to its namedtuple
     # class type name so can look up a know clan or cast given a matching tuple
     # of either field names from a namedtuple or keys from a dict. The tuple of
@@ -1065,7 +1062,9 @@ class Structor:
     ClanCodens = ClanToCodens  # map of clan class name to counter code name
     CodenClans = CodenToClans  # map of counter code name to clan class name
 
-    TabCodens = TabToCodens  # map (one way) of tab to group counter code name
+    TClans = TClanDom
+    TCasts = TCastDom
+    AllTabCoden = Codens.TypedStructs  # coden used by all TabClans
     TabClanCodens = TabClanToCodens  # map (one way) of tab clan name to group counter code name
     TabClans = TabToClans  # map of tab to clan class name
     ClanTabs = ClanToTabs  # map of clan class name to tab
@@ -1185,8 +1184,8 @@ class Structor:
                 raise InvalidValueError(f"Invalid  as clan={structor.clan.__name__}"
                                         f" not TAB clan")
             if structor.data.tab.tag not in Tabs:  # not a valid tab tag value
-                raise InvalidValueError(f"Invalid tab={stuctor.data.tab.tag}"
-                                        f" not valid TAB tag")
+                raise InvalidValueError(f"Invalid TAB tab={stuctor.data.tab.tag}"
+                                        f" tag while enclosing")
             if cold == Colds.txt:
                 buf.extend(structor.qb64b)
             elif cold == Colds.bny:
@@ -1197,68 +1196,90 @@ class Structor:
 
 
     @classmethod
-    def encloseOld(cls, structors, cold=Colds.txt):
-        """Serializes a group of one or more structors all of same clan with a
-        prepended counter code in either text or binary domain as bytes determined
-        by cold where text='txt' qb64 or binary='bny' qb2.
-        All structors must be of the same clan in order join into one group with
-        one prepended group count code.
-
-        Uses .clan of zeroth member of structor group to determine counter.code
-        for all members of group from .ClanCodes
+    def extract(cls, qb64b=None, qb64=None, qb2=None, strip=False):
+        """Returns List of Structor instances from  serialization of counted group
 
         Returns:
-            enclosure (bytearray): encloses a group of serialized structors with
-                leading group Counter using .clan of zeroth structor that maps to
-                Counter code given by .ClanCodes.
-                When cold==Colds.txt then enclosure is in qb64 text domain
-                When cold==Colds.bny then enclosure is in qb2 binary domain
+            structors (list[Structor]): extracts structor instances of type cls
+                from qb64 or qb2 of encoded Counter and framed group that is
+                structor uses counter.code that maps to clan given by .CodeClans
 
         Parameters:
-            structors (list[Structor]): instances of Structure.
-                Must all share the same clan
-            cold (str): Colds value, 'txt' means qb64b text domain
-                Colds value, 'bny' means qb2 binary domain
+            qb64b (str|bytes|bytearray|memoryview|None): text domain CESR
+                serializaton of framed counter group (count code inclusive)
+            qb64 (str|bytes|bytearray|memoryview|None): alias of qb64 for
+                matter interface compatability
+            qb2 (bytes|bytearray|memoryview|None): binary domain CESR
+                serializaton of framed counter group (count code inclusive)
+            strip (bool): when True and qb64 or qb2 is bytearray then strip
+                    extracted group from qb64/qb2
+                Otherwise  do not strip
         """
-        buf = bytearray()
-        clan = None
+        qb64b = qb64b if qb64b is not None else qb64
+        structors = []
 
-        for structor in structors:
-            if clan is None:  # zeroth structor
-                clan = structor.clan # uses clan from zeroth structor
+        if qb64b is not None:
+            if hasattr(qb64b, 'encode'):
+                qb64b = qb64b.encode()
+
+            ims = qb64b   # reference start of stream
+            ctr = Counter(qb64b=qb64b)  # peek at counter
+            cs = ctr.byteSize(cold=Colds.txt)  # counter byte size
+            es = ctr.byteCount(cold=Colds.txt)  # enclosed content byte size
+            gs = cs + es  # total group size including counter
+            qb64b = bytearray(qb64b[cs:gs])  # copy contents as bytearray so can strip
+
+            if ctr.name in cls.CodenClans:  # check for regular clan
+                clan = cls.Clans[cls.CodenClans[ctr.name]]  # get clan from code name
+                while qb64b:
+                    structors.append(cls(clan=clan, qb64b=qb64b, strip=True))
+            elif ctr.name == cls.AllTabCoden:  # check for tabbed clan
+                while qb64b:
+                    tagger = Tagger(qb64b=qb64b)  # peek at tagger no strip
+                    if tagger.tag not in cls.TabClans:
+                        raise InvalidValueError(f"Invalid TAB tab={tagger.tag} tag "
+                                                f"while extracting")
+                    clan = cls.TClans[cls.TabClans[tagger.tag]]
+                    structors.append(cls(clan=clan, qb64b=qb64b, strip=True))
             else:
-                if structor.clan != clan:  # all structors must be same clan
-                    raise InvalidValueError(f"Invalid  as clan={structor.clan.__name__}"
-                                            f" not sames as clan={clan.__name__}")
-            if cold == Colds.txt:
-                buf.extend(structor.qb64b)
-            elif cold == Colds.bny:
-                buf.extend(structor.qb2)
+                raise InvalidCodeError(f"Invalid counter code={ctr.name} for a "
+                                       f"structor namedtuple clan")
+            if strip and isinstance(ims, bytearray):
+                del ims[:gs]  # strip original
+
+        elif qb2 is not None:
+            ims = qb2   # reference start of stream
+            ctr = Counter(qb2=qb2)  # peek at counter
+            cs = ctr.byteSize(cold=Colds.bny)  # counter byte size
+            es = ctr.byteCount(cold=Colds.bny)  # enclosed content byte size
+            gs = cs + es  # total group size including counter
+            qb2 = bytearray(qb2[cs:gs])  # copy contents as bytearray so can strip
+            if ctr.name in cls.CodenClans:  # check for regular clan
+                clan = cls.Clans[cls.CodenClans[ctr.name]]  # get clan from code name
+                while qb2:
+                    structors.append(cls(clan=clan, qb2=qb2, strip=True))
+            elif ctr.name == cls.AllTabCoden:  # check for tabbed clan
+                while qb2:
+                    tagger = Tagger(qb2=qb2)  # peek at tagger no strip
+                    if tagger.tag not in cls.TabClans:
+                        raise InvalidValueError(f"Invalid TAB tab={tagger.tag} tag "
+                                                        f"while extracting")
+                    clan = cls.TClans[cls.TabClans[tagger.tag]]
+                    structors.append(cls(clan=clan, qb2=qb2, strip=True))
             else:
-                raise InvalidValueError(f"Invalid {cold=}, not {Colds.txt} or {Colds.bny}")
+                raise InvalidCodeError(f"Invalid counter code={ctr.name} for a "
+                                           f"structor namedtuple clan")
+            if strip and isinstance(ims, bytearray):
+                del ims[:gs]  # strip original
 
-        if clan is None:  # empty structors
-            clan = list(cls.ClanCodens.keys())[0]  # use default as zeroth clan
-
-        try:
-            coden = cls.ClanCodens[clan.__name__]
-        except KeyError as ex:
-            # check for TabClanDoms for tabed clan and get coden from TabToCodens
-            raise InvalidValueError(f"Invalid on-the-fly "
-                                    f"clan={clan.__name__}") from ex
-
-        if cold == Colds.txt:
-            return Counter.enclose(qb64=buf, code=coden)
-        elif cold == Colds.bny:
-            return Counter.enclose(qb2=buf, code=coden)
         else:
-            raise InvalidValueError(f"Invalid {cold=}, not {Colds.txt} or {Colds.bny}")
+            raise EmptyMaterialError(f"Missing qb64b or qb64 or qb2")
 
-
+        return structors
 
 
     @classmethod
-    def extract(cls, qb64b=None, qb64=None, qb2=None, strip=False):
+    def extractOld(cls, qb64b=None, qb64=None, qb2=None, strip=False):
         """List of Structor instances from  serialization of counted group
 
         Returns:
