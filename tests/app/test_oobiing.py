@@ -994,7 +994,7 @@ def test_url_name_hint_does_not_rename_a_contact_for_an_aid_already_held():
             == Result.resolved
 
         bait = f"http://attacker.example/oobi/{pre}/controller?name=Trusted-Bank"
-        _answerOobi(oobiery, dst, bait, _cesr(b"-_AAABAA"), alias="Trusted-Bank")
+        _answerOobi(oobiery, dst, bait, _cesr(b"-_AAABAA"))
 
         contact = oobiery.org.get(pre)
         assert contact["alias"] == "Bob"
@@ -1124,3 +1124,33 @@ def test_reply_escrowed_for_an_unrelated_signer_does_not_process_reply_escrows()
 
         assert robr.state == Result.failed
         assert passes["rvy"] == 0
+
+
+def test_url_name_hint_names_a_new_contact():
+    with openHby(name="oobi-src-hint") as src, openHby(name="oobi-dst-hint") as dst:
+        pre, stream = _witnessOobi(src, "bob")
+        oobiery = Oobiery(hby=dst)
+        url = f"http://127.0.0.1:5555/oobi/{pre}/controller?name=Bob"
+
+        assert _answerOobi(oobiery, dst, url, _cesr(stream)).state == Result.resolved
+
+        assert oobiery.org.get(pre)["alias"] == "Bob"
+
+
+def test_caller_alias_renames_a_contact_for_an_aid_already_held():
+    """An alias the caller passes is the caller's own choice, not the URL author's, so
+    re-resolving an OOBI with a new alias renames the contact and repoints its OOBI, as it
+    always has. KERIA's POST /oobis carries such an alias, and integrations rename this way."""
+    with openHby(name="oobi-src-callrename") as src, openHby(name="oobi-dst-callrename") as dst:
+        pre, stream = _witnessOobi(src, "bob")
+        oobiery = Oobiery(hby=dst)
+        first = f"http://127.0.0.1:5555/oobi/{pre}/controller"
+        _answerOobi(oobiery, dst, first, _cesr(stream), alias="Bob")
+
+        second = f"http://127.0.0.1:5556/oobi/{pre}/controller"
+        robr = _answerOobi(oobiery, dst, second, _cesr(stream), alias="Robert")
+
+        assert robr.state == Result.resolved
+        contact = oobiery.org.get(pre)
+        assert contact["alias"] == "Robert"
+        assert contact["oobi"] == second
