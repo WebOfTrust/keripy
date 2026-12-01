@@ -11,11 +11,12 @@ import pytest
 from keri.kering import (ValidationError, InvalidValueError, EmptyMaterialError,
                          InvalidValueError, Colds)
 from keri.core import (Diger, DigDex, Prefixer, Number, Verser, Labeler, Tagger,
-                       Noncer, NonceDex, Salter, Tiers, Texter, Dater,
+                       Noncer, NonceDex, Salter, Tiers, Texter, Dater, Truther,
                        Structor, Sealer, Blinder, Mediar, SealDigest, SealRoot,
                        SealBack, SealEvent, SealLast, SealSource, SealKind,
                        SealNonce, BlindState, BoundState, TypeMedia, FirstSeen,
                        Tabs, Tabage, Nodage, Leafage, FullNode, FullLeaf,
+                       Proofage, Treeage,
                        Castage, Codens, CodenToClans, ClanToCodens,
                        TabClanToCodens, TabToClans, ClanToTabs,
                        EmptyClanDom, EmptyCastDom, EClanDom, ECastDom,
@@ -228,6 +229,8 @@ def test_structor_doms():
     {
         'FullNode': FullNode,
         'FullLeaf': FullLeaf,
+        'Proofage': Proofage,
+        'Treeage': Treeage,
     }
 
 
@@ -245,39 +248,55 @@ def test_structor_doms():
                              said=Castage(Noncer, 'nonce'),
                              span=Castage(Number, 'numh'),
                              limb=Castage(Noncer, 'nonce')),
+        'Proofage': Proofage(tab=Castage(Tagger, 'tag'),
+                            kind=Castage(Truther, 'truth')),
+        'Treeage': Treeage(tab=Castage(Tagger, 'tag'),
+                           root=Castage(Noncer, 'nonce')),
     }
 
     assert TabClanToCodens == \
     {
         TClanDom.FullNode.__name__: Codens.TypedStructs,
         TClanDom.FullLeaf.__name__: Codens.TypedStructs,
+        TClanDom.Proofage.__name__: Codens.TypedStructs,
+        TClanDom.Treeage.__name__: Codens.TypedStructs,
     }
     assert TabClanToCodens == \
     {
         'FullNode': 'TypedStructs',
         'FullLeaf': 'TypedStructs',
+        'Proofage': 'TypedStructs',
+        'Treeage': 'TypedStructs',
     }
 
     assert TabToClans == \
     {
         Tabs.node: TClanDom.FullNode.__name__,
         Tabs.leaf: TClanDom.FullLeaf.__name__,
+        Tabs.proof: TClanDom.Proofage.__name__,
+        Tabs.tree: TClanDom.Treeage.__name__,
     }
     assert TabToClans == \
     {
         'nod': 'FullNode',
-        'lea': 'FullLeaf'
+        'lea': 'FullLeaf',
+        'prf': 'Proofage',
+        'tre': 'Treeage',
     }
 
     assert ClanToTabs == \
     {
         TClanDom.FullNode.__name__: Tabs.node,
         TClanDom.FullLeaf.__name__: Tabs.leaf,
+        TClanDom.Proofage.__name__: Tabs.proof,
+        TClanDom.Treeage.__name__: Tabs.tree,
     }
     assert ClanToTabs == \
     {
         'FullNode': 'nod',
-        'FullLeaf': 'lea'
+        'FullLeaf': 'lea',
+        'Proofage': 'prf',
+        'Treeage': 'tre',
     }
 
 
@@ -299,6 +318,8 @@ def test_structor_doms():
         'Leafage': Leafage,
         'FullNode': FullNode,
         'FullLeaf': FullLeaf,
+        'Proofage': Proofage,
+        'Treeage': Treeage,
     }
 
 
@@ -351,6 +372,10 @@ def test_structor_doms():
                             said=Castage(Noncer, 'nonce'),
                             span=Castage(Number, 'numh'),
                             limb=Castage(Noncer, 'nonce')),
+        'Proofage': Proofage(tab=Castage(Tagger, 'tag'),
+                             kind=Castage(Truther, 'truth')),
+        'Treeage': Treeage(tab=Castage(Tagger, 'tag'),
+                           root=Castage(Noncer, 'nonce')),
     }
 
 
@@ -412,6 +437,8 @@ def test_structor_class():
         ('span', 'limb'): 'Leafage',
         ('tab', 'tuid', 'said', 'span', 'limb', 'left', 'right'): 'FullNode',
         ('tab', 'tuid', 'said', 'span', 'limb'): 'FullLeaf',
+        ('tab', 'kind'): 'Proofage',
+        ('tab', 'root'): 'Treeage',
     }
 
     assert Structor.ClanCodens == ClanToCodens == \
@@ -452,16 +479,22 @@ def test_structor_class():
     {
         'FullNode': 'TypedStructs',
         'FullLeaf': 'TypedStructs',
+        'Proofage': 'TypedStructs',
+        'Treeage': 'TypedStructs',
     }
     assert Structor.TabClans == TabToClans == \
     {
         'nod': 'FullNode',
         'lea': 'FullLeaf',
+        'prf': 'Proofage',
+        'tre': 'Treeage',
     }
     assert Structor.ClanTabs == ClanToTabs == \
     {
         'FullNode': 'nod',
         'FullLeaf': 'lea',
+        'Proofage': 'prf',
+        'Treeage': 'tre',
     }
 
 
@@ -1178,6 +1211,7 @@ def test_structor():
 
     """End Test"""
 
+
 def test_structor_firstseen():
     """test Structor instance with FirstSeen """
     num = 14
@@ -1698,7 +1732,7 @@ def test_structor_enclose_extract_tabbed():
     # test FullNode and FullLeaf Structors with non-default saidive field label
     tuid = '0ACiicCYoKAqao8qDdnlFVrY'
 
-    # FullNode Structuremake instance
+    # FullNode Structor make instance
     data = FullNode(tab=Tagger(tag=Tabs.node),
                     tuid=Noncer(nonce=tuid),
                     said=Noncer(nonce=""),  # empty said
@@ -1711,6 +1745,7 @@ def test_structor_enclose_extract_tabbed():
     assert noder.clan == FullNode
     assert noder.clan in TClanDom
 
+    # FullLeaf Structor make instance
     data = FullLeaf(tab=Tagger(tag=Tabs.leaf),
                     tuid=Noncer(nonce=tuid),
                     said=Noncer(nonce=""),
@@ -1721,6 +1756,23 @@ def test_structor_enclose_extract_tabbed():
     assert leafer.clan == FullLeaf
     assert leafer.clan in TClanDom
 
+    # Proofage Structor make instance
+    data = Proofage(tab=Tagger(tag=Tabs.proof),
+                    kind=Truther(truth=True))
+
+    proofer = Structor(data=data, makify=True)  # makify so compute said
+    assert proofer.clan == Proofage
+    assert proofer.clan in TClanDom
+
+    # Treeage Structor make instance
+    data = Treeage(tab=Tagger(tag=Tabs.tree),
+                    root=Noncer(nonce=noder.said))
+
+    treeer = Structor(data=data, makify=True)  # makify so compute said
+    assert treeer.clan == Treeage
+    assert treeer.clan in TClanDom
+
+    # test enclose and extract
     enstructors = [noder, leafer]
     ims = Structor.enclose(enstructors)
     assert ims == (b'-dA-Xnod0ACiicCYoKAqao8qDdnlFVrYEAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2'
@@ -1848,6 +1900,76 @@ def test_structor_enclose_extract_tabbed():
     for i in range(len(enstructors)):
         assert enstructors[i].qb64 == exstructors[i].qb64
         assert enstructors[i].qb2 == exstructors[i].qb2
+
+    enstructors = [proofer, noder, leafer]
+    ims = Structor.enclose(enstructors)
+    assert ims == (b'-dBAXprf1AAMXnod0ACiicCYoKAqao8qDdnlFVrYEAo-U46Ka5hcqbFzE7UZkHib'
+                b'M1RtuTJ2XZqCyq1SOq6sMAAEEFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+                b'AAAA1AAP1AAPXlea0ACiicCYoKAqao8qDdnlFVrYEDLbCF6fGry4Bsi8bIX8ZsQ0'
+                b'UNTPP4zQxmQciUfEjROEMAEAEIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+                b'AAAA')
+
+    exstructors = Structor.extract(qb64b=ims, strip=True)
+    assert not ims
+    for i in range(len(enstructors)):
+        assert enstructors[i].qb64 == exstructors[i].qb64
+        assert enstructors[i].qb2 == exstructors[i].qb2
+
+    ims = Structor.enclose(enstructors, cold=Colds.bny)
+    assert ims == (b'\xf9\xd0@^\x9a\xdf\xd4\x00\x0c^z\x1d\xd0\x00\xa2\x89'
+                b'\xc0\x98\xa0\xa0*j\x8f*\r\xd9\xe5\x15Z\xd8\x10\n>S\x8e\x8a'
+                b'k\x98\\\xa9\xb1s\x13\xb5\x19\x90x\x9b3Tm\xb92v]\x9a\x82\xca\xadR'
+                b':\xae\xac0\x00\x04\x10P\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\xd4\x00\x0f\xd4\x00\x0f^W\x9a'
+                b'\xd0\x00\xa2\x89\xc0\x98\xa0\xa0*j\x8f*\r\xd9\xe5\x15Z\xd8\x102'
+                b'\xdb\x08^\x9f\x1a\xbc\xb8\x06\xc8\xbcl\x85\xfcf\xc44P\xd4\xcf?'
+                b'\x8c\xd0\xc6d\x1c\x89G\xc4\x8d\x13\x840\x01\x00\x10\x80'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00')
+
+    exstructors = Structor.extract(qb2=ims, strip=True)
+    assert not ims
+    for i in range(len(enstructors)):
+        assert enstructors[i].qb64 == exstructors[i].qb64
+        assert enstructors[i].qb2 == exstructors[i].qb2
+
+    enstructors = [treeer, leafer, leafer]
+    ims = Structor.enclose(enstructors)
+    assert ims == (b'-dBIXtreEAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2XZqCyq1SOq6sXlea0ACiicCY'
+                b'oKAqao8qDdnlFVrYEDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQxmQciUfEjROEMAEA'
+                b'EIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAXlea0ACiicCYoKAqao8q'
+                b'DdnlFVrYEDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQxmQciUfEjROEMAEAEIAAAAAA'
+                b'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')
+
+
+    exstructors = Structor.extract(qb64b=ims, strip=True)
+    assert not ims
+    for i in range(len(enstructors)):
+        assert enstructors[i].qb64 == exstructors[i].qb64
+        assert enstructors[i].qb2 == exstructors[i].qb2
+
+    ims = Structor.enclose(enstructors, cold=Colds.bny)
+    assert ims == (b'\xf9\xd0H^\xda\xde\x10\n>S\x8e\x8ak\x98\\\xa9\xb1s\x13\xb5'
+                b'\x19\x90x\x9b3Tm\xb92v]\x9a\x82\xca\xadR:\xae\xac^W\x9a\xd0\x00'
+                b'\xa2\x89\xc0\x98\xa0\xa0*j\x8f*\r\xd9\xe5\x15Z\xd8\x102\xdb\x08'
+                b'^\x9f\x1a\xbc\xb8\x06\xc8\xbcl\x85\xfcf\xc44P\xd4\xcf?\x8c\xd0'
+                b'\xc6d\x1c\x89G\xc4\x8d\x13\x840\x01\x00\x10\x80\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00^W\x9a'
+                b'\xd0\x00\xa2\x89\xc0\x98\xa0\xa0*j\x8f*\r\xd9\xe5\x15Z\xd8\x102'
+                b'\xdb\x08^\x9f\x1a\xbc\xb8\x06\xc8\xbcl\x85\xfcf\xc44P\xd4\xcf?'
+                b'\x8c\xd0\xc6d\x1c\x89G\xc4\x8d\x13\x840\x01\x00\x10\x80'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00')
+
+    exstructors = Structor.extract(qb2=ims, strip=True)
+    assert not ims
+    for i in range(len(enstructors)):
+        assert enstructors[i].qb64 == exstructors[i].qb64
+        assert enstructors[i].qb2 == exstructors[i].qb2
+
+
 
     """Done Test"""
 

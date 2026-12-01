@@ -13,8 +13,8 @@ from ..kering import (Colds, ValidationError, InvalidCodeError,
                       InvalidValueError, EmptyMaterialError)
 from ..help import helping
 
-from .coring import (IceMapDom, Diger, DigDex, Prefixer, Number, Verser,
-                     Labeler, Noncer, NonceDex, Texter, Dater, Tagger)
+from .coring import (IceMapDom, Matter, Diger, DigDex, Prefixer, Number, Verser,
+                     Labeler, Noncer, NonceDex, Texter, Dater, Tagger, Truther)
 from .counting import Codens, Counter
 from .signing import Tiers, Salter
 
@@ -214,10 +214,7 @@ Leafage Fields:
 """
 Leafage = namedtuple("Leafage", "span limb")
 
-
-
 # Following are saided namedtuples (with one or more saidive fields)
-
 
 """BlindState Doc String
 Blinded State quadruple for Blindable State Update Event 'bup' for Transaction
@@ -322,8 +319,8 @@ Tabs (tab names and tab (tag) values denoting each TAB):
 node = 'nod' means FullNode for SIT algorithm node
 leaf = 'lea' means FullLeaf for SIT algorithm leaf
 """
-Tabage = namedtuple("Tabage", "node leaf")
-Tabs = Tabage(node='nod', leaf="lea")
+Tabage = namedtuple("Tabage", "node leaf proof tree")
+Tabs = Tabage(node='nod', leaf="lea", proof="prf", tree="tre")
 
 
 """Tabbed Structs (TypedAttributeBlocks) Doc String
@@ -354,7 +351,7 @@ class FullNode(namedtuple("FullNode", "tab tuid said span limb left right")):
         _dummy (str): get value of .Dummy
 
     Fields::
-        tab (str): Tabs.node value for node TAB tab tag
+        tab (Tagger): Tabs.node value for node TAB tab tag
         tuid (Noncer): instance encoding the Tree Unique IDentifier.
             This default is a CESR encoded crypto strength 16 byte (128 bit) value.
             Because it is CESR encoded other namespacing information can be included
@@ -417,7 +414,7 @@ class FullLeaf(namedtuple("FullLeaf", "tab tuid said span limb")):
         _dummy (str): get value of .Dummy
 
     Fields::
-        tab (str): Tabs.leaf value for leaf tab tag
+        tab (Tagger): Tabs.leaf value for leaf tab tag
         tuid (Noncer): instance encoding the Tree Unique IDentifier.
             This default is a CESR encoded crypto strength 16 byte (128 bit) value.
             Because it is CESR encoded other namespacing information can be included
@@ -459,6 +456,49 @@ class FullLeaf(namedtuple("FullLeaf", "tab tuid said span limb")):
     def _dummy(self):
         """Gets value of class field .Dummy"""
         return self.Dummy
+
+"""Proofage Doc String
+A Proofage instance is a tabbed stuct (tab clan) that provides the kind of
+SIT Proof, either inclusion or exclusion. A serialized structor whose clan is
+Proofage is the first tabbed struct in a TypedStructs group that indicates that
+the remainder of the group is a SIT proof of the kind specified in the Proofage
+instance.
+
+For computation each field value is a Matter instance that enables convenient
+access to the corresponding raw value of each instance.
+For compact in memory storage each field value is serialized as the corresponding
+.qb2 value of each instance.
+For archival (disk) storage the field values are serialized as the corresponding
+.qb64 value of each instance
+
+Proofage Fields:
+    tab (Tagger): Tabs.kind value for proof tab tag
+    kind is Matter instance encoding boolean as:
+        MtrDex.Yes for inclusion or
+        MtrDex.No for exclusion
+"""
+Proofage = namedtuple("Proofage", "tab kind")
+
+"""Treeage Doc String
+A Treeage instance is a tabbed stuct (tab clan) that provides the root node said
+of the SIT tree created by the set of leaves that follow. A serialized structor
+whose clan is Treeage is the first tabbed struct in a TypedStructs group that
+indicates the root said for a SIT tree made from the set of leaves as FullLeafs
+that follow inthe remainder of the group.
+
+For computation each field value is a Matter instance that enables convenient
+access to the corresponding raw value of each instance.
+For compact in memory storage each field value is serialized as the corresponding
+.qb2 value of each instance.
+For archival (disk) storage the field values are serialized as the corresponding
+.qb64 value of each instance
+
+Proofage Fields:
+    tab (Tagger): Tabs.root value for tree root tab tag
+    root is Noncer instance encoding the root said for the tree created by the
+        set of leaves as FullLeafs that follow.
+"""
+Treeage = namedtuple("Treeage", "tab root")
 
 
 # Cast conversion: duple (kls, ipn)
@@ -724,6 +764,8 @@ class TabClanDom(IceMapDom):
     """
     FullNode: type[NamedTuple] = FullNode  # FullNode class reference (tab, tuid, said, span, limb, left, right)
     FullLeaf: type[NamedTuple] = FullLeaf  # FullLeaf class reference (tab, tuid, said, span, limb)
+    Proofage: type[NamedTuple] = Proofage  # Proofage class reference (tab, kind)
+    Treeage: type[NamedTuple] = Treeage  # Treeage class reference (tab, root)
 
     def __iter__(self):
         return iter(astuple(self))  # enables value not key inclusion test with "in"
@@ -758,6 +800,10 @@ class TabCastDom(IceMapDom):
                                     said=Castage(Noncer, 'nonce'),
                                     span=Castage(Number, 'numh'),
                                     limb=Castage(Noncer, 'nonce'))  # FullLeaf instance
+    Proofage: NamedTuple = Proofage(tab=Castage(Tagger, 'tag'),
+                                    kind=Castage(Truther, 'truth'))  # Proofage instance
+    Treeage: NamedTuple = Treeage(tab=Castage(Tagger, 'tag'),
+                                  root=Castage(Noncer, 'nonce'))  # Treeage instance
 
     def __iter__(self):
         return iter(astuple(self))  # enables value not key inclusion test with "in"
@@ -768,11 +814,15 @@ TCastDom = TabCastDom()  # create instance
 TabClanToCodens = dict()
 TabClanToCodens[TClanDom.FullNode.__name__] = Codens.TypedStructs
 TabClanToCodens[TClanDom.FullLeaf.__name__] = Codens.TypedStructs
+TabClanToCodens[TClanDom.Proofage.__name__] = Codens.TypedStructs
+TabClanToCodens[TClanDom.Treeage.__name__] = Codens.TypedStructs
 
 # two way maps of tabs to clan names and clan name to tab for tabbed namedtuples
 TabToClans = dict()
 TabToClans[Tabs.node] = TClanDom.FullNode.__name__
 TabToClans[Tabs.leaf] = TClanDom.FullLeaf.__name__
+TabToClans[Tabs.proof] = TClanDom.Proofage.__name__
+TabToClans[Tabs.tree] = TClanDom.Treeage.__name__
 
 ClanToTabs = { val: key for key, val in TabToClans.items()}  # invert dict
 
@@ -806,6 +856,8 @@ class AllClanDom(IceMapDom):
     Leafage: type[NamedTuple] = Leafage  # Leafage class reference (span, limb)
     FullNode: type[NamedTuple] = FullNode  # FullNode class reference (tab, tuid, said, span, limb, left, right)
     FullLeaf: type[NamedTuple] = FullLeaf  # FullLeaf class reference (tab, tuid, said, span, limb)
+    Proofage: type[NamedTuple] = Proofage  # Proofage class reference (tab, kind)
+    Treeage: type[NamedTuple] = Treeage  # Treeage class reference (tab, root)
 
     def __iter__(self):
         return iter(astuple(self))  # enables value not key inclusion test with "in"
@@ -876,6 +928,10 @@ class AllCastDom(IceMapDom):
                                     said=Castage(Noncer, 'nonce'),
                                     span=Castage(Number, 'numh'),
                                     limb=Castage(Noncer, 'nonce'))  # FullLeaf instance
+    Proofage: NamedTuple = Proofage(tab=Castage(Tagger, 'tag'),
+                                    kind=Castage(Truther, 'truth'))  # Proofage instance
+    Treeage: NamedTuple = Treeage(tab=Castage(Tagger, 'tag'),
+                                  root=Castage(Noncer, 'nonce'))  # Treeage instance
 
     def __iter__(self):
         return iter(astuple(self))  # enables value not key inclusion test with "in"
