@@ -1059,3 +1059,68 @@ def test_error_status_does_not_downgrade_a_resolved_oobi():
         assert _answerOobi(oobiery, dst, url, _cesr(stream)).state == Result.resolved
         robr = _answerOobi(oobiery, dst, url, dict(status=500, body=b"", headers={}))
         assert robr.state == Result.resolved
+
+
+def _countPasses(oobiery):
+    """Count the Kevery and Revery escrow passes oobiery triggers, without running them."""
+    passes = dict(kvy=0, rvy=0)
+    kvy, rvy = oobiery.parser.kvy.processEscrows, oobiery.parser.rvy.processEscrowReply
+
+    def kvyPass():
+        passes["kvy"] += 1
+        kvy()
+
+    def rvyPass():
+        passes["rvy"] += 1
+        rvy()
+
+    oobiery.parser.kvy.processEscrows = kvyPass
+    oobiery.parser.rvy.processEscrowReply = rvyPass
+    return passes
+
+
+def test_an_escrowing_oobi_triggers_one_escrow_pass_per_answer_and_one_retry():
+    """An OOBI whose events escrow costs one Kevery pass on its answer and one on its single
+    retry, and then leaves the retry escrow, however long its events stay escrowed."""
+    with openHby(name="oobi-src-bound") as src, openHby(name="oobi-dst-bound") as dst:
+        wit = src.makeHab(name="wit", transferable=False)
+        ctl = src.makeHab(name="ctl", wits=[wit.pre], toad=1)
+        icp = bytearray(ctl.msgOwnEvent(sn=0))
+        oobiery = Oobiery(hby=dst)
+        passes = _countPasses(oobiery)
+        url = f"http://127.0.0.1:5555/oobi/{ctl.pre}/controller"
+
+        assert _answerOobi(oobiery, dst, url, _cesr(icp)) is None
+        assert passes == dict(kvy=1, rvy=0)
+
+        robr = _answerOobi(oobiery, dst, url, _cesr(icp))
+        assert robr.state == Result.failed
+        assert passes == dict(kvy=2, rvy=0)
+        assert dst.db.eoobi.get(keys=(url,)) is None
+
+        oobiery.processRetries()
+        assert dst.db.oobis.get(keys=(url,)) is None
+
+
+def test_reply_escrowed_for_an_unrelated_signer_does_not_process_reply_escrows():
+    """An answer that gives no new key state can't complete an escrowed reply, so escrowing
+    one, here signed by an AID nobody knows, doesn't buy a Revery pass. New key state for an
+    AID happens once per node, which bounds the Revery passes OOBIs for it can trigger."""
+    with openHby(name="oobi-src-rpyother") as src, openHby(name="oobi-dst-rpyother") as dst:
+        ctl = src.makeHab(name="ctl")
+        stranger = src.makeHab(name="stranger")
+        oobiery = Oobiery(hby=dst)
+        oobiery.parser.parse(ims=bytearray(ctl.replay()))  # ctl already held
+        assert ctl.pre in dst.kevers
+        msgs = bytearray(stranger.makeLocScheme(url="http://127.0.0.1:5561",
+                                                scheme=Schemes.http,
+                                                stamp=helping.nowIso8601()))
+        msgs.extend(ctl.replay())
+        passes = _countPasses(oobiery)
+
+        robr = _answerOobi(oobiery, dst,
+                           f"http://127.0.0.1:5561/oobi/{ctl.pre}/controller/{ctl.pre}",
+                           _cesr(msgs))
+
+        assert robr.state == Result.failed
+        assert passes["rvy"] == 0
