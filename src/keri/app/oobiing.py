@@ -325,6 +325,7 @@ class Oobiery:
 
         self.cues = cues if cues is not None else decking.Deck()
         self.clients = dict()
+        self.hints = dict()  # name hint of a multi-OOBI, keyed by each URL it lists
         self.doers = [self.clienter, doing.doify(self.scoobiDo)]
 
     def registerReplyRoutes(self, router):
@@ -451,25 +452,16 @@ class Oobiery:
 
                 purl = parse.urlparse(url)
 
+                # A name in the URL's query is only a hint from whoever wrote the URL. It
+                # stays out of obr.oobialias, which holds an alias the caller chose, and
+                # nameHint reads it when the answer is in.
                 if purl.path == "/oobi":  # Self and Blinded Introductions
-                    params = parse.parse_qs(purl.query)
-
-                    # If name is hinted in query string, use it as alias if not provided in OOBIRecord
-                    if "name" in params and obr.oobialias is None:
-                        obr.oobialias = params["name"][0]
-
                     self.request(url, obr)
 
                 elif (match := OOBI_RE.match(purl.path)) is not None:  # Full CID and optional EID
                     obr.cid = match.group("cid")
                     obr.eid = match.group("eid")
                     obr.role = match.group("role")
-                    params = parse.parse_qs(purl.query)
-
-                    # If name is hinted in query string, use it as alias if not provided in OOBIRecord
-                    if "name" in params and obr.oobialias is None:
-                        obr.oobialias = params["name"][0]
-
                     self.request(url, obr)
 
                 elif (match := DOOBI_RE.match(purl.path)) is not None:  # Full CID and optional EID
@@ -478,12 +470,6 @@ class Oobiery:
 
                 elif (match := WOOBI_RE.match(purl.path)) is not None:  # Well Known
                     obr.cid = match.group("cid")
-                    params = parse.parse_qs(purl.query)
-
-                    # If name is hinted in query string, use it as alias if not provided in OOBIRecord
-                    if "name" in params and obr.oobialias is None:
-                        obr.oobialias = params["name"][0]
-
                     self.request(url, obr)
 
             except ValueError as ex:
@@ -493,6 +479,16 @@ class Oobiery:
     EventEscrows = ("ooes", "pses", "pwes", "pdes", "ldes")
     # state of an OOBI waiting in the retry escrow for its escrowed events
     Escrowed = "escrowed"
+
+    def nameHint(self, url):
+        """Return the name hinted in url's query, or in the query of the multi-OOBI that
+        listed url, or None.
+
+        Parameters:
+            url (str): the OOBI
+        """
+        names = parse.parse_qs(parse.urlparse(url).query).get("name")
+        return names[0] if names else self.hints.get(url)
 
     # reply routes an OOBI answer carries that escrow when they precede their signer's KEL
     ReplyRoutes = ("/end/role/add", "/end/role/cut", "/loc/scheme")
@@ -584,6 +580,7 @@ class Oobiery:
             url (str): the OOBI
             obr (OobiRecord): record carrying the new verdict in its state
         """
+        self.hints.pop(url, None)
         prior = self.hby.db.roobi.get(keys=(url,))
         if (obr.state != Result.resolved and prior is not None
                 and prior.state == Result.resolved):
@@ -710,12 +707,16 @@ class Oobiery:
 
                     self.hby.db.eoobi.rem(keys=(url,))
                     if reason is None:
-                        # An answer for an AID already held proves nothing new, so it can't
-                        # rename that AID's contact or repoint the contact's OOBI.
-                        if (obr.oobialias is not None and obr.cid
-                                and not (before[obr.cid][0]
-                                         and self.org.get(obr.cid) is not None)):
+                        hint = self.nameHint(url)
+                        if obr.cid and obr.oobialias is not None:  # the caller's own choice
                             self.org.update(pre=obr.cid, data=dict(alias=obr.oobialias, oobi=url))
+                        elif (obr.cid and hint is not None
+                              and not (before[obr.cid][0]
+                                       and self.org.get(obr.cid) is not None)):
+                            # A hint comes from whoever wrote the URL, and an answer for an
+                            # AID already held proves nothing new, so the hint names only a
+                            # new contact. It never renames one or repoints its OOBI.
+                            self.org.update(pre=obr.cid, data=dict(alias=hint, oobi=url))
                         obr.state = Result.resolved
                     else:
                         logger.error("OOBI %s did not resolve: %s", url, reason)
@@ -834,9 +835,12 @@ class Oobiery:
         urls = data["urls"]
         mobr.urls = urls
 
+        hint = self.nameHint(url)
         for murl in urls:
             obr = OobiRecord(date=nowIso8601())
             obr.oobialias = mobr.oobialias
+            if hint is not None:
+                self.hints[murl] = hint
             obr.cid = mobr.cid
             self.hby.db.oobis.put(keys=(murl,), val=obr)
 
