@@ -1918,6 +1918,13 @@ def test_prove_verify():
         assert proof[-1].said.qb64 == leaf.said.qb64  # bottom is leaf
         assert Siter.verify(proof, kind)
         assert not Siter.verify(proof, not kind)  # verify with opposite kind
+
+
+    # now serialize proof with proofage in front to indicate that its a proof
+    # and kind of proof
+
+
+
     """Done Test"""
 
 
