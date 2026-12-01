@@ -9,8 +9,9 @@ from collections import deque
 
 import pytest
 from keri import Versionage
-from keri.core import (NumDex, Number, DigDex, Diger, NonceDex, Noncer, Tagger,
-                       Tabage, Tabs, FullNode, FullLeaf, Nodage,  Leafage)
+from keri.core import (Number, DigDex, Diger, NonceDex, Noncer, Tagger, Structor,
+                       Tabage, Tabs, FullNode, FullLeaf, Nodage,  Leafage,
+                       Proofage, Treeage, PartNode, PartLeaf, Infoage)
 from keri.sit import (Version, MaxSpan, MaxSpanBytes, Partage, Siter)
 
 Emptier = Noncer(nonce="")  # empty string
@@ -30,7 +31,10 @@ def test_siting_siter_class():
         'node': 'nod',
         'leaf': 'lea',
         'proof': 'prf',
-        'tree': 'tre'
+        'tree': 'tre',
+        'pnode': 'pnd',
+        'pleaf': 'plf',
+        'info': 'ifo'
     }
 
     assert Siter.Code == DigDex.Blake3_256

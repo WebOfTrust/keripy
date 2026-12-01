@@ -10,8 +10,9 @@ import math
 from collections import deque
 
 from .. import Versionage, InvalidCodeError
-from ..core import (MtrDex, DigDex, Noncer, Tagger, Number,
-                    Tabs, FullNode, FullLeaf, Nodage, Leafage)
+from ..core import (MtrDex, DigDex, Noncer, Tagger, Number, Structor,
+                    Tabs, FullNode, FullLeaf, Nodage, Leafage, Proofage, Treeage,
+                    PartNode, PartLeaf, Infoage)
 
 
 from .parting import Partage
