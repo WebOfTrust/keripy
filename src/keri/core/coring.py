@@ -2455,6 +2455,95 @@ class Traitor(Tagger):
         return self.tag
 
 
+class Truther(Matter):
+    """Truther is subclass of Matter, cryptographic material, for boolean truthy
+    values encodes as MtrDex.Yes True or MtrDex.No False
+
+    Attributes:
+
+    Inherited Properties:  (See Matter)
+        code (str): hard part of derivation code to indicate cypher suite
+        hard (str): hard part of derivation code. alias for code
+        soft (str): soft part of derivation code fs any.
+        Empty when ss = 0.
+        both (str): hard + soft parts of full text code
+        size (int | None): Number of quadlets/triplets of chars/bytes including
+        lead bytes of variable sized material (fs = None).
+        Converted value of the soft part (of len ss) of full
+        derivation code.
+        Otherwise None when not variably sized (fs != None)
+        fullSize (int): full size of primitive
+        raw (bytes): crypto material only. Not derivation code or lead bytes.
+        qb64 (str): Base64 fully qualified with derivation code + crypto mat
+        qb64b (bytes): Base64 fully qualified with derivation code + crypto mat
+        qb2  (bytes): binary with derivation code + crypto material
+        transferable (bool): True means transferable derivation code False otherwise
+        digestive (bool): True means digest derivation code False otherwise
+        prefixive (bool): True means identifier prefix derivation code False otherwise
+        special (bool): True when soft is special raw is empty and fixed size
+        composable (bool): True when .qb64b and .qb2 are 24 bit aligned and round trip
+
+    Properties:
+        truth (bool): True if Yes truthy, False if No falsey
+
+    Inherited Hidden:  (See Matter)
+        _code (str): value for .code property
+        _soft (str): soft value of full code
+        _raw (bytes): value for .raw property
+        _rawSize():
+        _leadSize():
+        _special():
+        _infil(): creates qb64b from .raw and .code (fully qualified Base64)
+        _binfil(): creates qb2 from .raw and .code (fully qualified Base2)
+        _exfil(): extracts .code and .raw from qb64b (fully qualified Base64)
+        _bexfil(): extracts .code and .raw from qb2 (fully qualified Base2)
+    """
+
+
+    def __init__(self, truth=None, raw=None, code=None, **kwa):
+        """Initialize instance
+
+        Inherited Parameters:  (see Matter)
+            raw (bytes | bytearray | None): unqualified crypto material usable
+            for crypto operations.
+            code (str): stable (hard) part of derivation code
+            soft (str | bytes): soft part for special codes
+            rize (int | None): raw size in bytes when variable sized material not
+            including lead bytes if any
+            Otherwise None
+            qb64b (bytes | None): fully qualified crypto material Base64
+            qb64 (str | bytes | None):  fully qualified crypto material Base64
+            qb2 (bytes | None): fully qualified crypto material Base2
+            strip (bool): True means strip (delete) matter from input stream
+                bytearray after parsing qb64b or qb2. False means do not strip
+
+        Parameters:
+            truth (boolean|None):  If truthy then uses MtrDex.Yes and raw=b''
+                                   Else uses MtrDex.No and raw =b''
+                                   When None then use qb64, qb2, raw, code etc
+        """
+
+        if truth is not None:
+            if truth in (MtrDex.No, MtrDex.Yes):
+                code = truth
+            else:
+                code = MtrDex.Yes if truth else MtrDex.No
+            raw = b""  # empty raw for truther codes
+
+        super(Truther, self).__init__(raw=raw, code=code, **kwa)
+
+        if self.code not in (MtrDex.No, MtrDex.Yes):
+            raise InvalidCodeError(f"Invalid code={self.code} for Truther.")
+
+
+    @property
+    def truth(self):
+        """Returns:
+        truth (bool): True if code == MtrDex.Yes, False otherwise
+        """
+        return True if self.code == MtrDex.Yes else False
+
+
 # Versage namedtuple
 # proto (str): protocol element of Protocols
 # pvrsn (Versionage): instance protocol version namedtuple (major, minor) ints

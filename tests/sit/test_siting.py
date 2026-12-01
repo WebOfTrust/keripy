@@ -25,7 +25,13 @@ def test_siting_siter_class():
     assert MaxSpan == 2 ** 3 * MaxSpanBytes
 
     assert isinstance(Tabs, Tabage)
-    assert Tabs._asdict() == {'node': 'nod', 'leaf': 'lea'}
+    assert Tabs._asdict() == \
+    {
+        'node': 'nod',
+        'leaf': 'lea',
+        'proof': 'prf',
+        'tree': 'tre'
+    }
 
     assert Siter.Code == DigDex.Blake3_256
     assert Siter.Dummy == '#'
@@ -1912,6 +1918,13 @@ def test_prove_verify():
         assert proof[-1].said.qb64 == leaf.said.qb64  # bottom is leaf
         assert Siter.verify(proof, kind)
         assert not Siter.verify(proof, not kind)  # verify with opposite kind
+
+
+    # now serialize proof with proofage in front to indicate that its a proof
+    # and kind of proof
+
+
+
     """Done Test"""
 
 

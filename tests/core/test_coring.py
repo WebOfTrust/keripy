@@ -30,10 +30,11 @@ from keri.help import sceil, intToB64, codeB64ToB2, DTS_BASE_0, DTS_BASE_1
 
 from keri.core import (Saids, Tholder, Seqner, NumDex, Number, Decimer, DecDex,
                        Dater, Bexter, Texter, TagDex, Tagger, Ilker, Traitor,
-                       Labeler, LabelDex, Verser, Versage, Sizage, MtrDex, Matter,
-                       Verfer, Cigar, Saider, DigDex, Diger, Prefixer, PreDex,
+                       Labeler, LabelDex, Truther, Verser, Versage,
+                       Sizage, MtrDex, Matter, Verfer, Cigar, Saider,
+                       DigDex, Diger, Prefixer, PreDex, Pather,
                        Noncer, NonceDex, MapDom, IceMapDom, SmallVrzDex,
-                       LargeVrzDex, Pather, dumps, loads)
+                       LargeVrzDex, dumps, loads)
 
 
 def test_icemapdom():
@@ -4286,6 +4287,94 @@ def test_traitor():
     """ Done Test"""
 
 
+def test_truther():
+    """
+    Test Truther boolean primitive subclass of Matter
+    """
+    # Test TagCodex PadTagCodex and associated Sizes to be valid specials
+
+    with pytest.raises(EmptyMaterialError):
+        truther = Truther()  # defaults
+
+    yes = MtrDex.Yes
+    no = MtrDex.No
+    yesqb2 = b'\xd4\x00\x0c'
+    noqb2 = b'\xd4\x00\x0b'
+    raw = b""
+
+    truther = Truther(truth=True)  # defaults
+    assert truther.code == yes
+    assert truther.raw == raw
+    assert truther.qb64 == yes
+    assert truther.qb2 == yesqb2
+    assert truther.truth
+
+    truther = Truther(truth=False)  # defaults
+    assert truther.code == no
+    assert truther.raw == raw
+    assert truther.qb64 == no
+    assert truther.qb2 == noqb2
+    assert not truther.truth
+
+    truther = Truther(truth=yes)  # defaults
+    assert truther.code == yes
+    assert truther.raw == raw
+    assert truther.qb64 == yes
+    assert truther.qb2 == yesqb2
+    assert truther.truth
+
+    truther = Truther(truth=no)  # defaults
+    assert truther.code == no
+    assert truther.raw == raw
+    assert truther.qb64 == no
+    assert truther.qb2 == noqb2
+    assert not truther.truth
+
+    truther = Truther(qb64=yes)  # defaults
+    assert truther.code == yes
+    assert truther.raw == raw
+    assert truther.qb64 == yes
+    assert truther.qb2 == yesqb2
+    assert truther.truth
+
+    truther = Truther(qb64=no)  # defaults
+    assert truther.code == no
+    assert truther.raw == raw
+    assert truther.qb64 == no
+    assert truther.qb2 == noqb2
+    assert not truther.truth
+
+    truther = Truther(qb2=yesqb2)  # defaults
+    assert truther.code == yes
+    assert truther.raw == raw
+    assert truther.qb64 == yes
+    assert truther.qb2 == yesqb2
+    assert truther.truth
+
+    truther = Truther(qb2=noqb2)  # defaults
+    assert truther.code == no
+    assert truther.raw == raw
+    assert truther.qb64 == no
+    assert truther.qb2 == noqb2
+    assert not truther.truth
+
+    truther = Truther(raw=raw, code=yes)  # defaults
+    assert truther.code == yes
+    assert truther.raw == raw
+    assert truther.qb64 == yes
+    assert truther.qb2 == yesqb2
+    assert truther.truth
+
+    truther = Truther(raw=raw, code=no)  # defaults
+    assert truther.code == no
+    assert truther.raw == raw
+    assert truther.qb64 == no
+    assert truther.qb2 == noqb2
+    assert not truther.truth
+
+    """ Done Test """
+
+
 def test_verser():
     """
     Test Verser version primitive subclass of Matter
@@ -7395,6 +7484,7 @@ if __name__ == "__main__":
     test_tagger()
     test_ilker()
     test_traitor()
+    test_truther()
     test_verser()
     test_diger()
     test_noncer()
