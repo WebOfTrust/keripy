@@ -644,6 +644,8 @@ class Oobiery:
                     before = {pre: (pre in self.hby.kevers, self.countEscrowed(pre))
                               for pre in (obr.cid, obr.said, header) if pre}
                     rbefore = self.countEscrowedReplies()
+                    signers = {pre: pre in self.hby.kevers for pre in (obr.cid, obr.eid, header)
+                               if pre}  # AIDs whose escrowed replies this answer may complete
                     self.parser.version = self.version
                     self.parser.parse(ims=bytearray(body))
 
@@ -673,16 +675,21 @@ class Oobiery:
                     self.hby.db.coobi.rem(keys=(url,))
                     reason = self.evaluateAnswer(obr, body, aid=aid)
                     if reason is not None and body and aid:
-                        # Escrow processing is global, so run it only for what this answer
-                        # escrowed itself, or on the retry an earlier escrowed answer earned.
-                        # Kevery first: escrowed replies may be signed by the AID whose
-                        # events it accepts.
+                        # Escrow processing is global: each pass walks every escrow the node
+                        # holds. So an answer triggers at most one Kevery pass, and only for
+                        # events of its own AID that it escrowed, or on the one retry an
+                        # earlier escrowed answer earned. It triggers at most one Revery
+                        # pass, and only when it escrowed replies and also gave new key state
+                        # to the AID or endpoint that could have signed them. Kevery goes
+                        # first, since the key state it accepts may complete those replies.
                         retried = obr.state == self.Escrowed
                         rerun = False
                         if aid not in self.hby.kevers and (retried or delivered(aid)):
                             self.parser.kvy.processEscrows()
                             rerun = True
-                        if self.countEscrowedReplies() > rbefore or (retried and rerun):
+                        if (self.countEscrowedReplies() > rbefore
+                                and any(pre in self.hby.kevers and not held
+                                        for pre, held in signers.items())):
                             self.parser.rvy.processEscrowReply()
                             rerun = True
                         if rerun:
