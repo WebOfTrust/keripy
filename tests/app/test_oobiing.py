@@ -1154,3 +1154,24 @@ def test_caller_alias_renames_a_contact_for_an_aid_already_held():
         contact = oobiery.org.get(pre)
         assert contact["alias"] == "Robert"
         assert contact["oobi"] == second
+
+
+def test_oobis_for_one_aid_trigger_at_most_one_escrow_pass_per_retry_delay():
+    """Several OOBIs for one AID, such as the URLs a multi-OOBI lists, each escrowing new
+    events of it, buy one Kevery pass per RetryDelay between them. An OOBI denied a pass is
+    retried rather than failed."""
+    with openHby(name="oobi-src-throttle") as src, openHby(name="oobi-dst-throttle") as dst:
+        wit = src.makeHab(name="wit", transferable=False)
+        ctl = src.makeHab(name="ctl", wits=[wit.pre], toad=1)
+        icp = bytearray(ctl.msgOwnEvent(sn=0))
+        ixn = bytearray(ctl.interact())
+        oobiery = Oobiery(hby=dst)
+        passes = _countPasses(oobiery)
+        first = f"http://127.0.0.1:5555/oobi/{ctl.pre}/controller"
+        second = f"http://127.0.0.1:5556/oobi/{ctl.pre}/controller"
+
+        assert _answerOobi(oobiery, dst, first, _cesr(icp)) is None
+        assert _answerOobi(oobiery, dst, second, _cesr(ixn)) is None
+
+        assert passes["kvy"] == 1
+        assert dst.db.eoobi.get(keys=(second,)) is not None
