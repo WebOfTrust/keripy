@@ -4,6 +4,7 @@ tests.app.test_multisig module
 
 """
 
+import datetime
 from collections import deque
 from urllib.parse import urlparse
 
@@ -626,6 +627,9 @@ def _answerOobi(oobiery, hby, url, response, alias=None):
     # a retried OOBI comes back through the retry escrow with its record, as processRetries
     # hands it back to processOobis
     prior = hby.db.eoobi.get(keys=(url,))
+    if prior is not None:  # processRetries hands it back only after RetryDelay
+        elapsed = datetime.timedelta(seconds=oobiery.RetryDelay + 1)
+        oobiery.passed = {aid: when - elapsed for aid, when in oobiery.passed.items()}
     hby.db.eoobi.rem(keys=(url,))
     hby.db.coobi.pin(keys=(url,), val=prior if prior is not None else
                      OobiRecord(date=helping.nowIso8601(), oobialias=alias))

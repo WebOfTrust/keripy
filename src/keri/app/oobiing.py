@@ -326,6 +326,7 @@ class Oobiery:
         self.cues = cues if cues is not None else decking.Deck()
         self.clients = dict()
         self.hints = dict()  # name hint of a multi-OOBI, keyed by each URL it lists
+        self.passed = dict()  # when an answer last bought a Kevery escrow pass, by AID
         self.doers = [self.clienter, doing.doify(self.scoobiDo)]
 
     def registerReplyRoutes(self, router):
@@ -542,6 +543,21 @@ class Oobiery:
 
         return None
 
+    def mayProcessEscrows(self, aid):
+        """Return whether an answer for aid may run a Kevery escrow pass now, and if so
+        record that it did. OOBIs for one AID get one pass per RetryDelay between them,
+        however many URLs a multi-OOBI lists for it.
+
+        Parameters:
+            aid (str): qb64 identifier prefix the answer is evaluated by
+        """
+        now = nowUTC()
+        last = self.passed.get(aid)
+        if last is not None and (now - last) <= datetime.timedelta(seconds=self.RetryDelay):
+            return False
+        self.passed[aid] = now
+        return True
+
     def isAuthorized(self, cid, role, eid):
         """Return whether cid has authorized eid as its endpoint in role.
 
@@ -675,13 +691,15 @@ class Oobiery:
                         # Escrow processing is global: each pass walks every escrow the node
                         # holds. So an answer triggers at most one Kevery pass, and only for
                         # events of its own AID that it escrowed, or on the one retry an
-                        # earlier escrowed answer earned. It triggers at most one Revery
-                        # pass, and only when it escrowed replies and also gave new key state
-                        # to the AID or endpoint that could have signed them. Kevery goes
-                        # first, since the key state it accepts may complete those replies.
+                        # earlier escrowed answer earned. OOBIs for one AID get one Kevery
+                        # pass per RetryDelay between them. An answer triggers at most one
+                        # Revery pass, and only when it escrowed replies and also gave new key
+                        # state to the AID or endpoint that could have signed them. Kevery
+                        # goes first, since the key state it accepts may complete those replies.
                         retried = obr.state == self.Escrowed
                         rerun = False
-                        if aid not in self.hby.kevers and (retried or delivered(aid)):
+                        if (aid not in self.hby.kevers and (retried or delivered(aid))
+                                and self.mayProcessEscrows(aid)):
                             self.parser.kvy.processEscrows()
                             rerun = True
                         if (self.countEscrowedReplies() > rbefore
