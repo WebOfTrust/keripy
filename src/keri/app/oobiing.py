@@ -497,10 +497,10 @@ class Oobiery:
     # reply routes an OOBI answer carries that escrow when they precede their signer's KEL
     ReplyRoutes = ("/end/role/add", "/end/role/cut", "/loc/scheme")
 
-    def judgeAnswer(self, obr, body, aid=None):
+    def evaluateAnswer(self, obr, body, aid=None):
         """Return why a parsed CESR OOBI answer left the OOBI unresolved, or None.
 
-        The parser logs and discards what it cannot extract or verify, so success is judged
+        The parser logs and discards what it cannot extract or verify, so success is evaluated
         by what the answer left in the database, and an answer resolves only when a check
         passes. It needs key state for the AID the OOBI names. When the OOBI names an
         endpoint eid in a role, the AID must have authorized that eid in the role, and the
@@ -508,7 +508,7 @@ class Oobiery:
         other role by an end-role authorization. A witness OOBI that names no eid must
         locate at least one of the AID's witnesses. An empty answer never resolves, nor does
         a blind introduction whose answer names no AID. A data OOBI whose SAID names an
-        artifact other than an AID is not judged as a KEL.
+        artifact other than an AID is not evaluated as a KEL.
 
         Limitation: key state already held before the answer satisfies the check, so an
         answer to a re-resolved OOBI that was discarded cannot be told from one that had
@@ -517,7 +517,7 @@ class Oobiery:
         Parameters:
             obr (OobiRecord): record of the OOBI whose answer was just parsed
             body (bytes): the answer as received
-            aid (str|None): AID to judge the answer by, when the OOBI's record names none
+            aid (str|None): AID to evaluate the answer by, when the OOBI's record names none
 
         Returns:
             str|None: reason the OOBI is unresolved, or None when it resolved
@@ -652,26 +652,26 @@ class Oobiery:
                         return ((pre in self.hby.kevers and not held)
                                 or self.countEscrowed(pre) > escrowed)
 
-                    judged = None  # AID the answer is judged by when the record names none
+                    evaluated = None  # AID the answer is evaluated by when the record names none
                     if obr.cid is None and obr.said and (obr.said in self.hby.kevers
                                                          or delivered(obr.said)):
                         # /oobi/{aid} matches the data-OOBI pattern, so its AID arrives as
-                        # obr.said. Judge the answer as that AID's KEL only when the SAID
+                        # obr.said. Evaluate the answer as that AID's KEL only when the SAID
                         # proves to be an AID, since a data OOBI may name another artifact.
                         obr.cid = obr.said
                     elif obr.cid is None and header:
                         # The header is unsigned, so it may only name the AID of an OOBI
                         # whose URL names none, never replace the one the URL names. It
                         # binds an alias only to an AID this answer delivered: one already
-                        # held judges the answer but stays out of the record.
+                        # held is used to evaluate the answer but stays out of the record.
                         if before[header][0]:
-                            judged = header
+                            evaluated = header
                         else:
                             obr.cid = header
 
-                    aid = obr.cid or judged
+                    aid = obr.cid or evaluated
                     self.hby.db.coobi.rem(keys=(url,))
-                    reason = self.judgeAnswer(obr, body, aid=aid)
+                    reason = self.evaluateAnswer(obr, body, aid=aid)
                     if reason is not None and body and aid:
                         # Escrow processing is global, so run it only for what this answer
                         # escrowed itself, or on the retry an earlier escrowed answer earned.
@@ -686,7 +686,7 @@ class Oobiery:
                             self.parser.rvy.processEscrowReply()
                             rerun = True
                         if rerun:
-                            reason = self.judgeAnswer(obr, body, aid=aid)
+                            reason = self.evaluateAnswer(obr, body, aid=aid)
 
                         if reason is not None and aid not in self.hby.kevers:
                             if not retried and delivered(aid):

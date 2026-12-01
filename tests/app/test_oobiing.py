@@ -863,8 +863,8 @@ def test_escrow_left_by_something_else_does_not_excuse_a_bad_answer():
         assert robr.state == Result.failed
 
 
-def test_cesr_answer_to_a_data_oobi_that_names_no_aid_is_not_judged_as_a_kel():
-    """/oobi/{said} can name an artifact other than an AID. Its CESR answer is judged as a KEL
+def test_cesr_answer_to_a_data_oobi_that_names_no_aid_is_not_evaluated_as_a_kel():
+    """/oobi/{said} can name an artifact other than an AID. Its CESR answer is evaluated as a KEL
     only when the SAID turns out to be an AID the answer gave key state for."""
     with openHby(name="oobi-src-data") as src, openHby(name="oobi-dst-data") as dst:
         _, stream = _witnessOobi(src, "other")
@@ -972,7 +972,7 @@ def test_witness_oobi_without_an_eid_needs_a_location_for_a_witness():
 
 
 def test_blind_oobi_whose_answer_names_no_aid_is_marked_failed():
-    """A blind OOBI answered without a KERI-AID header leaves nothing to judge the answer by,
+    """A blind OOBI answered without a KERI-AID header leaves nothing to evaluate the answer by,
     so it fails rather than resolving by default."""
     with openHby(name="oobi-src-blindnone") as src, openHby(name="oobi-dst-blindnone") as dst:
         _, stream = _witnessOobi(src, "other")
@@ -1032,7 +1032,7 @@ def test_answer_that_escrowed_nothing_does_not_process_escrows():
 
 def test_oobi_resolves_when_its_replies_precede_the_signers_kel():
     """Replies signed by a transferable AID escrow when they arrive before its KEL. Once the
-    KEL is parsed, the escrowed replies are retried before the answer is judged."""
+    KEL is parsed, the escrowed replies are retried before the answer is evaluated."""
     with openHby(name="oobi-src-rpyfirst") as src, openHby(name="oobi-dst-rpyfirst") as dst:
         ctl = src.makeHab(name="ctl")
         msgs = bytearray(ctl.makeEndRole(eid=ctl.pre, role=Roles.controller,
