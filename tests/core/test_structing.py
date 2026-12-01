@@ -10,22 +10,115 @@ import pytest
 
 from keri.kering import (ValidationError, InvalidValueError, EmptyMaterialError,
                          InvalidValueError, Colds)
-from keri.core import (Diger, DigDex, Prefixer, Number, Verser, Labeler,
-                       Noncer, NonceDex, Salter, Texter, Dater, Structor, Sealer,
-                       Blinder, Mediar, SealDigest, SealRoot, SealBack, SealEvent,
-                       SealLast, SealSource, SealKind, SealNonce, BlindState, BoundState,
-                       TypeMedia, FirstSeen, Castage, CodenToClans, ClanToCodens,
+from keri.core import (Diger, DigDex, Prefixer, Number, Verser, Labeler, Tagger,
+                       Noncer, NonceDex, Salter, Tiers, Texter, Dater,
+                       Structor, Sealer, Blinder, Mediar, SealDigest, SealRoot,
+                       SealBack, SealEvent, SealLast, SealSource, SealKind,
+                       SealNonce, BlindState, BoundState, TypeMedia, FirstSeen,
+                       Tabs, Tabage, Nodage, Leafage, FullNode, FullLeaf,
+                       Castage, Codens, CodenToClans, ClanToCodens,
+                       TabClanToCodens, TabToClans, ClanToTabs,
                        EmptyClanDom, EmptyCastDom, EClanDom, ECastDom,
                        SealClanDom, SealCastDom, SClanDom, SCastDom,
                        BlindStateClanDom, BlindStateCastDom, BSClanDom, BSCastDom,
                        TypeMediaClanDom, TypeMediaCastDom, TMClanDom, TMCastDom,
-                       FirstSeenClanDom, FirstSeenCastDom, FSClanDom, FSCastDom,
+                       OtherClanDom, OtherCastDom, OClanDom, OCastDom,
+                       TabClanDom, TabCastDom, TClanDom, TCastDom,
                        AllClanDom, AllCastDom, AClanDom, ACastDom, )
+
 from keri.help import nowIso8601
 
+from keri.core.structing import SaidedTupleBase
+
+def test_saided_tuples():
+    """Test saided tuples as namedtuple subclasses with class vars"""
+
+    # Test example saided tuple
+    assert SaidedTupleBase.Saidive == True
+    assert SaidedTupleBase.Saids == dict(d=DigDex.Blake3_256)
+    assert SaidedTupleBase.Dummy == '#'
+
+    sti = SaidedTupleBase()  # make instance
+    # test properties
+    assert sti._saidive == True
+    assert sti._saids == dict(d=DigDex.Blake3_256)
+    assert sti._dummy == "#"
+    # test class fields
+    assert sti.Saidive == True
+    assert sti.Saids == dict(d=DigDex.Blake3_256)
+    assert sti.Saids is not sti._saids  # copy
+    assert sti.Dummy == "#"
+
+
+    tuid = '0ACiicCYoKAqao8qDdnlFVrY'
+
+    # test FullNode
+    assert FullNode.Saidive == True
+    assert FullNode.Saids == dict(said=DigDex.Blake3_256)
+    assert FullNode.Dummy == '#'
+
+    # make instance
+    limb = Diger(num=(5 << 252))
+    limb = Noncer(num=(5 << 252), code=DigDex.Blake3_256)
+    node = FullNode(tab=Tagger(tag=Tabs.node),
+                    tuid=Noncer(nonce=tuid),
+                    said=Noncer(nonce=""),
+                    span=Number(num=4),
+                    limb=Noncer(num= (5 << 252), code=DigDex.Blake3_256),
+                    left=Noncer(nonce=""),
+                    right=Noncer(nonce=""))
+    # test properties
+    assert node._saidive == True
+    assert node._saids == dict(said=DigDex.Blake3_256)
+    assert node._dummy == "#"
+    # test class fields
+    assert node.Saidive == True
+    assert node.Saids == dict(said=DigDex.Blake3_256)
+    assert node.Saids is not node._saids  # copy
+    assert node.Dummy == "#"
+
+    assert node.tab.tag == Tabs.node
+    assert node.tuid.qb64 == tuid
+    assert node.said.qb64 == NonceDex.Empty
+    assert node.span.num == 4
+    assert node.limb.qb64 == 'EFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+    assert node.left.qb64 == NonceDex.Empty
+    assert node.right.qb64 == NonceDex.Empty
+
+    # test FullLeaf
+    assert FullLeaf.Saidive == True
+    assert FullLeaf.Saids == dict(said=DigDex.Blake3_256)
+    assert FullLeaf.Dummy == '#'
+
+    # make instance
+    limb = Diger(num=(5 << 252))
+    limb = Noncer(num=(5 << 252), code=DigDex.Blake3_256)
+    leaf = FullLeaf(tab=Tagger(tag=Tabs.leaf),
+                    tuid=Noncer(nonce=tuid),
+                    said=Noncer(nonce=""),
+                    span=Number(num=256),
+                    limb=Noncer(num= (1 << 255), code=DigDex.Blake3_256))
+    # test properties
+    assert leaf._saidive == True
+    assert leaf._saids == dict(said=DigDex.Blake3_256)
+    assert leaf._dummy == "#"
+    # test class fields
+    assert leaf.Saidive == True
+    assert leaf.Saids == dict(said=DigDex.Blake3_256)
+    assert leaf.Saids is not leaf._saids  # copy
+    assert leaf.Dummy == "#"
+
+    assert leaf.tab.tag == Tabs.leaf
+    assert leaf.tuid.qb64 == tuid
+    assert leaf.said.qb64 == NonceDex.Empty
+    assert leaf.span.num == 256
+    assert leaf.limb.qb64 == 'EIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+    assert leaf.limb.numh == '8000000000000000000000000000000000000000000000000000000000000000'
+
+    """Done Test"""
 
 def test_structor_doms():
-    """test doms in structure"""
+    """Test doms in structure"""
 
     assert isinstance(EClanDom, EmptyClanDom)
     assert isinstance(ECastDom, EmptyCastDom)
@@ -35,8 +128,10 @@ def test_structor_doms():
     assert isinstance(BSCastDom, BlindStateCastDom)
     assert isinstance(TMClanDom, TypeMediaClanDom)
     assert isinstance(TMCastDom, TypeMediaCastDom)
-    assert isinstance(FSClanDom, FirstSeenClanDom)
-    assert isinstance(FSCastDom, FirstSeenCastDom)
+    assert isinstance(OClanDom, OtherClanDom)
+    assert isinstance(OCastDom, OtherCastDom)
+    assert isinstance(TClanDom, TabClanDom)
+    assert isinstance(TCastDom, TabCastDom)
     assert isinstance(AClanDom, AllClanDom)
     assert isinstance(ACastDom, AllCastDom)
 
@@ -109,17 +204,82 @@ def test_structor_doms():
                                mv=Castage(kls=Texter, ipn='text')),
     }
 
-    assert asdict(FSClanDom) == \
+    assert asdict(OClanDom) == \
     {
         'FirstSeen': FirstSeen,
+        'Nodage': Nodage,
+        'Leafage': Leafage,
     }
 
 
-    assert asdict(FSCastDom) == \
+    assert asdict(OCastDom) == \
     {
         'FirstSeen': FirstSeen(f=Castage(kls=Number, ipn='numh'),
                                dt=Castage(kls=Dater, ipn='dts')),
+        'Nodage': Nodage(span=Castage(Number, 'numh'),
+                         limb=Castage(Noncer, 'nonce'),
+                         left=Castage(Noncer, 'nonce'),
+                         right=Castage(Noncer, 'nonce')),
+        'Leafage': Leafage(span=Castage(Number, 'numh'),
+                           limb=Castage(Noncer, 'nonce')),
     }
+
+    assert asdict(TClanDom) == \
+    {
+        'FullNode': FullNode,
+        'FullLeaf': FullLeaf,
+    }
+
+
+    assert asdict(TCastDom) == \
+    {
+        'FullNode': FullNode(tab=Castage(Tagger, 'tag'),
+                             tuid=Castage(Noncer, 'nonce'),
+                             said=Castage(Noncer, 'nonce'),
+                             span=Castage(Number, 'numh'),
+                             limb=Castage(Noncer, 'nonce'),
+                             left=Castage(Noncer, 'nonce'),
+                             right=Castage(Noncer, 'nonce')),
+        'FullLeaf': FullLeaf(tab=Castage(Tagger, 'tag'),
+                             tuid=Castage(Noncer, 'nonce'),
+                             said=Castage(Noncer, 'nonce'),
+                             span=Castage(Number, 'numh'),
+                             limb=Castage(Noncer, 'nonce')),
+    }
+
+    assert TabClanToCodens == \
+    {
+        TClanDom.FullNode.__name__: Codens.TypedStructs,
+        TClanDom.FullLeaf.__name__: Codens.TypedStructs,
+    }
+    assert TabClanToCodens == \
+    {
+        'FullNode': 'TypedStructs',
+        'FullLeaf': 'TypedStructs',
+    }
+
+    assert TabToClans == \
+    {
+        Tabs.node: TClanDom.FullNode.__name__,
+        Tabs.leaf: TClanDom.FullLeaf.__name__,
+    }
+    assert TabToClans == \
+    {
+        'nod': 'FullNode',
+        'lea': 'FullLeaf'
+    }
+
+    assert ClanToTabs == \
+    {
+        TClanDom.FullNode.__name__: Tabs.node,
+        TClanDom.FullLeaf.__name__: Tabs.leaf,
+    }
+    assert ClanToTabs == \
+    {
+        'FullNode': 'nod',
+        'FullLeaf': 'lea'
+    }
+
 
     assert asdict(AClanDom) == \
     {
@@ -135,6 +295,10 @@ def test_structor_doms():
         'BoundState': BoundState,
         'TypeMedia': TypeMedia,
         'FirstSeen': FirstSeen,
+        'Nodage': Nodage,
+        'Leafage': Leafage,
+        'FullNode': FullNode,
+        'FullLeaf': FullLeaf,
     }
 
 
@@ -169,6 +333,24 @@ def test_structor_doms():
                                mv=Castage(kls=Texter, ipn='text')),
         'FirstSeen': FirstSeen(f=Castage(kls=Number, ipn='numh'),
                                dt=Castage(kls=Dater, ipn='dts')),
+        'Nodage': Nodage(span=Castage(Number, 'numh'),
+                         limb=Castage(Noncer, 'nonce'),
+                         left=Castage(Noncer, 'nonce'),
+                         right=Castage(Noncer, 'nonce')),
+        'Leafage': Leafage(span=Castage(Number, 'numh'),
+                           limb=Castage(Noncer, 'nonce')),
+        'FullNode': FullNode(tab=Castage(Tagger, 'tag'),
+                            tuid=Castage(Noncer, 'nonce'),
+                            said=Castage(Noncer, 'nonce'),
+                            span=Castage(Number, 'numh'),
+                            limb=Castage(Noncer, 'nonce'),
+                            left=Castage(Noncer, 'nonce'),
+                            right=Castage(Noncer, 'nonce')),
+        'FullLeaf': FullLeaf(tab=Castage(Tagger, 'tag'),
+                            tuid=Castage(Noncer, 'nonce'),
+                            said=Castage(Noncer, 'nonce'),
+                            span=Castage(Number, 'numh'),
+                            limb=Castage(Noncer, 'nonce')),
     }
 
 
@@ -226,6 +408,10 @@ def test_structor_class():
         ('d', 'u', 'td', 'ts', 'bn', 'bd'): 'BoundState',
         ('d', 'u', 'mt', 'mv'): 'TypeMedia',
         ('f', 'dt'): 'FirstSeen',
+        ('span', 'limb', 'left', 'right'): 'Nodage',
+        ('span', 'limb'): 'Leafage',
+        ('tab', 'tuid', 'said', 'span', 'limb', 'left', 'right'): 'FullNode',
+        ('tab', 'tuid', 'said', 'span', 'limb'): 'FullLeaf',
     }
 
     assert Structor.ClanCodens == ClanToCodens == \
@@ -259,6 +445,30 @@ def test_structor_class():
         'TypedMediaQuadruples': 'TypeMedia',
         'FirstSeenReplayCouples': 'FirstSeen',
     }
+
+    assert Structor.AllTabCoden == Codens.TypedStructs
+
+    assert Structor.TabClanCodens == TabClanToCodens == \
+    {
+        'FullNode': 'TypedStructs',
+        'FullLeaf': 'TypedStructs',
+    }
+    assert Structor.TabClans == TabToClans == \
+    {
+        'nod': 'FullNode',
+        'lea': 'FullLeaf',
+    }
+    assert Structor.ClanTabs == ClanToTabs == \
+    {
+        'FullNode': 'nod',
+        'FullLeaf': 'lea',
+    }
+
+
+    assert Structor.Saidive == False
+    assert Structor.Saids == dict(d=DigDex.Blake3_256)
+    assert Structor.Dummy == '#'
+
     """End Test"""
 
 
@@ -313,6 +523,9 @@ def test_structor():
     assert structor.qb2 == qb2
     assert structor.enclose([structor]) == enclqb64
     assert structor.enclose([structor], cold=Colds.bny) == enclqb2
+    assert not structor.saidive
+    assert structor.saids == dict(d=DigDex.Blake3_256)
+    assert structor.dummy == "#"
 
     # rountrip with extract
     buf = bytearray(enclqb64)
@@ -1437,6 +1650,205 @@ def test_structor_saidive():
     assert structor.crew == crew
 
 
+    # test FullNode and FullLeaf Structors with non-default saidive field label
+    tuid = '0ACiicCYoKAqao8qDdnlFVrY'
+
+    # FullNode Structuremake instance
+    data = FullNode(tab=Tagger(tag=Tabs.node),
+                    tuid=Noncer(nonce=tuid),
+                    said=Noncer(nonce=""),  # empty said
+                    span=Number(num=4),
+                    limb=Noncer(num= (5 << 252), code=DigDex.Blake3_256),
+                    left=Noncer(nonce=""),
+                    right=Noncer(nonce=""))
+
+    structor = Structor(data=data, makify=True)  # makify so compute said
+    assert structor.saidive == True == FullNode.Saidive
+    assert structor.saids == dict(said=DigDex.Blake3_256) == FullNode.Saids
+    assert structor.dummy == FullNode.Dummy == "#"
+    assert structor.said == 'EAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2XZqCyq1SOq6s'
+    assert structor.data.said.qb64 == structor.said
+
+    data = structor.data
+    structor = Structor(data=data, verify=True)  # test verify
+    assert structor.said == 'EAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2XZqCyq1SOq6s'
+
+    data = FullLeaf(tab=Tagger(tag=Tabs.leaf),
+                    tuid=Noncer(nonce=tuid),
+                    said=Noncer(nonce=""),
+                    span=Number(num=256),
+                    limb=Noncer(num= (1 << 255), code=DigDex.Blake3_256))
+
+    structor = Structor(data=data, makify=True)  # makify so compute said
+    assert structor.saidive == True == FullLeaf.Saidive
+    assert structor.saids == dict(said=DigDex.Blake3_256) == FullLeaf.Saids
+    assert structor.dummy == FullLeaf.Dummy == "#"
+    assert structor.said == 'EDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQxmQciUfEjROE'
+    assert structor.data.said.qb64 == structor.said
+
+    data = structor.data
+    structor = Structor(data=data, verify=True)  # test verify
+    assert structor.said == 'EDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQxmQciUfEjROE'
+    """Done Test"""
+
+
+def test_structor_enclose_extract_tabbed():
+    """Test Structor .enclose and .extract with tabbed clans"""
+
+    # test FullNode and FullLeaf Structors with non-default saidive field label
+    tuid = '0ACiicCYoKAqao8qDdnlFVrY'
+
+    # FullNode Structuremake instance
+    data = FullNode(tab=Tagger(tag=Tabs.node),
+                    tuid=Noncer(nonce=tuid),
+                    said=Noncer(nonce=""),  # empty said
+                    span=Number(num=4),
+                    limb=Noncer(num= (5 << 252), code=DigDex.Blake3_256),
+                    left=Noncer(nonce=""),
+                    right=Noncer(nonce=""))
+
+    noder = Structor(data=data, makify=True)  # makify so compute said
+    assert noder.clan == FullNode
+    assert noder.clan in TClanDom
+
+    data = FullLeaf(tab=Tagger(tag=Tabs.leaf),
+                    tuid=Noncer(nonce=tuid),
+                    said=Noncer(nonce=""),
+                    span=Number(num=256),
+                    limb=Noncer(num= (1 << 255), code=DigDex.Blake3_256))
+
+    leafer = Structor(data=data, makify=True)  # makify so compute said
+    assert leafer.clan == FullLeaf
+    assert leafer.clan in TClanDom
+
+    enstructors = [noder, leafer]
+    ims = Structor.enclose(enstructors)
+    assert ims == (b'-dA-Xnod0ACiicCYoKAqao8qDdnlFVrYEAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2'
+                   b'XZqCyq1SOq6sMAAEEFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1AAP'
+                   b'1AAPXlea0ACiicCYoKAqao8qDdnlFVrYEDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQ'
+                   b'xmQciUfEjROEMAEAEIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')
+
+    exstructors = Structor.extract(qb64b=ims, strip=True)
+    assert not ims
+    for i in range(len(enstructors)):
+        assert enstructors[i].qb64 == exstructors[i].qb64
+        assert enstructors[i].qb2 == exstructors[i].qb2
+
+    ims = Structor.enclose(enstructors, cold=Colds.bny)
+    assert ims == (b'\xf9\xd0>^z\x1d\xd0\x00\xa2\x89\xc0\x98\xa0\xa0*j\x8f*\r\xd9'
+                b'\xe5\x15Z\xd8\x10\n>S\x8e\x8ak\x98\\\xa9\xb1s\x13\xb5\x19\x90'
+                b'x\x9b3Tm\xb92v]\x9a\x82\xca\xadR:\xae\xac0\x00\x04\x10P\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xd4\x00\x0f'
+                b'\xd4\x00\x0f^W\x9a\xd0\x00\xa2\x89\xc0\x98\xa0\xa0*j\x8f*\r\xd9'
+                b'\xe5\x15Z\xd8\x102\xdb\x08^\x9f\x1a\xbc\xb8\x06\xc8\xbcl\x85\xfcf'
+                b'\xc44P\xd4\xcf?\x8c\xd0\xc6d\x1c\x89G\xc4\x8d\x13\x840\x01\x00'
+                b'\x10\x80\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00')
+
+    exstructors = Structor.extract(qb2=ims, strip=True)
+    assert not ims
+    for i in range(len(enstructors)):
+        assert enstructors[i].qb64 == exstructors[i].qb64
+        assert enstructors[i].qb2 == exstructors[i].qb2
+
+    enstructors = [leafer, noder]
+    ims = Structor.enclose(enstructors)
+    assert ims == (b'-dA-Xlea0ACiicCYoKAqao8qDdnlFVrYEDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQ'
+                   b'xmQciUfEjROEMAEAEIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAXnod'
+                   b'0ACiicCYoKAqao8qDdnlFVrYEAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2XZqCyq1S'
+                   b'Oq6sMAAEEFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1AAP1AAP')
+
+    exstructors = Structor.extract(qb64b=ims, strip=True)
+    assert not ims
+    for i in range(len(enstructors)):
+        assert enstructors[i].qb64 == exstructors[i].qb64
+        assert enstructors[i].qb2 == exstructors[i].qb2
+
+    ims = Structor.enclose(enstructors, cold=Colds.bny)
+    assert ims == (b'\xf9\xd0>^W\x9a\xd0\x00\xa2\x89\xc0\x98\xa0\xa0*j\x8f*\r\xd9'
+                b'\xe5\x15Z\xd8\x102\xdb\x08^\x9f\x1a\xbc\xb8\x06\xc8\xbcl\x85\xfcf'
+                b'\xc44P\xd4\xcf?\x8c\xd0\xc6d\x1c\x89G\xc4\x8d\x13\x840\x01\x00'
+                b'\x10\x80\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00^z\x1d\xd0\x00\xa2\x89\xc0\x98\xa0\xa0*j\x8f*\r\xd9\xe5\x15'
+                b'Z\xd8\x10\n>S\x8e\x8ak\x98\\\xa9\xb1s\x13\xb5\x19\x90x\x9b3Tm\xb9'
+                b'2v]\x9a\x82\xca\xadR:\xae\xac0\x00\x04\x10P\x00\x00\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xd4\x00\x0f\xd4\x00'
+                b'\x0f')
+
+    exstructors = Structor.extract(qb2=ims, strip=True)
+    assert not ims
+    for i in range(len(enstructors)):
+        assert enstructors[i].qb64 == exstructors[i].qb64
+        assert enstructors[i].qb2 == exstructors[i].qb2
+
+    enstructors = [noder, noder]
+    ims = Structor.enclose(enstructors)
+    assert ims == (b'-dBAXnod0ACiicCYoKAqao8qDdnlFVrYEAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2'
+                   b'XZqCyq1SOq6sMAAEEFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1AAP'
+                   b'1AAPXnod0ACiicCYoKAqao8qDdnlFVrYEAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2'
+                   b'XZqCyq1SOq6sMAAEEFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1AAP'
+                   b'1AAP')
+
+    exstructors = Structor.extract(qb64b=ims, strip=True)
+    assert not ims
+    for i in range(len(enstructors)):
+        assert enstructors[i].qb64 == exstructors[i].qb64
+        assert enstructors[i].qb2 == exstructors[i].qb2
+
+    ims = Structor.enclose(enstructors, cold=Colds.bny)
+    assert ims == (b'\xf9\xd0@^z\x1d\xd0\x00\xa2\x89\xc0\x98\xa0\xa0*j\x8f*\r\xd9'
+                b'\xe5\x15Z\xd8\x10\n>S\x8e\x8ak\x98\\\xa9\xb1s\x13\xb5\x19\x90'
+                b'x\x9b3Tm\xb92v]\x9a\x82\xca\xadR:\xae\xac0\x00\x04\x10P\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xd4\x00\x0f'
+                b'\xd4\x00\x0f^z\x1d\xd0\x00\xa2\x89\xc0\x98\xa0\xa0*j\x8f*\r\xd9'
+                b'\xe5\x15Z\xd8\x10\n>S\x8e\x8ak\x98\\\xa9\xb1s\x13\xb5\x19\x90'
+                b'x\x9b3Tm\xb92v]\x9a\x82\xca\xadR:\xae\xac0\x00\x04\x10P\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xd4\x00\x0f'
+                b'\xd4\x00\x0f')
+
+    exstructors = Structor.extract(qb2=ims, strip=True)
+    assert not ims
+    for i in range(len(enstructors)):
+        assert enstructors[i].qb64 == exstructors[i].qb64
+        assert enstructors[i].qb2 == exstructors[i].qb2
+
+    enstructors = [leafer, leafer]
+    ims = Structor.enclose(enstructors)
+    assert ims == (b'-dA8Xlea0ACiicCYoKAqao8qDdnlFVrYEDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQ'
+                   b'xmQciUfEjROEMAEAEIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAXlea'
+                   b'0ACiicCYoKAqao8qDdnlFVrYEDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQxmQciUfE'
+                   b'jROEMAEAEIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')
+
+    exstructors = Structor.extract(qb64b=ims, strip=True)
+    assert not ims
+    for i in range(len(enstructors)):
+        assert enstructors[i].qb64 == exstructors[i].qb64
+        assert enstructors[i].qb2 == exstructors[i].qb2
+
+    ims = Structor.enclose(enstructors, cold=Colds.bny)
+    assert ims == (b'\xf9\xd0<^W\x9a\xd0\x00\xa2\x89\xc0\x98\xa0\xa0*j\x8f*\r\xd9'
+                b'\xe5\x15Z\xd8\x102\xdb\x08^\x9f\x1a\xbc\xb8\x06\xc8\xbcl\x85\xfcf'
+                b'\xc44P\xd4\xcf?\x8c\xd0\xc6d\x1c\x89G\xc4\x8d\x13\x840\x01\x00'
+                b'\x10\x80\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00^W\x9a\xd0\x00\xa2\x89\xc0\x98\xa0\xa0*j\x8f*\r\xd9\xe5\x15'
+                b'Z\xd8\x102\xdb\x08^\x9f\x1a\xbc\xb8\x06\xc8\xbcl\x85\xfcf\xc44'
+                b'P\xd4\xcf?\x8c\xd0\xc6d\x1c\x89G\xc4\x8d\x13\x840\x01\x00\x10\x80'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+                b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00')
+
+    exstructors = Structor.extract(qb2=ims, strip=True)
+    assert not ims
+    for i in range(len(enstructors)):
+        assert enstructors[i].qb64 == exstructors[i].qb64
+        assert enstructors[i].qb2 == exstructors[i].qb2
+
     """Done Test"""
 
 
@@ -1820,6 +2232,10 @@ def test_blinder_class():
         'BlindedStateQuadruples': 'BlindState',
         'BoundStateSextuples': 'BoundState'
     }
+
+    assert Blinder.Saidive == True
+    assert Blinder.Saids == dict(d=DigDex.Blake3_256)
+    assert Blinder.Tier == Tiers.low
 
     # test makeUUID class method
     salt = '0ABdM7EmNFAlGe05ng6s1ljh'
@@ -2975,6 +3391,8 @@ def test_mediar_class():
     assert Mediar.Names == {('d', 'u', 'mt', 'mv'): 'TypeMedia'}
     assert Mediar.ClanCodens == {'TypeMedia': 'TypedMediaQuadruples'}
     assert Mediar.CodenClans == {'TypedMediaQuadruples': 'TypeMedia'}
+    assert Mediar.Saidive == True
+    assert Mediar.Saids == dict(d=DigDex.Blake3_256)
 
     """End Test"""
 
@@ -3207,6 +3625,7 @@ if __name__ == "__main__":
     test_structor()
     test_structor_firstseen()
     test_structor_saidive()
+    test_structor_enclose_extract_tabbed()
     test_sealer_class()
     test_sealer()
     test_blinder_class()
