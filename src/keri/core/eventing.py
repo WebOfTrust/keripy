@@ -1612,7 +1612,8 @@ def messagize(serder, *, sigers=None, tsgs=None, lsgs=None, wigers=None,
             False means do nothing
 
     Returns:
-        msg (bytearray): KERI event with attachments if any"""
+        msg (bytearray): KERI event with attachments if any
+    """
     if not (sigers or tsgs or lsgs or cigars or wigers or bonds):
         raise ValueError(f"Missing authenticator for msg={serder.pretty()}")
 
