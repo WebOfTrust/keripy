@@ -1292,9 +1292,9 @@ class Structor:
         if structors:  # structor[0] determines clan or tabbed clan
             clan = structors[0].clan
             if clan in TClanDom:  # tabbed structor
-                buf = cls._exfilTab(structors, clan, cold)
+                buf = cls._infilTab(structors, clan, cold)
             else:  # regular structor
-                buf = cls._exfil(structors, clan, cold)
+                buf = cls._infil(structors, clan, cold)
         else:  # empty enclosure use default
             clan = list(cls.ClanCodens.keys())[0]  # use default as zeroth clan
 
@@ -1313,7 +1313,7 @@ class Structor:
             raise InvalidValueError(f"Invalid {cold=}, not {Colds.txt} or {Colds.bny}")
 
     @classmethod
-    def _exfil(cls, structors, clan, cold=Colds.txt):
+    def _infil(cls, structors, clan, cold=Colds.txt):
         """Serialize the structors each whose .data must be of type clan.
 
         Returns:
@@ -1346,7 +1346,7 @@ class Structor:
 
 
     @classmethod
-    def _exfilTab(cls, structors, clan, cold=Colds.txt):
+    def _infilTab(cls, structors, clan, cold=Colds.txt):
         """Serialize the structors each whose .data must be a clan in TClanDom
         and .data first field is labeld tab. A given tabbed struct (TAB) group
         can mix any tabbed clan type
