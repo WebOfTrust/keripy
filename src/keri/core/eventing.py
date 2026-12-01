@@ -1585,7 +1585,7 @@ def messagize(serder, *, sigers=None, tsgs=None, lsgs=None, wigers=None,
             signatures from  which to form receipt couples.
             Each cigar.vefer.qb64 is pre of receiptor and cigar.qb64 is signature
         bonds (list[]|SealEvent|SealSource|SealLast|BlindState|BoundState|TypeMedia|None):
-            Non signature based authenticator typically an event reference or may
+            Non signature based authenticator typically an event reference
             Only v2 supports BlindState|BoundState|TypeMedia
             if bonds is not list convert to list.
         nests (list[str|bytes|bytearray]|None): of nested msg substreams.
@@ -1844,9 +1844,9 @@ def messagize(serder, *, sigers=None, tsgs=None, lsgs=None, wigers=None,
 
             clans = {}  # dict of structor lists keyed by clan
             for bond in bonds:  # collate structors made from bonds by clan group
-                if isinstance(bond[0], Matter):  # bond is Structor data
+                if isinstance(bond[0], Matter):  # bond is data (Matter instances) for Structor
                     structor = Structor(data=bond)
-                else: # bond is structor crew (serialized)
+                else: # bond is crew (serialized qb64 or custom init) for Structor
                     structor = Structor(crew=bond)
 
                 if (structor.clan not in AClanDom):
