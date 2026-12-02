@@ -1728,6 +1728,97 @@ def test_prove_verify():
     assert Siter.verify(proof, kind, root=siter.root.said, leaf=leaves[key].part.limb)
     assert not Siter.verify(proof, not kind)  # verify with opposite kind
 
+    # Test bad proof by giving node invalid span
+    badnode = proof[1]._replace(span=Number(num=256))
+    assert badnode.span.num == 256
+    badnode = Siter.saidify(badnode, code=badnode.said.code)
+    badproof = list(proof)
+    badproof[1] = badnode
+    newroot = proof[0]._replace(right=badnode.said)
+    newroot = Siter.saidify(newroot, code=newroot.said.code)
+    badproof[0] = newroot
+    assert badnode.said.qb64 == newroot.right.qb64
+    assert Siter.verify(badproof, kind) is None
+
+    # test bad proof by giving root invalid span
+    badroot = proof[0]._replace(span=Number(num=1))
+    badroot = Siter.saidify(badroot, code=badroot.said.code)
+    badproof = list(proof)
+    badproof[0] = badroot
+    assert Siter.verify(badproof, kind) is None
+
+    # test bad proof by giving node different tuid than tree wide
+    badtuid = Noncer(nonce='0ACYoKAqao8qDdnlFVrYCiic')
+    badnode = proof[1]
+    badnode = badnode._replace(tuid=badtuid)
+    badnode = Siter.saidify(badnode, code=badnode.said.code)
+    badproof = list(proof)
+    badproof[1] = badnode
+    newroot = proof[0]._replace(right=badnode.said)
+    newroot = Siter.saidify(newroot, code=newroot.said.code)
+    badproof[0] = newroot
+    assert badnode.tuid.qb64 != newroot.tuid.qb64
+    assert Siter.verify(badproof, kind) is None
+
+    # test bad proof by giving node different said digest code than tree wide
+    badnode = proof[1]
+    assert DigDex.Blake2b_256 != badnode.said.code
+    badnode = Siter.saidify(badnode, code=DigDex.Blake2b_256)
+    badproof = list(proof)
+    badproof[1] = badnode
+    newroot = proof[0]._replace(right=badnode.said)
+    newroot = Siter.saidify(newroot, code=newroot.said.code)
+    badproof[0] = newroot
+    assert badnode.said.code != newroot.said.code
+    assert Siter.verify(badproof, kind) is None
+
+    # test bad proof by giving node different limb digest code than tree wide
+    badnode = proof[1]
+    assert DigDex.Blake2b_256 != badnode.limb.code
+    limber = Noncer(num=badnode.limb.num, code=DigDex.Blake2b_256)
+    badnode = badnode._replace(limb=limber)
+    badnode = Siter.saidify(badnode, code=badnode.said.code)
+    badproof = list(proof)
+    badproof[1] = badnode
+    newroot = proof[0]._replace(right=badnode.said)
+    newroot = Siter.saidify(newroot, code=newroot.said.code)
+    badproof[0] = newroot
+    assert badnode.said.code == newroot.said.code
+    assert badnode.limb.code != newroot.said.code
+    assert Siter.verify(badproof, kind) is None
+
+    # test bad proof by giving leaf different said digest code than tree wide
+    badleaf = proof[3]  # last is leaf
+    assert DigDex.Blake2b_256 != badleaf.said.code
+    badleaf = Siter.saidify(badleaf, code=DigDex.Blake2b_256)
+    badproof = list(proof)
+    badproof[3] = badleaf
+    node = proof[2]._replace(right=badleaf.said)
+    node = Siter.saidify(node, code=node.said.code)
+    badproof[2] = node
+    node = proof[1]._replace(right=node.said)
+    node = Siter.saidify(node, code=node.said.code)
+    badproof[1] = node
+    root = proof[0]._replace(right=node.said)
+    root = Siter.saidify(root, code=root.said.code)
+    badproof[0] = root
+    assert badleaf.said.code != root.said.code
+    assert Siter.verify(badproof, kind) is None
+
+    # test bad proof by giving leaf different limb digest code than tree wide
+    badleaf = proof[len(proof)-1]
+    assert DigDex.Blake2b_256 != badleaf.limb.code
+    limber = Noncer(num=badleaf.limb.num, code=DigDex.Blake2b_256)
+    badleaf = badleaf._replace(limb=limber)
+    badleaf = Siter.saidify(badleaf, code=badleaf.said.code)
+    badproof = list(proof)
+    badproof[len(proof)-1] = badleaf
+    root = proof[0]
+    assert badleaf.said.code == root.said.code
+    assert badleaf.limb.code != root.said.code
+    assert Siter.verify(badproof, kind) is None
+
+
     key = 'info_000d'
     proof, kind = siter.prove(infoers[key])
     assert kind
