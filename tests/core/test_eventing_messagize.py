@@ -14,14 +14,14 @@ from keri import (ValidationError, UnverifiedReceiptError, InvalidCodeError,
                          versify)
 
 from keri.app import habbing, openKS, Manager
-from keri.core import (Noncer, Signer, Counter, Codens, Kever, Parser,
+from keri.core import (Noncer, Signer, Counter, Codens, Kever, Parser, Tagger,
                        SerderKERI, Salter, Diger, Matter, Cigar, Seqner,
-                       Verfer, Prefixer, Number, Dater, Saider, Seqner,
+                       Verfer, Prefixer, Number, Dater, Saider, Seqner, Structor,
                        DigDex, MtrDex, PreDex, NumDex, IdrDex, IdxSigDex,
                        Siger, SealDigest, SealRoot, SealBack, SealEvent,
                        SealSource, SealLast, BlindState, BoundState, TypeMedia,
-                       StateEvent, FirstSeen, StateEstEvent,
-                       Kever, Kevery,
+                       StateEvent, FirstSeen, StateEstEvent, FullNode, FullLeaf,
+                       Proofage, Treeage, Truther, Tabs, Kever, Kevery,
                        LastEstLoc, simple, ample, deWitnessCouple,
                        deReceiptCouple, deSourceCouple, deReceiptTriple,
                        deTransReceiptQuadruple, deTransReceiptQuintuple,
@@ -1206,9 +1206,6 @@ def test_messagize_v2():
                     b'kcG')
 
         # Test with sigers and seal and wigers and cigars and not framed
-        source = SealEvent(i='DAvCLRr5luWmp7keDvDuLP0kIqcyBYq79b3Dho1QvrjI',
-                         s='0',
-                         d='EMuNWHss_H_kH4cG7Li1jn2DXfrEaqN7zhqTEhkeDZ2z')
         seal = SealEvent(i='DAvCLRr5luWmp7keDvDuLP0kIqcyBYq79b3Dho1QvrjI',
                          s='0',
                          d='EMuNWHss_H_kH4cG7Li1jn2DXfrEaqN7zhqTEhkeDZ2z')
@@ -1282,6 +1279,216 @@ def test_messagize_v2():
                     b'cAjEHYFmR_QWCLz8gZyhc4BQ8xJ-ftZ6OA4fNmuu1ZAvyTE0ABtZWRpYXJyYXdub'
                     b'25jZV8w6BAGAABhcHBsaWNhdGlvbi9qc29u5BAKAHsibmFtZSI6IlN1ZSIsImZvb'
                     b'2QiOiJQaXp6YSJ9')
+
+        # test with tabs  Matter instances in data
+        tuid = '0ACiicCYoKAqao8qDdnlFVrY'
+
+        # FullNode Structor make instance
+        fullnode = FullNode(tab=Tagger(tag=Tabs.node),
+                        tuid=Noncer(nonce=tuid),
+                        said=Noncer(nonce=""),  # empty said
+                        span=Number(num=4),
+                        limb=Noncer(num= (5 << 252), code=DigDex.Blake3_256),
+                        left=Noncer(nonce=""),
+                        right=Noncer(nonce=""))
+        structor = Structor(data=fullnode, makify=True)  # compute said
+        fullnode = structor.data
+
+        # FullLeaf Structor make instance
+        fullleaf = FullLeaf(tab=Tagger(tag=Tabs.leaf),
+                        tuid=Noncer(nonce=tuid),
+                        said=Noncer(nonce=""),
+                        span=Number(num=256),
+                        limb=Noncer(num= (1 << 255), code=DigDex.Blake3_256))
+        structor = Structor(data=fullleaf, makify=True)
+        fullleaf = structor.data
+
+        # Proofage Structor make instance
+        proofage = Proofage(tab=Tagger(tag=Tabs.proof),
+                        tuid=Noncer(nonce=tuid),
+                        code=Tagger(tag=DigDex.Blake3_256),
+                        kind=Truther(truth=True))
+
+        # Treeage Structor make instance
+        treeage = Treeage(tab=Tagger(tag=Tabs.tree),
+                       tuid=Noncer(nonce=tuid),
+                       code=Tagger(tag=DigDex.Blake3_256),
+                       root=Noncer(nonce=fullnode.said.qb64))
+
+        tabs = []
+        tabs.append([proofage, fullnode, fullleaf])
+        tabs.append([treeage, fullleaf])
+        assert tabs == \
+        [
+            [proofage, fullnode, fullleaf],
+            [treeage, fullleaf],
+        ]
+
+        msg = messagize(serder, tsgs=tsgs, tabs=tabs, framed=False, gvrsn=Vrsn_2_0)
+        assert msg == (b'{"v":"KERICAACAAJSONAAD_.","t":"icp","d":"ECtGzXBDhYAOdKeQcTgBr4'
+                    b'agqy06IN7jaKc3OIQLyLWU","i":"ECtGzXBDhYAOdKeQcTgBr4agqy06IN7jaKc'
+                    b'3OIQLyLWU","s":"0","kt":"1","k":["DOif48whAmpb_4kyksMcz57snMRIuX'
+                    b'0bqN1FDe09AlRj"],"nt":"0","n":[],"bt":"0","b":[],"c":[],"a":[]}-'
+                    b'CCp-XAuDAvCLRr5luWmp7keDvDuLP0kIqcyBYq79b3Dho1QvrjIMAAAEMuNWHss_'
+                    b'H_kH4cG7Li1jn2DXfrEaqN7zhqTEhkeDZ2z-KAWAADdpYFg2ecIl0O7FeUnHN2P_'
+                    b'aK-9U_31Hsvt57_duHbLVlG50kep74k6uFccMbXLqxMI0dAMAPDisFFvBcb6qEC-'
+                    b'dBHXprf0ACiicCYoKAqao8qDdnlFVrY0J_E1AAMXnod0ACiicCYoKAqao8qDdnlF'
+                    b'VrYEAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2XZqCyq1SOq6sMAAEEFAAAAAAAAAAA'
+                    b'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1AAP1AAPXlea0ACiicCYoKAqao8qDdnlF'
+                    b'VrYEDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQxmQciUfEjROEMAEAEIAAAAAAAAAAA'
+                    b'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA-dAxXtre0ACiicCYoKAqao8qDdnlFVrY0'
+                    b'J_EEAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2XZqCyq1SOq6sXlea0ACiicCYoKAqa'
+                    b'o8qDdnlFVrYEDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQxmQciUfEjROEMAEAEIAAA'
+                    b'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')
+        msgSave = msg
+
+        # test with tabs  qb64 in crew
+        tuid = '0ACiicCYoKAqao8qDdnlFVrY'
+
+        # FullNode Structor make instance
+        fullnode = FullNode(tab=Tagger(tag=Tabs.node),
+                        tuid=Noncer(nonce=tuid),
+                        said=Noncer(nonce=""),  # empty said
+                        span=Number(num=4),
+                        limb=Noncer(num= (5 << 252), code=DigDex.Blake3_256),
+                        left=Noncer(nonce=""),
+                        right=Noncer(nonce=""))
+        structor = Structor(data=fullnode, makify=True)  # compute said
+        fullnode = structor.crew
+
+        # FullLeaf Structor make instance
+        fullleaf = FullLeaf(tab=Tagger(tag=Tabs.leaf),
+                        tuid=Noncer(nonce=tuid),
+                        said=Noncer(nonce=""),
+                        span=Number(num=256),
+                        limb=Noncer(num= (1 << 255), code=DigDex.Blake3_256))
+        structor = Structor(data=fullleaf, makify=True)
+        fullleaf = structor.crew
+
+        # Proofage Structor make instance
+        proofage = Proofage(tab=Tagger(tag=Tabs.proof),
+                        tuid=Noncer(nonce=tuid),
+                        code=Tagger(tag=DigDex.Blake3_256),
+                        kind=Truther(truth=True))
+        structor = Structor(data=proofage)
+        proofage = structor.crew
+
+        # Treeage Structor make instance
+        treeage = Treeage(tab=Tagger(tag=Tabs.tree),
+                       tuid=Noncer(nonce=tuid),
+                       code=Tagger(tag=DigDex.Blake3_256),
+                       root=Noncer(nonce=fullnode.said))
+        structor = Structor(data=treeage)
+        treeage = structor.crew
+
+        tabs = []
+        tabs.append([proofage, fullnode, fullleaf])
+        tabs.append([treeage, fullleaf])
+        assert tabs == \
+        [
+            [proofage, fullnode, fullleaf],
+            [treeage, fullleaf],
+        ]
+
+        msg = messagize(serder, tsgs=tsgs, tabs=tabs, framed=False, gvrsn=Vrsn_2_0)
+        assert msg == msgSave
+
+        # test with tabs as single list, Matter instances in data
+        tuid = '0ACiicCYoKAqao8qDdnlFVrY'
+
+        # FullNode Structor make instance
+        fullnode = FullNode(tab=Tagger(tag=Tabs.node),
+                        tuid=Noncer(nonce=tuid),
+                        said=Noncer(nonce=""),  # empty said
+                        span=Number(num=4),
+                        limb=Noncer(num= (5 << 252), code=DigDex.Blake3_256),
+                        left=Noncer(nonce=""),
+                        right=Noncer(nonce=""))
+        structor = Structor(data=fullnode, makify=True)  # compute said
+        fullnode = structor.data
+
+        # FullLeaf Structor make instance
+        fullleaf = FullLeaf(tab=Tagger(tag=Tabs.leaf),
+                        tuid=Noncer(nonce=tuid),
+                        said=Noncer(nonce=""),
+                        span=Number(num=256),
+                        limb=Noncer(num= (1 << 255), code=DigDex.Blake3_256))
+        structor = Structor(data=fullleaf, makify=True)
+        fullleaf = structor.data
+
+        # Proofage Structor make instance
+        proofage = Proofage(tab=Tagger(tag=Tabs.proof),
+                        tuid=Noncer(nonce=tuid),
+                        code=Tagger(tag=DigDex.Blake3_256),
+                        kind=Truther(truth=True))
+
+        # Treeage Structor make instance
+        treeage = Treeage(tab=Tagger(tag=Tabs.tree),
+                       tuid=Noncer(nonce=tuid),
+                       code=Tagger(tag=DigDex.Blake3_256),
+                       root=Noncer(nonce=fullnode.said.qb64))
+
+        tabs = [proofage, fullnode, fullleaf]
+
+        msg = messagize(serder, tsgs=tsgs, tabs=tabs, framed=False, gvrsn=Vrsn_2_0)
+        assert msg == (b'{"v":"KERICAACAAJSONAAD_.","t":"icp","d":"ECtGzXBDhYAOdKeQcTgBr4'
+          b'agqy06IN7jaKc3OIQLyLWU","i":"ECtGzXBDhYAOdKeQcTgBr4agqy06IN7jaKc'
+          b'3OIQLyLWU","s":"0","kt":"1","k":["DOif48whAmpb_4kyksMcz57snMRIuX'
+          b'0bqN1FDe09AlRj"],"nt":"0","n":[],"bt":"0","b":[],"c":[],"a":[]}-'
+          b'CB3-XAuDAvCLRr5luWmp7keDvDuLP0kIqcyBYq79b3Dho1QvrjIMAAAEMuNWHss_'
+          b'H_kH4cG7Li1jn2DXfrEaqN7zhqTEhkeDZ2z-KAWAADdpYFg2ecIl0O7FeUnHN2P_'
+          b'aK-9U_31Hsvt57_duHbLVlG50kep74k6uFccMbXLqxMI0dAMAPDisFFvBcb6qEC-'
+          b'dBHXprf0ACiicCYoKAqao8qDdnlFVrY0J_E1AAMXnod0ACiicCYoKAqao8qDdnlF'
+          b'VrYEAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2XZqCyq1SOq6sMAAEEFAAAAAAAAAAA'
+          b'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1AAP1AAPXlea0ACiicCYoKAqao8qDdnlF'
+          b'VrYEDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQxmQciUfEjROEMAEAEIAAAAAAAAAAA'
+          b'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')
+        msgSave = msg
+
+        # test with tabs as single list, qb64 in crew
+        # test FullNode and FullLeaf Structors with non-default saidive field label
+        tuid = '0ACiicCYoKAqao8qDdnlFVrY'
+
+        # FullNode Structor make instance
+        fullnode = FullNode(tab=Tagger(tag=Tabs.node),
+                        tuid=Noncer(nonce=tuid),
+                        said=Noncer(nonce=""),  # empty said
+                        span=Number(num=4),
+                        limb=Noncer(num= (5 << 252), code=DigDex.Blake3_256),
+                        left=Noncer(nonce=""),
+                        right=Noncer(nonce=""))
+        structor = Structor(data=fullnode, makify=True)  # compute said
+        fullnode = structor.crew
+
+        # FullLeaf Structor make instance
+        fullleaf = FullLeaf(tab=Tagger(tag=Tabs.leaf),
+                        tuid=Noncer(nonce=tuid),
+                        said=Noncer(nonce=""),
+                        span=Number(num=256),
+                        limb=Noncer(num= (1 << 255), code=DigDex.Blake3_256))
+        structor = Structor(data=fullleaf, makify=True)
+        fullleaf = structor.crew
+
+        # Proofage Structor make instance
+        proofage = Proofage(tab=Tagger(tag=Tabs.proof),
+                        tuid=Noncer(nonce=tuid),
+                        code=Tagger(tag=DigDex.Blake3_256),
+                        kind=Truther(truth=True))
+        structor = Structor(data=proofage)
+        proofage = structor.crew
+
+        # Treeage Structor make instance
+        treeage = Treeage(tab=Tagger(tag=Tabs.tree),
+                       tuid=Noncer(nonce=tuid),
+                       code=Tagger(tag=DigDex.Blake3_256),
+                       root=Noncer(nonce=fullnode.said))
+        structor = Structor(data=treeage)
+        treeage = structor.crew
+
+        tabs = [proofage, fullnode, fullleaf]
+
+        msg = messagize(serder, tsgs=tsgs, tabs=tabs, framed=False, gvrsn=Vrsn_2_0)
+        assert msg == msgSave
 
 
         # Test with receipt message with wigers and or cigars on prior message

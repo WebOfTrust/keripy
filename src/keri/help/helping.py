@@ -144,6 +144,14 @@ def isNonStringSequence(obj):
     return (not isinstance(obj, (str, bytes)) and isinstance(obj, Sequence))
 
 
+def isNamedtuple(obj) -> bool:
+    """Returns True if obj is a namedtuple subclass else False"""
+
+    return (isinstance(obj, tuple) and
+            hasattr(obj, '_fields') and
+            isinstance(obj._fields, tuple))
+
+
 def extractElementValues(element, values):
     """
     Recusive depth first search that recursively extracts value(s) from element
