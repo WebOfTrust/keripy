@@ -451,6 +451,8 @@ class Siter:
         top = proof.popleft()  # full of top which should be the root
         if top.span.num != 0:
             return None  # invalid top as root node in proof
+        tuid = top.tuid.qb64  # all full parts must use same tuid
+
 
         full = Siter.saidify(full=top, code=code)  # verify top node said
         if full.said.qb64 != top.said.qb64:
@@ -459,12 +461,12 @@ class Siter:
         if top.said.qb64 != rooter.qb64:
             return None  # mismatch between target and proof roots
         try:
-            return Siter._verify(proof, kind, top, leafer, code)
+            return Siter._verify(proof, kind, top, leafer, code, tuid)
         except Exception as ex:
             return None  # bad proof
 
     @staticmethod
-    def _verify(proof, kind, node, leafer, code):
+    def _verify(proof, kind, node, leafer, code, tuid):
         """Recursive descent of proof or kind with target leafer
 
         Returns::
@@ -480,6 +482,7 @@ class Siter:
             node (FullNode): current node
             leafer(Noncer): instance of target leaf said
             code (str): qb64 value of tree wide digest code
+            tuid (str): qb64 value of tree wide tuid
 
         FullNode = (tab, tuid, said, span, limb, left, right)
         FullLeaf = (tab, tuid, said, span, limb)
@@ -504,6 +507,8 @@ class Siter:
             if not proof:  # missing last so bad proof
                 return None
             last = proof.popleft()
+            if last.tuid.qb64 != tuid:
+                return None  # bad proof
             full = Siter.saidify(full=last, code=code)  # verify last said
             if full.said.qb64 != last.said.qb64:  # last said  does not verify
                 return None  # bad last so bad proof
@@ -518,6 +523,8 @@ class Siter:
                 return True  # valid exclusion when empty child of root
 
         child = proof.popleft()
+        if child.tuid.qb64 != tuid:
+            return None  # bad proof
         full = Siter.saidify(full=child, code=code)  # verify child said
         if full.said.qb64 != child.said.qb64:
             return None  # invalid child in proof, said does not verify
@@ -534,6 +541,8 @@ class Siter:
                 if not proof:  # missing last so bad proof
                     return None
                 last = proof.popleft()
+                if last.tuid.qb64 != tuid:
+                    return None  # bad proof
                 full = Siter.saidify(full=last, code=code)  # verify last said
                 if full.said.qb64 != last.said.qb64:  # last said invalid
                     return None  # bad last in proof, so bad proof
@@ -569,6 +578,8 @@ class Siter:
                     if not proof:  # missing last so invalid proof
                         return None
                     last = proof.popleft()
+                    if last.tuid.qb64 != tuid:
+                        return None  # bad proof
                     full = Siter.saidify(full=last, code=code)  # verify last said
                     if full.said.qb64 != last.said.qb64:
                         return None  # invalid last in proof, said does not verify
@@ -591,7 +602,7 @@ class Siter:
         if child.span.num <= node.span.num:
             return None  # bad child, child node's span must be > parent's
         return Siter._verify(proof=proof, kind=kind, node=child, leafer=leafer,
-                             code=code)
+                             code=code, tuid=tuid)
 
 
     def __init__(self, tuid=None, code=MtrDex.Blake3_256, **kwa):

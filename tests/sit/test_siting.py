@@ -1747,6 +1747,19 @@ def test_prove_verify():
     badproof[0] = badroot
     assert Siter.verify(badproof, kind) is None
 
+    # test bad proof by giving node different tuid than tree wide
+    badtuid = Noncer(nonce='0ACYoKAqao8qDdnlFVrYCiic')
+    badnode = proof[1]
+    badnode = badnode._replace(tuid=badtuid)
+    badnode = Siter.saidify(badnode, code=badnode.said.code)
+    badproof = list(proof)
+    badproof[1] = badnode
+    newroot = proof[0]._replace(right=badnode.said)
+    newroot = Siter.saidify(newroot, code=newroot.said.code)
+    badproof[0] = newroot
+    assert badnode.tuid.qb64 != newroot.tuid.qb64
+    assert Siter.verify(badproof, kind) is None
+
     # test bad proof by giving node different said digest code than tree wide
     badnode = proof[1]
     assert DigDex.Blake2b_256 != badnode.said.code
