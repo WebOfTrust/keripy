@@ -918,6 +918,7 @@ class TabCastDom(IceMapDom):
 
 TCastDom = TabCastDom()  # create instance
 
+
 # map Tab Clan names to counter code names for ser/dex as counted group of tabbed tuples
 TabClanToCodens = dict()
 TabClanToCodens[TClanDom.FullNode.__name__] = Codens.TypedStructs
@@ -1456,64 +1457,6 @@ class Structor:
             else:
                 raise InvalidCodeError(f"Invalid counter code={ctr.name} for a "
                                            f"structor namedtuple clan")
-            if strip and isinstance(ims, bytearray):
-                del ims[:gs]  # strip original
-
-        else:
-            raise EmptyMaterialError(f"Missing qb64b or qb64 or qb2")
-
-        return structors
-
-
-    @classmethod
-    def extractOld(cls, qb64b=None, qb64=None, qb2=None, strip=False):
-        """List of Structor instances from  serialization of counted group
-
-        Returns:
-            structors (list[Structor]): extracts structor instances of type cls
-                from qb64 or qb2 of encoded Counter and framed group that is
-                structor uses counter.code that maps to clan given by .CodeClans
-
-        Parameters:
-            qb64b (str|bytes|bytearray|memoryview|None): text domain CESR
-                serializaton of framed counter group (count code inclusive)
-            qb64 (str|bytes|bytearray|memoryview|None): alias of qb64 for
-                matter interface compatability
-            qb2 (bytes|bytearray|memoryview|None): binary domain CESR
-                serializaton of framed counter group (count code inclusive)
-            strip (bool): when True and qb64 or qb2 is bytearray then strip
-                    extracted group from qb64/qb2
-                Otherwise  do not strip
-        """
-        qb64b = qb64b if qb64b is not None else qb64
-        structors = []
-
-        if qb64b is not None:
-            if hasattr(qb64b, 'encode'):
-                qb64b = qb64b.encode()
-
-            ims = qb64b   # reference start of stream
-            ctr = Counter(qb64b=qb64b)  # peek at counter
-            clan = cls.Clans[cls.CodenClans[ctr.name]]  # get clan from code name
-            cs = ctr.byteSize(cold=Colds.txt)  # counter byte size
-            es = ctr.byteCount(cold=Colds.txt)  # enclosed content byte size
-            gs = cs + es  # total group size including counter
-            qb64b = bytearray(qb64b[cs:gs])  # copy contents as bytearray so can strip
-            while qb64b:
-                structors.append(cls(clan=clan, qb64b=qb64b, strip=True))
-            if strip and isinstance(ims, bytearray):
-                del ims[:gs]  # strip original
-
-        elif qb2 is not None:
-            ims = qb2   # reference start of stream
-            ctr = Counter(qb2=qb2)  # peek at counter
-            clan = cls.Clans[cls.CodenClans[ctr.name]]  # get clan from code name
-            cs = ctr.byteSize(cold=Colds.bny)  # counter byte size
-            es = ctr.byteCount(cold=Colds.bny)  # enclosed content byte size
-            gs = cs + es  # total group size including counter
-            qb2 = bytearray(qb2[cs:gs])  # copy contents as bytearray so can strip
-            while qb2:
-                structors.append(cls(clan=clan, qb2=qb2, strip=True))
             if strip and isinstance(ims, bytearray):
                 del ims[:gs]  # strip original
 

@@ -4391,7 +4391,30 @@ class Kevery:
                     if any, either percolated attached or in database.
             local (bool|None): True means local (protected) event source.
                 False means remote (unprotected).
-                None means use default .local ."""
+                None means use default .local
+
+        The parameters plus **kwa include an expansion of the exts instance of
+        MsgParseDom dataclass with fields
+            serder (Serder): message instance SerderKERI or SerderACDC
+            sigers (list[Siger]): ControllerIdxSigs
+            wigers (list[Siger]): WitnessIdxSigs
+            cigars (list[Cigar]): NonTransReceiptCouples cigar with verfer from (pre+sig)
+            tsgs   (list[TransSigs]):TransIdxSigGroups (prefixer, number, diger, [sigers])
+            lsgs   (list[TransLastSigs]): TransLastIdxSigGroups (prefixer,[sigers]) (was tsgs)
+            frcs   (list[FirstSeen]): FirstSeenReplayCouples (number, dater)
+            sscs   (list[SealSource]): SealSourceCouples (number, diger) sealing or sealed event
+            ssts   (list[SealEvent]): SealSourceTriples (prefixer, number, diger) sealing or sealed event
+            tdcs   (list[SealKind]): TypedDigestSealCouples SealKind (verser, noncer)
+            bsqs   (list[BlindState]): BlindedStateQuadruples BlindState (diger, noncer, noncer, labeler)
+            bsss   (list[BoundState]): BoundStateSextuples BoundState (diger, noncer, noncer, labeler, number, noncer)
+            tmqs   (list[TypeMedia]): TypedMediaQuadruples TypeMedia (diger, noncer, labeler, texter)
+            tabs   (list[list[NamedTuple]]): TypedAttributeBlocks TypeStructs (tagger+...)
+            essrs  (list[Texter]): ESSR encapsulations as Texters
+            ptds   (list[bytes]): PathedMaterialCouples (path, text) -> concat path+text
+            nests  (list[dict]): asdict(MsgParseDOM) instance dicts recursively nested
+            local  (bool): True means treat as local source controller context for processing
+                False means treat as remote controller context for processing
+        """
         local = local if local is not None else self.local
         local = True if local else False  # force boolean
 
@@ -4600,7 +4623,29 @@ class Kevery:
                 each converted group is tuple of (i,s,d) triple plus list of sigs
             local (bool|None): True means local (protected) event source.
                 False means remote (unprotected).
-                None means use default .local .
+                None means use default .local
+
+        The parameters plus **kwa include an expansion of the exts instance of
+        MsgParseDom dataclass with fields
+            serder (Serder): message instance SerderKERI or SerderACDC
+            sigers (list[Siger]): ControllerIdxSigs
+            wigers (list[Siger]): WitnessIdxSigs
+            cigars (list[Cigar]): NonTransReceiptCouples cigar with verfer from (pre+sig)
+            tsgs   (list[TransSigs]):TransIdxSigGroups (prefixer, number, diger, [sigers])
+            lsgs   (list[TransLastSigs]): TransLastIdxSigGroups (prefixer,[sigers]) (was tsgs)
+            frcs   (list[FirstSeen]): FirstSeenReplayCouples (number, dater)
+            sscs   (list[SealSource]): SealSourceCouples (number, diger) sealing or sealed event
+            ssts   (list[SealEvent]): SealSourceTriples (prefixer, number, diger) sealing or sealed event
+            tdcs   (list[SealKind]): TypedDigestSealCouples SealKind (verser, noncer)
+            bsqs   (list[BlindState]): BlindedStateQuadruples BlindState (diger, noncer, noncer, labeler)
+            bsss   (list[BoundState]): BoundStateSextuples BoundState (diger, noncer, noncer, labeler, number, noncer)
+            tmqs   (list[TypeMedia]): TypedMediaQuadruples TypeMedia (diger, noncer, labeler, texter)
+            tabs   (list[list[NamedTuple]]): TypedAttributeBlocks TypeStructs (tagger+...)
+            essrs  (list[Texter]): ESSR encapsulations as Texters
+            ptds   (list[bytes]): PathedMaterialCouples (path, text) -> concat path+text
+            nests  (list[dict]): asdict(MsgParseDOM) instance dicts recursively nested
+            local  (bool): True means treat as local source controller context for processing
+                False means treat as remote controller context for processing
 
         Receipt dict labels
             vs  # version string
@@ -4829,12 +4874,35 @@ class Kevery:
             3. Message-type-specific processing delegation
 
         Parameters:
-            kwa (dict | None): parser exts / attachment dict containing serder,
-                sigers, cigars, tsgs, lsgs, sscs, ssts, tdcs, wigers, trqs,
-                frcs, ptds, essrs, bsqs, bsss, tmqs, local, etc.; mutated in
-                place (KRAM normalization, rvy/exc/tvy pops, qry
-                source/sigers). Also accepts processor overrides injected by
-                parser: rvy (Revery), exc (Exchanger), tvy (Tevery)"""
+            kwa (dict | None): parser exts / attachment dict of exts (MsgParseDom)
+            as mutated in place (KRAM normalization, rvy/exc/tvy pops, qry,
+            source/sigers).
+
+            kwa include an expansion of the exts instance of
+            MsgParseDom dataclass with fields
+                serder (Serder): message instance SerderKERI or SerderACDC
+                sigers (list[Siger]): ControllerIdxSigs
+                wigers (list[Siger]): WitnessIdxSigs
+                cigars (list[Cigar]): NonTransReceiptCouples cigar with verfer from (pre+sig)
+                tsgs   (list[TransSigs]):TransIdxSigGroups (prefixer, number, diger, [sigers])
+                lsgs   (list[TransLastSigs]): TransLastIdxSigGroups (prefixer,[sigers]) (was tsgs)
+                frcs   (list[FirstSeen]): FirstSeenReplayCouples (number, dater)
+                sscs   (list[SealSource]): SealSourceCouples (number, diger) sealing or sealed event
+                ssts   (list[SealEvent]): SealSourceTriples (prefixer, number, diger) sealing or sealed event
+                tdcs   (list[SealKind]): TypedDigestSealCouples SealKind (verser, noncer)
+                bsqs   (list[BlindState]): BlindedStateQuadruples BlindState (diger, noncer, noncer, labeler)
+                bsss   (list[BoundState]): BoundStateSextuples BoundState (diger, noncer, noncer, labeler, number, noncer)
+                tmqs   (list[TypeMedia]): TypedMediaQuadruples TypeMedia (diger, noncer, labeler, texter)
+                tabs   (list[list[NamedTuple]]): TypedAttributeBlocks TypeStructs (tagger+...)
+                essrs  (list[Texter]): ESSR encapsulations as Texters
+                ptds   (list[bytes]): PathedMaterialCouples (path, text) -> concat path+text
+                nests  (list[dict]): asdict(MsgParseDOM) instance dicts recursively nested
+                local  (bool): True means treat as local source controller context for processing
+                    False means treat as remote controller context for processing
+
+            Also accepts processor overrides injected by
+            parser: rvy (Revery), exc (Exchanger), tvy (Tevery)
+        """
         if kwa is None:
             kwa = {}
         serder = kwa.pop('serder', None)

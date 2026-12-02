@@ -16,10 +16,12 @@ from keri.kering import (ValidationError, ExtractionError, ShortageError,
                          TopLevelStreamError,
                          Vrsn_1_0, Vrsn_2_0, Kinds)
 
-from keri.core import (Counter, Diger, GenDex, Codens, Seqner, Dater, Texter, Pather,
-                       Blinder, Mediar, TypeMedia, Sealer, SealKind, Verser,
-                       Salter, Parser, Kever, Kevery, incept, rotate, interact,
-                       exchept, messagize, SerderKERI)
+from keri.core import ( Parser, Kever, Kevery, GenDex, DigDex, Codens,
+                        Seqner, Dater, Texter, Counter, Diger, Tagger,
+                       Pather, Verser, Salter, Truther, Noncer, Number,
+                       Structor, Blinder, Mediar, Sealer, SealKind, TypeMedia,
+                       Tabs, FullNode, FullLeaf, Proofage, Treeage, Infoage,
+                       incept, rotate, interact, exchept, messagize, SerderKERI)
 
 from keri.db import openDB
 
@@ -2012,6 +2014,59 @@ def test_parser_v2_basic():
         # enclose and extend with quadlet counter,
         aims = Sealer.enclose([sealer]) #enclose defaults to V2
         msgs.extend(aims)
+
+        # add TypedStructs holding TABs (TypedAttributeBlocks) namedtuples
+        tuid = '0ACiicCYoKAqao8qDdnlFVrY'
+
+        # Proofage Structor make instance
+        proofage = Proofage(tab=Tagger(tag=Tabs.proof),
+                                tuid=Noncer(nonce=tuid),
+                            code=Tagger(tag=DigDex.Blake3_256),
+                            kind=Truther(truth=True))
+        proofage = Structor(data=proofage)
+
+        # FullNode Structor make instance
+        fullnode = FullNode(tab=Tagger(tag=Tabs.node),
+                        tuid=Noncer(nonce=tuid),
+                        said=Noncer(nonce=""),  # empty said
+                        span=Number(num=4),
+                        limb=Noncer(num= (5 << 252), code=DigDex.Blake3_256),
+                        left=Noncer(nonce=""),
+                        right=Noncer(nonce=""))
+        fullnode = Structor(data=fullnode, makify=True)  # compute said
+
+        # FullLeaf Structor make instance
+        fullleaf = FullLeaf(tab=Tagger(tag=Tabs.leaf),
+                        tuid=Noncer(nonce=tuid),
+                        said=Noncer(nonce=""),
+                        span=Number(num=256),
+                        limb=Noncer(num= (1 << 255), code=DigDex.Blake3_256))
+        fullleaf = Structor(data=fullleaf, makify=True)
+
+        aims = Structor.enclose([proofage, fullnode, fullleaf])
+        msgs.extend(aims)  # added one TAB
+
+
+        # Treeage Structor make instance
+        treeage = Treeage(tab=Tagger(tag=Tabs.tree),
+                       tuid=Noncer(nonce=tuid),
+                       code=Tagger(tag=DigDex.Blake3_256),
+                       root=Noncer(nonce=fullnode.said))
+        treeage = Structor(data=treeage)
+
+        # make infos
+        info0 = Infoage(tab=Tagger(tag=Tabs.info),
+                       info=Noncer(nonce='EPEyrH2H4BwnYnoBMa1f_BgOUGkjbgb4401f74WkXiq9'))
+        info0 = Structor(data=info0)
+
+        info1 = Infoage(tab=Tagger(tag=Tabs.info),
+                       info=Noncer(nonce='EBg0nWFi_-_5S_qmdHAMuHEN5S5lR3BWRmX9q27O8Sdj'))
+        info1 = Structor(data=info1)
+
+
+        aims = Structor.enclose([treeage, info0, info1])
+        msgs.extend(aims)  # added another TAB
+
 
         # create key event verifier state
         kever = Kever(serder=serder, sigers=[siger0], db=conDB)
