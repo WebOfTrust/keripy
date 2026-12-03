@@ -1700,7 +1700,7 @@ class Baser(LMDBer):
                 # This is the list of non-set based databases that are not created as part of event processing.
                 # for now we are just copying them from self to copy without worrying about being able to
                 # reprocess them.  We need a more secure method in the future
-                unsecured = ["hbys", "schema", "states", "rpys", "eans", "tops", "cgms", "exns", "erpy",
+                unsecured = ["hbys", "schema", "states", "rpys", "tops", "cgms", "exns", "erpy",
                              "kdts", "ksns", "knas", "oobis", "roobi", "woobi", "moobi", "mfa", "rmfa",
                              "cfld", "cons", "ccigs", "cdel", "migs",
                              "ifld", "sids", "icigs",
@@ -1747,16 +1747,26 @@ class Baser(LMDBer):
                         if val.mid:  # a group hab
                             copy.groups.add(val.hid)
 
-                # clone .ends and .locs databases
-                for (cid, role, eid), val in self.ends.getTopItemIter():
-                    exists = False  # only copy if entries in both .ends and .locs
-                    for scheme in ("https", "http", "tcp"):  # all supported schemes
-                        lval = self.locs.get(keys=(eid, scheme))
-                        if lval:
-                            exists = True  # loc with matching cid and rol
-                            copy.locs.put(keys=(eid, scheme), val=lval)
-                    if exists:  # only copy end if has at least one matching loc
-                        copy.ends.put(keys=(cid, role, eid), val=val)
+                # Re-verify end roles and locations by replaying their stored signed
+                # /end/role and /loc/scheme replies, so .eans, .ends, .lans and .locs are rebuilt
+                # together with the reply signatures that loadEndRole and loadLocScheme replay.
+                # Only end roles whose endpoint has a location in a supported scheme are kept,
+                # with those locations.
+                replayed = set()
+                for (cid, role, eid), said in self.eans.getTopItemIter():
+                    lsaids = [lsaid for lsaid in
+                              (self.lans.get(keys=(eid, scheme))
+                               for scheme in ("https", "http", "tcp"))  # all supported schemes
+                              if lsaid]
+                    if not lsaids:  # only keep end if has at least one matching loc
+                        continue
+                    for rsaid in (*lsaids, said):
+                        if rsaid.qb64 in replayed:
+                            continue
+                        replayed.add(rsaid.qb64)
+                        msg = self.cloneReplyMsg(said=rsaid, gvrsn=gvrsn)
+                        if msg:
+                            psr.parseOne(ims=msg)
 
                 # replace own kevers with copy kevers by clear and copy
                 # future do this by loading kever from .stts  key state subdb

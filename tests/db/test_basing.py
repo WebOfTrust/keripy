@@ -2171,6 +2171,60 @@ def test_clean_baser(tmp_path, fakeHelpingClock):
     """End Test"""
 
 
+def test_clean_keeps_endpoint_replies_verifiable(tmp_path):
+    """Baser.clean re-verifies /end/role and /loc/scheme replies rather than copying records.
+
+    Clean used to copy .ends, .locs and .eans as-is and drop .lans with every reply signature,
+    so a node could still look up an endpoint after a clean but could not hand the signed
+    replies to anybody else: loadLocScheme returned nothing and loadEndRole failed outright.
+    Replaying the replies brings the signatures back with the records. An end role whose
+    endpoint has no location is still not carried over, as before.
+    """
+    from keri.kering import Roles, Vrsn_1_0
+    from keri.core import Salter
+
+    salt = Salter(raw=b'0123456789abcdef').qb64
+    with openHby(name="wit", base="test", salt=salt, version=Vrsn_1_0) as withby, \
+            openHby(name="ctl", salt=salt, version=Vrsn_1_0,
+                    headDirPath=str(tmp_path)) as ctlhby:
+        opts = dict(version=Vrsn_1_0, kind=Kinds.json, gvrsn=Vrsn_1_0)
+        habopts = dict(version=Vrsn_1_0, kind=Kinds.json)
+        withab = withby.makeHab(name="wit", transferable=False, **habopts)
+        ctlhab = ctlhby.makeHab(name="ctl", **habopts)
+        ctlhab.psr.parse(bytearray(withab.msgOwnInception(framed=True, gvrsn=Vrsn_1_0)))
+
+        ctlhab.psr.parse(bytearray(withab.makeLocScheme(url="http://127.0.0.1:5632/", **opts)))
+        ctlhab.psr.parse(bytearray(ctlhab.makeEndRole(eid=withab.pre, role=Roles.witness,
+                                                      **opts)))
+        # an end role with no location for its endpoint, which clean drops
+        ctlhab.psr.parse(bytearray(ctlhab.makeEndRole(eid=ctlhab.pre, role=Roles.mailbox,
+                                                      **opts)))
+        assert ctlhby.db.ends.get(keys=(ctlhab.pre, Roles.mailbox, ctlhab.pre))
+
+        ends = {keys: said.qb64 for keys, said in ctlhby.db.eans.getTopItemIter()
+                if keys[2] == withab.pre}
+        lans = {keys: said.qb64 for keys, said in ctlhby.db.lans.getTopItemIter()}
+        assert len(ends) == 1 and len(lans) == 1
+        loc = ctlhab.loadLocScheme(eid=withab.pre, gvrsn=Vrsn_1_0)
+        end = ctlhab.loadEndRole(cid=ctlhab.pre, eid=withab.pre, role=Roles.witness,
+                                 gvrsn=Vrsn_1_0)
+        assert loc and end
+
+        ctlhby.db.clean()
+
+        with reopenDB(db=ctlhby.db, reuse=True):
+            assert {keys: said.qb64 for keys, said in ctlhby.db.eans.getTopItemIter()} == ends
+            assert {keys: said.qb64 for keys, said in ctlhby.db.lans.getTopItemIter()} == lans
+            assert ctlhby.db.locs.get(keys=(withab.pre, "http")).url == "http://127.0.0.1:5632/"
+            assert ctlhby.db.ends.get(keys=(ctlhab.pre, Roles.witness, withab.pre)).allowed
+            assert ctlhby.db.ends.get(keys=(ctlhab.pre, Roles.mailbox, ctlhab.pre)) is None
+
+            # the replies can still be passed on with their original signatures
+            assert ctlhab.loadLocScheme(eid=withab.pre, gvrsn=Vrsn_1_0) == loc
+            assert ctlhab.loadEndRole(cid=ctlhab.pre, eid=withab.pre, role=Roles.witness,
+                                      gvrsn=Vrsn_1_0) == end
+
+
 def test_fetchkeldel():
     """
     Test fetching full KEL and full DEL from Baser
