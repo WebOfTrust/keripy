@@ -1307,7 +1307,8 @@ def test_messagize_v2():
         proofage = Proofage(tab=Tagger(tag=Tabs.proof),
                         tuid=Noncer(nonce=tuid),
                         code=Tagger(tag=DigDex.Blake3_256),
-                        kind=Truther(truth=True))
+                        kind=Truther(truth=True),
+                        root=Noncer(nonce=fullnode.said.qb64))
 
         # Treeage Structor make instance
         treeage = Treeage(tab=Tagger(tag=Tabs.tree),
@@ -1329,17 +1330,18 @@ def test_messagize_v2():
                     b'agqy06IN7jaKc3OIQLyLWU","i":"ECtGzXBDhYAOdKeQcTgBr4agqy06IN7jaKc'
                     b'3OIQLyLWU","s":"0","kt":"1","k":["DOif48whAmpb_4kyksMcz57snMRIuX'
                     b'0bqN1FDe09AlRj"],"nt":"0","n":[],"bt":"0","b":[],"c":[],"a":[]}-'
-                    b'CCp-XAuDAvCLRr5luWmp7keDvDuLP0kIqcyBYq79b3Dho1QvrjIMAAAEMuNWHss_'
+                    b'CC0-XAuDAvCLRr5luWmp7keDvDuLP0kIqcyBYq79b3Dho1QvrjIMAAAEMuNWHss_'
                     b'H_kH4cG7Li1jn2DXfrEaqN7zhqTEhkeDZ2z-KAWAADdpYFg2ecIl0O7FeUnHN2P_'
                     b'aK-9U_31Hsvt57_duHbLVlG50kep74k6uFccMbXLqxMI0dAMAPDisFFvBcb6qEC-'
-                    b'dBHXprf0ACiicCYoKAqao8qDdnlFVrY0J_E1AAMXnod0ACiicCYoKAqao8qDdnlF'
-                    b'VrYEAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2XZqCyq1SOq6sMAAEEFAAAAAAAAAAA'
-                    b'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1AAP1AAPXlea0ACiicCYoKAqao8qDdnlF'
-                    b'VrYEDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQxmQciUfEjROEMAEAEIAAAAAAAAAAA'
-                    b'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA-dAxXtre0ACiicCYoKAqao8qDdnlFVrY0'
-                    b'J_EEAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2XZqCyq1SOq6sXlea0ACiicCYoKAqa'
-                    b'o8qDdnlFVrYEDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQxmQciUfEjROEMAEAEIAAA'
-                    b'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')
+                    b'dBSXprf0ACiicCYoKAqao8qDdnlFVrY0J_E1AAMEAo-U46Ka5hcqbFzE7UZkHibM'
+                    b'1RtuTJ2XZqCyq1SOq6sXnod0ACiicCYoKAqao8qDdnlFVrYEAo-U46Ka5hcqbFzE'
+                    b'7UZkHibM1RtuTJ2XZqCyq1SOq6sMAAEEFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+                    b'AAAAAAAAAAA1AAP1AAPXlea0ACiicCYoKAqao8qDdnlFVrYEDLbCF6fGry4Bsi8b'
+                    b'IX8ZsQ0UNTPP4zQxmQciUfEjROEMAEAEIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+                    b'AAAAAAAAAAA-dAxXtre0ACiicCYoKAqao8qDdnlFVrY0J_EEAo-U46Ka5hcqbFzE'
+                    b'7UZkHibM1RtuTJ2XZqCyq1SOq6sXlea0ACiicCYoKAqao8qDdnlFVrYEDLbCF6fG'
+                    b'ry4Bsi8bIX8ZsQ0UNTPP4zQxmQciUfEjROEMAEAEIAAAAAAAAAAAAAAAAAAAAAAA'
+                    b'AAAAAAAAAAAAAAAAAAA')
         msgSave = msg
 
         # test with tabs  qb64 in crew
@@ -1369,7 +1371,8 @@ def test_messagize_v2():
         proofage = Proofage(tab=Tagger(tag=Tabs.proof),
                         tuid=Noncer(nonce=tuid),
                         code=Tagger(tag=DigDex.Blake3_256),
-                        kind=Truther(truth=True))
+                        kind=Truther(truth=True),
+                        root=Noncer(nonce=fullnode.said))
         structor = Structor(data=proofage)
         proofage = structor.crew
 
@@ -1420,7 +1423,8 @@ def test_messagize_v2():
         proofage = Proofage(tab=Tagger(tag=Tabs.proof),
                         tuid=Noncer(nonce=tuid),
                         code=Tagger(tag=DigDex.Blake3_256),
-                        kind=Truther(truth=True))
+                        kind=Truther(truth=True),
+                        root=Noncer(nonce=fullnode.said.qb64))
 
         # Treeage Structor make instance
         treeage = Treeage(tab=Tagger(tag=Tabs.tree),
@@ -1435,14 +1439,15 @@ def test_messagize_v2():
           b'agqy06IN7jaKc3OIQLyLWU","i":"ECtGzXBDhYAOdKeQcTgBr4agqy06IN7jaKc'
           b'3OIQLyLWU","s":"0","kt":"1","k":["DOif48whAmpb_4kyksMcz57snMRIuX'
           b'0bqN1FDe09AlRj"],"nt":"0","n":[],"bt":"0","b":[],"c":[],"a":[]}-'
-          b'CB3-XAuDAvCLRr5luWmp7keDvDuLP0kIqcyBYq79b3Dho1QvrjIMAAAEMuNWHss_'
+          b'CCC-XAuDAvCLRr5luWmp7keDvDuLP0kIqcyBYq79b3Dho1QvrjIMAAAEMuNWHss_'
           b'H_kH4cG7Li1jn2DXfrEaqN7zhqTEhkeDZ2z-KAWAADdpYFg2ecIl0O7FeUnHN2P_'
           b'aK-9U_31Hsvt57_duHbLVlG50kep74k6uFccMbXLqxMI0dAMAPDisFFvBcb6qEC-'
-          b'dBHXprf0ACiicCYoKAqao8qDdnlFVrY0J_E1AAMXnod0ACiicCYoKAqao8qDdnlF'
-          b'VrYEAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2XZqCyq1SOq6sMAAEEFAAAAAAAAAAA'
-          b'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1AAP1AAPXlea0ACiicCYoKAqao8qDdnlF'
-          b'VrYEDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQxmQciUfEjROEMAEAEIAAAAAAAAAAA'
-          b'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')
+          b'dBSXprf0ACiicCYoKAqao8qDdnlFVrY0J_E1AAMEAo-U46Ka5hcqbFzE7UZkHibM'
+          b'1RtuTJ2XZqCyq1SOq6sXnod0ACiicCYoKAqao8qDdnlFVrYEAo-U46Ka5hcqbFzE'
+          b'7UZkHibM1RtuTJ2XZqCyq1SOq6sMAAEEFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+          b'AAAAAAAAAAA1AAP1AAPXlea0ACiicCYoKAqao8qDdnlFVrYEDLbCF6fGry4Bsi8b'
+          b'IX8ZsQ0UNTPP4zQxmQciUfEjROEMAEAEIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+          b'AAAAAAAAAAA')
         msgSave = msg
 
         # test with tabs as single list, qb64 in crew
@@ -1473,7 +1478,8 @@ def test_messagize_v2():
         proofage = Proofage(tab=Tagger(tag=Tabs.proof),
                         tuid=Noncer(nonce=tuid),
                         code=Tagger(tag=DigDex.Blake3_256),
-                        kind=Truther(truth=True))
+                        kind=Truther(truth=True),
+                        root=Noncer(nonce=fullnode.said))
         structor = Structor(data=proofage)
         proofage = structor.crew
 

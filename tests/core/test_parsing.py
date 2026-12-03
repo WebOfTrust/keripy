@@ -2018,13 +2018,6 @@ def test_parser_v2_basic():
         # add TypedStructs holding TABs (TypedAttributeBlocks) namedtuples
         tuid = '0ACiicCYoKAqao8qDdnlFVrY'
 
-        # Proofage Structor make instance
-        proofage = Proofage(tab=Tagger(tag=Tabs.proof),
-                                tuid=Noncer(nonce=tuid),
-                            code=Tagger(tag=DigDex.Blake3_256),
-                            kind=Truther(truth=True))
-        proofage = Structor(data=proofage)
-
         # FullNode Structor make instance
         fullnode = FullNode(tab=Tagger(tag=Tabs.node),
                         tuid=Noncer(nonce=tuid),
@@ -2042,6 +2035,14 @@ def test_parser_v2_basic():
                         span=Number(num=256),
                         limb=Noncer(num= (1 << 255), code=DigDex.Blake3_256))
         fullleaf = Structor(data=fullleaf, makify=True)
+
+        # Proofage Structor make instance
+        proofage = Proofage(tab=Tagger(tag=Tabs.proof),
+                                tuid=Noncer(nonce=tuid),
+                                code=Tagger(tag=DigDex.Blake3_256),
+                                kind=Truther(truth=True),
+                                root=Noncer(nonce=fullnode.said))
+        proofage = Structor(data=proofage)
 
         aims = Structor.enclose([proofage, fullnode, fullleaf])
         msgs.extend(aims)  # added one TAB

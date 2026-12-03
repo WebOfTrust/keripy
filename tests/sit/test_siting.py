@@ -1582,12 +1582,20 @@ def test_shake():
     assert len(siter.leaves) == count
     assert len(siter.nodes) == count - 1
 
+    # test with FullLeaf
     leaves = siter.shake()  # default top is root
-    assert len(leaves) == len(siter.leaves) == count
+    assert len(leaves) == len(siter.leaves) + 1 == count + 1
+    assert isinstance(leaves[0], Treeage)
+    treeage = leaves.popleft()
+    assert treeage.tuid == siter.tuider
+    assert treeage.code.tag == siter.code
+    assert treeage.root == siter.root.said
+
     for leaf in leaves:
         assert isinstance(leaf, FullLeaf)
 
     limbs = [f"{leaf.limb.num:064x}" for leaf in leaves]
+    # note lexocographic order
     assert limbs == \
     [
         '06f7d7c15b1ff92fb9b2d67584efc3c93fa106173a08235b06c1f501ab4ff120',
@@ -1599,8 +1607,45 @@ def test_shake():
         'cbeffbaddbe2fd5758857e7e2b633596fe9c5c41dae66fad368faba28372a988',
         'e9a52caced99580fc4cc7baa8a682ec6c2fc3762e9981634ff560413840bc845'
     ]
-    # note lexocographic order
 
+    saids = [leaf.said.qb64 for leaf in leaves]
+    assert saids == \
+    [
+        'EJ9v_Gi38AqzurOW3rxgbtP4MgXopfNFvrNJNiJ9abCV',
+        'EDPowRWWCtiAlNUaHdbKC5lztENfWJOT9X3brK1-lx80',
+        'EHisIXJTGWGzheNUJdur8XnQuZviKPyH75Nq6R5saMjo',
+        'EBSkkzegENTXv-J8Y8YBDU0wWNIGwyurCHcslNY3NNr9',
+        'EMKLMOSuvQJrBUM0BLYfIFbSsxEqu_avY6rX4mn_5Fze',
+        'EA75KQ2n0NQRzifCDVLnd3OUW4j0giBBzOLwVvHvqDL1',
+        'ECyUSKaPbQq7YlDDmewUBLFqasG17TYQBwJYvK7QYUsL',
+        'EIsUsnkB9IUfpCEzugVpVoBrZnjeX_aVU9UDmkT1t7pk'
+    ]
+
+    # test with compact PartLeaf
+    leaves = siter.shake(full=False)  # default top is root
+    assert len(leaves) == len(siter.leaves) + 1 == count + 1
+    assert isinstance(leaves[0], Treeage)
+    treeage = leaves.popleft()
+    assert treeage.tuid == siter.tuider
+    assert treeage.code.tag == siter.code
+    assert treeage.root == siter.root.said
+
+    for leaf in leaves:
+        assert isinstance(leaf, PartLeaf)
+
+    limbs = [f"{leaf.limb.num:064x}" for leaf in leaves]
+    # note lexocographic order
+    assert limbs == \
+           [
+        '06f7d7c15b1ff92fb9b2d67584efc3c93fa106173a08235b06c1f501ab4ff120',
+        '0b270a16e41491606e21f2b378f5e9655ff519de6d4aaa485b64d762ea3b4507',
+        '0d58c15d9f6b72b223981eaa489763340fb16a1431f49235a4dd398ef0e14f73',
+        '26b6db51531728635d6fead71c240f2837a54e05c35af5c7ca046dd267133bb7',
+        '580e09879f2f1533fa84f33e91972597e2140344c6d827fb9b67ad6c505840c8',
+        '72f0d9ba47e94d898c3742f382e33b9bc888b2f9825294b7ac21c8715e16a58f',
+        'cbeffbaddbe2fd5758857e7e2b633596fe9c5c41dae66fad368faba28372a988',
+        'e9a52caced99580fc4cc7baa8a682ec6c2fc3762e9981634ff560413840bc845'
+    ]
 
     # make infoers
     count = 16
@@ -1618,12 +1663,19 @@ def test_shake():
     assert len(siter.leaves) == count
     assert len(siter.nodes) == count - 1
 
+    # test with FullLeaf
     leaves = siter.shake()  # default top is root
-    assert len(leaves) == len(siter.leaves) == count
+    assert len(leaves) == len(siter.leaves) + 1 == count + 1
+    assert isinstance(leaves[0], Treeage)
+    treeage = leaves.popleft()
+    assert treeage.tuid == siter.tuider
+    assert treeage.code.tag == siter.code
+    assert treeage.root == siter.root.said
     for leaf in leaves:
         assert isinstance(leaf, FullLeaf)
 
     limbs = [f"{leaf.limb.num:064x}" for leaf in leaves]
+    # note lexocographic order
     assert limbs == \
     [
         '037b92fc42a6bc994f5161cefc1f1534c1a8483262d9ed8eaa9cd6d26dfbf1fb',
@@ -1643,7 +1695,62 @@ def test_shake():
         'e1c66bb3ba82fde24bbae3cb88b2a46c33725ac0e0c950643a5a098a70a97d77',
         'e9a52caced99580fc4cc7baa8a682ec6c2fc3762e9981634ff560413840bc845'
     ]
+
+    saids = [leaf.said.qb64 for leaf in leaves]
+    assert saids == \
+    [
+        'EBcPRH8MlTb-W50cebQrR24rCrPx1qubHIEZhQMSBR3G',
+        'EJ9v_Gi38AqzurOW3rxgbtP4MgXopfNFvrNJNiJ9abCV',
+        'EDPowRWWCtiAlNUaHdbKC5lztENfWJOT9X3brK1-lx80',
+        'EHisIXJTGWGzheNUJdur8XnQuZviKPyH75Nq6R5saMjo',
+        'EBSkkzegENTXv-J8Y8YBDU0wWNIGwyurCHcslNY3NNr9',
+        'EDeh6zbrK_VtQviM_lt5IhgaAzi9dpJgOlEovBG-DA4Z',
+        'ECnfz1s-3-jY6Ln1wXYtlXl1jlmdTZiV6rQ3MKM2TT0w',
+        'EMKLMOSuvQJrBUM0BLYfIFbSsxEqu_avY6rX4mn_5Fze',
+        'EJqJd9FR5egVtXpwezLIp1jrOnS4fTpuvBzpsfbdql4l',
+        'EA75KQ2n0NQRzifCDVLnd3OUW4j0giBBzOLwVvHvqDL1',
+        'EFXLdAt9UhKjSyTHhNWuzycQIa4F_24A-wPynAwSCtdT',
+        'EHrol6z_IZaIcLLuKaJEqaSbpnmQibvlKP_sAz96UzlF',
+        'ECyUSKaPbQq7YlDDmewUBLFqasG17TYQBwJYvK7QYUsL',
+        'EAyyIA9BePwzgo2jHP9HubYLJwhFyLuToJXcNcO8M7n1',
+        'EOFhWbH1kRuFKRj1LryO_QxRRmlbxBUAlL_Y3hB9S0-Y',
+        'EIsUsnkB9IUfpCEzugVpVoBrZnjeX_aVU9UDmkT1t7pk'
+    ]
+
+    # test with compact PartLeaf
+    leaves = siter.shake(full=False)  # default top is root
+    assert len(leaves) == len(siter.leaves) + 1 == count + 1
+    assert isinstance(leaves[0], Treeage)
+    treeage = leaves.popleft()
+    assert treeage.tuid == siter.tuider
+    assert treeage.code.tag == siter.code
+    assert treeage.root == siter.root.said
+
+    for leaf in leaves:
+        assert isinstance(leaf, PartLeaf)
+
+    limbs = [f"{leaf.limb.num:064x}" for leaf in leaves]
     # note lexocographic order
+    assert limbs == \
+    [
+        '037b92fc42a6bc994f5161cefc1f1534c1a8483262d9ed8eaa9cd6d26dfbf1fb',
+        '06f7d7c15b1ff92fb9b2d67584efc3c93fa106173a08235b06c1f501ab4ff120',
+        '0b270a16e41491606e21f2b378f5e9655ff519de6d4aaa485b64d762ea3b4507',
+        '0d58c15d9f6b72b223981eaa489763340fb16a1431f49235a4dd398ef0e14f73',
+        '26b6db51531728635d6fead71c240f2837a54e05c35af5c7ca046dd267133bb7',
+        '475a415d555c6927f3abaa91b5acda7aa36c79960b3658966e94820992efa101',
+        '4f12e0e6bb308e11dcfacc5346d8c74bc1d5d66848e83837ed2b950dc81ad865',
+        '580e09879f2f1533fa84f33e91972597e2140344c6d827fb9b67ad6c505840c8',
+        '6ee01e0ee9a49bb17ab1f7b4910612f0bf766233da7633fdc7fe24854d045a54',
+        '72f0d9ba47e94d898c3742f382e33b9bc888b2f9825294b7ac21c8715e16a58f',
+        '866239539c007772fb21488b63f50dc5edc37ccbd90e5a43dc36c86f9542c33b',
+        'ab41929a7f0d329d3378c1a681551be07a75c3aa20319e2fb7d28f33c669ce4b',
+        'cbeffbaddbe2fd5758857e7e2b633596fe9c5c41dae66fad368faba28372a988',
+        'e1bf23b4f03ae6dac3c18800ddd35e0db3ad84fb8dfcecc500bfdf43a684f842',
+        'e1c66bb3ba82fde24bbae3cb88b2a46c33725ac0e0c950643a5a098a70a97d77',
+        'e9a52caced99580fc4cc7baa8a682ec6c2fc3762e9981634ff560413840bc845'
+    ]
+
 
     """Done Test"""
 
@@ -1818,6 +1925,20 @@ def test_prove_verify():
     assert badleaf.limb.code != root.said.code
     assert Siter.verify(badproof, kind) is None
 
+    # test inclusion with compact proofs using PartNode and PartLeaf
+    key = 'info_0007'
+    proof, kind = siter.prove(infoers[key], full=False)  # compact proof
+    assert kind
+    assert len(proof) == 5  # includes proofage
+    assert isinstance(proof[0], Proofage)
+    assert proof[0].tuid.qb64 == siter.tuider.qb64
+    assert proof[0].code.tag == siter.code
+    assert proof[0].kind.truth == kind
+    assert proof[0].root.qb64 == siter.root.said.qb64
+
+    assert Siter.verify(proof, kind)  # root and leaf default extract from proof
+    assert Siter.verify(proof, kind, root=siter.root.said, leaf=leaves[key].part.limb)
+    assert not Siter.verify(proof, not kind)  # verify with opposite kind
 
     key = 'info_000d'
     proof, kind = siter.prove(infoers[key])
@@ -1846,6 +1967,22 @@ def test_prove_verify():
     assert len(proof) == 4  # bottom + target when exclusion
     assert proof[-1].said.qb64 == leaf.said.qb64  # exclusion so last is target
     assert proof[-2].said.qb64 != leaf.said.qb64  # different said bottom
+
+    assert Siter.verify(proof, kind)
+    assert not Siter.verify(proof, not kind)  # verify with opposite kind
+
+    # make exclusion with compact proofs using PartNode and PartLeaf
+    key = 'info_0000'  # key not in leaves
+    infoer = infoers[key]
+    leaf = siter.leafFromInfoer(infoer)
+    proof, kind = siter.prove(infoer, full=False)  # compact proof
+    assert not kind
+    assert len(proof) == 5  # proofage + bottom + target when exclusion
+    assert isinstance(proof[0], Proofage)
+    assert proof[0].tuid.qb64 == siter.tuider.qb64
+    assert proof[0].code.tag == siter.code
+    assert proof[0].kind.truth == kind
+    assert proof[0].root.qb64 == siter.root.said.qb64
 
     assert Siter.verify(proof, kind)
     assert not Siter.verify(proof, not kind)  # verify with opposite kind

@@ -270,7 +270,8 @@ def test_structor_doms():
         'Proofage': Proofage(tab=Castage(Tagger, 'tag'),
                            tuid=Castage(Noncer, 'nonce'),
                            code=Castage(Tagger, 'tag'),
-                           kind=Castage(Truther, 'truth')),
+                           kind=Castage(Truther, 'truth'),
+                           root=Castage(Noncer, 'nonce')),
         'Treeage': Treeage(tab=Castage(Tagger, 'tag'),
                          tuid=Castage(Noncer, 'nonce'),
                          code=Castage(Tagger, 'tag'),
@@ -429,7 +430,8 @@ def test_structor_doms():
         'Proofage': Proofage(tab=Castage(Tagger, 'tag'),
                            tuid=Castage(Noncer, 'nonce'),
                            code=Castage(Tagger, 'tag'),
-                           kind=Castage(Truther, 'truth')),
+                           kind=Castage(Truther, 'truth'),
+                           root=Castage(Noncer, 'nonce')),
         'Treeage': Treeage(tab=Castage(Tagger, 'tag'),
                          tuid=Castage(Noncer, 'nonce'),
                          code=Castage(Tagger, 'tag'),
@@ -505,7 +507,7 @@ def test_structor_class():
         ('span', 'limb'): 'Leafage',
         ('tab', 'tuid', 'said', 'span', 'limb', 'left', 'right'): 'FullNode',
         ('tab', 'tuid', 'said', 'span', 'limb'): 'FullLeaf',
-        ('tab', 'tuid', 'code', 'kind'): 'Proofage',
+        ('tab', 'tuid', 'code', 'kind', 'root'): 'Proofage',
         ('tab', 'tuid', 'code', 'root'): 'Treeage',
         ('tab', 'span', 'limb', 'left', 'right'): 'PartNode',
         ('tab', 'span', 'limb'): 'PartLeaf',
@@ -1840,7 +1842,8 @@ def test_structor_enclose_extract_tabbed():
     data = Proofage(tab=Tagger(tag=Tabs.proof),
                     tuid=Noncer(nonce=tuid),
                     code=Tagger(tag=DigDex.Blake3_256),
-                    kind=Truther(truth=True))
+                    kind=Truther(truth=True),
+                    root=Noncer(nonce=fullnode.said))
 
     proof = Structor(data=data, makify=True)  # makify so compute said
     assert proof.clan == Proofage
@@ -1971,12 +1974,12 @@ def test_structor_enclose_extract_tabbed():
     enstructors = [proof, fullnode, fullleaf]
     ims = Structor.enclose(enstructors)
     tims = bytes(ims)  # save for later
-    assert ims == (b'-dBHXprf0ACiicCYoKAqao8qDdnlFVrY0J_E1AAMXnod0ACiicCYoKAqao8qDdnl'
-                    b'FVrYEAo-U46Ka5hcqbFzE7UZkHibM1RtuTJ2XZqCyq1SOq6sMAAEEFAAAAAAAAAA'
-                    b'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1AAP1AAPXlea0ACiicCYoKAqao8qDdnl'
-                    b'FVrYEDLbCF6fGry4Bsi8bIX8ZsQ0UNTPP4zQxmQciUfEjROEMAEAEIAAAAAAAAAA'
-                    b'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')
-
+    assert ims == (b'-dBSXprf0ACiicCYoKAqao8qDdnlFVrY0J_E1AAMEAo-U46Ka5hcqbFzE7UZkHib'
+                b'M1RtuTJ2XZqCyq1SOq6sXnod0ACiicCYoKAqao8qDdnlFVrYEAo-U46Ka5hcqbFz'
+                b'E7UZkHibM1RtuTJ2XZqCyq1SOq6sMAAEEFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+                b'AAAAAAAAAAAA1AAP1AAPXlea0ACiicCYoKAqao8qDdnlFVrYEDLbCF6fGry4Bsi8'
+                b'bIX8ZsQ0UNTPP4zQxmQciUfEjROEMAEAEIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+                b'AAAAAAAAAAAA')
 
     exstructors = Structor.extract(qb64b=ims, strip=True)
     assert not ims
