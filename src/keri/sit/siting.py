@@ -1724,7 +1724,7 @@ class Siter:
         try:
             # populate proof and return kind of proof
             kind = self._prove(leaf, self.root, proof, full)  # recursive proof
-            if kind is not None and not full:
+            if kind is not None and not full:  # compact so prepend Proofage
                 proof.appendleft(Proofage(tab=Tagger(tag=Tabs.proof),
                                           tuid=self.tuider,
                                           code=Tagger(tag=self.code),
@@ -1841,7 +1841,7 @@ class Siter:
         raise ValueError(f"Should never get here")
 
 
-    def shake(self, top=None):
+    def shake(self, top=None, full=True):
         """Returns list of leaves from recursive descent depth-first traversal
         of subtree attached to top node.
 
@@ -1853,17 +1853,28 @@ class Siter:
         Parameters:
             node (Partage|None): top node in subtree to shake. When None then
                                  use self.root at top node.
+            full (boolean): True (default) means FullLeaf for leaves
+                            False means use the more compact PartLeaf for leaves
+                               with a header Treeage to supply
+                               the tree wide tuid, code, and root. The
+                               latter enables more compact serializations of
+                               leaf sets that are sent over the wire.
 
         """
-        leaves = []  # mutable holds leaves in depth first search order
+        leaves = deque()  # mutable holds leaves in depth first search order
         branch = deque()  # mutable nodes on a given branch to leaf
         top = top if top is not None else self.root
         branch.appendleft(top)
-        self._shake(top, leaves, branch)
+        self._shake(top, leaves, branch, full)
+        # prepend treeage
+        leaves.appendleft(Treeage(tab=Tagger(tag=Tabs.tree),
+                                  tuid=self.tuider,
+                                  code=Tagger(tag=self.code),
+                                  root=self.root.said))
         return leaves
 
 
-    def _shake(self, node, leaves, branch):
+    def _shake(self, node, leaves, branch, full):
         """Recursive descent depth-first traversal of tree attached to node.
         Populates leaves list with leaves as encountered in traversal.
         Each node's children are traversed in order left then right.
@@ -1877,31 +1888,39 @@ class Siter:
                            mutable so can update via recursive calls
             branch (deque): nodes in current branch to leaf
                            mutable so can update via recursive calls
+            full (boolean): True (default) means FullLeaf for leaves
+                            False means use the more compact PartLeaf for leaves
         """
         lefter = node.part.left
         if lefter.nonce:  # left child not empty
             if (leafage := self.getLeaf(lefter)) is not None: # left child is leaf
                 leaf = Partage(lefter, leafage)  # make leaf Partage
-                leaves.append(self.fullify(leaf))  # make FullLeaf
+                if full:
+                    leaves.append(self.fullify(leaf))  # make FullLeaf
+                else:
+                    leaves.append(self.partify(leaf))  # make PartLeaf
 
             else: # left child is node so recurse
                 nodage = self.getNode(lefter)
                 child = Partage(lefter, nodage)
                 branch.appendleft(child)
-                self._shake(child, leaves, branch)
+                self._shake(child, leaves, branch, full)
                 branch.popleft()
 
         righter = node.part.right
         if righter.nonce:  # right child not empty
             if (leafage := self.getLeaf(righter)) is not None:  # right child is leaf
-                leaf = Partage(lefter, leafage)  # make leaf Partage
-                leaves.append(self.fullify(leaf))  # make FullLeaf
+                leaf = Partage(righter, leafage)  # make leaf Partage
+                if full:
+                    leaves.append(self.fullify(leaf))  # make FullLeaf
+                else:
+                    leaves.append(self.partify(leaf))  # make PartLeaf
 
             else:  # right child is node so recurse
                 nodage = self.getNode(righter)
-                child = Partage(lefter, nodage)
+                child = Partage(righter, nodage)
                 branch.appendleft(child)
-                self._shake(child, leaves, branch)
+                self._shake(child, leaves, branch, full)
                 branch.popleft()
 
 
@@ -2020,7 +2039,7 @@ class Siter:
 
         else: #right node so recurse
             nodage = self.getNode(righter)
-            child = Partage(lefter, nodage)
+            child = Partage(righter, nodage)
             branch.appendleft(child)
             self._trace(child, leaves, branch, metrics, terse, leafive)
             branch.popleft()
