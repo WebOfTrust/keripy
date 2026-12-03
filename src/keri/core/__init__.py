@@ -31,7 +31,8 @@ from .routing import Router, Revery, Route, compile_uri_template
 from .scheming import CacheResolver, JSONSchema, Schemer
 from .serdering import FieldDom, Serdery, Serder, SerderKERI, SerderACDC
 from .signing import (Tiers, Signer, Salter, Cipher, CiXDex,
-                      Encrypter, Decrypter, Streamer, SeedCodeByVerferCode)
+                      Encrypter, Decrypter, Streamer, SeedCodeByVerferCode,
+                      SeedCodes)
 from .structing import (SealDigest, SealRoot, SealSource, SealEvent, SealLast,
                         SealBack, SealKind, SealNonce,
                         BlindState, BoundState, TypeMedia,
