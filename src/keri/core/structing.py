@@ -487,8 +487,10 @@ Proofage Fields:
     kind is Matter instance encoding boolean as:
         MtrDex.Yes for inclusion or
         MtrDex.No for exclusion
+    root is Noncer instance encoding the root said of the tree used for proof
+
 """
-Proofage = namedtuple("Proofage", "tab tuid code kind")
+Proofage = namedtuple("Proofage", "tab tuid code kind root")
 
 
 """Treeage Doc String
@@ -855,7 +857,7 @@ class TabClanDom(IceMapDom):
     """
     FullNode: type[NamedTuple] = FullNode  # FullNode class reference (tab, tuid, said, span, limb, left, right)
     FullLeaf: type[NamedTuple] = FullLeaf  # FullLeaf class reference (tab, tuid, said, span, limb)
-    Proofage: type[NamedTuple] = Proofage  # Proofage class reference (tab, tuid, code, kind)
+    Proofage: type[NamedTuple] = Proofage  # Proofage class reference (tab, tuid, code, kind, root)
     Treeage: type[NamedTuple] = Treeage  # Treeage class reference (tab, tuid, code, root)
     PartNode: type[NamedTuple] = PartNode  # PartNode class reference (tab, span, limb, left, right)
     PartLeaf: type[NamedTuple] = PartLeaf  # PartTree class reference (tab, span, limb)
@@ -897,7 +899,8 @@ class TabCastDom(IceMapDom):
     Proofage: NamedTuple = Proofage(tab=Castage(Tagger, 'tag'),
                                     tuid=Castage(Noncer, 'nonce'),
                                     code=Castage(Tagger, 'tag'),
-                                    kind=Castage(Truther, 'truth'))  # Proofage instance
+                                    kind=Castage(Truther, 'truth'),
+                                    root=Castage(Noncer, 'nonce'))  # Proofage instance
     Treeage: NamedTuple = Treeage(tab=Castage(Tagger, 'tag'),
                                   tuid=Castage(Noncer, 'nonce'),
                                   code=Castage(Tagger, 'tag'),
@@ -971,7 +974,7 @@ class AllClanDom(IceMapDom):
     Leafage: type[NamedTuple] = Leafage  # Leafage class reference (span, limb)
     FullNode: type[NamedTuple] = FullNode  # FullNode class reference (tab, tuid, said, span, limb, left, right)
     FullLeaf: type[NamedTuple] = FullLeaf  # FullLeaf class reference (tab, tuid, said, span, limb)
-    Proofage: type[NamedTuple] = Proofage  # Proofage class reference (tab, tuid, code, kind)
+    Proofage: type[NamedTuple] = Proofage  # Proofage class reference (tab, tuid, code, kind, root)
     Treeage: type[NamedTuple] = Treeage  # Treeage class reference (tab, tuid, code, root)
     PartNode: type[NamedTuple] = PartNode  # PartNode class reference (tab, span, limb, left, right)
     PartLeaf: type[NamedTuple] = PartLeaf  # PartLeaf class reference (tab, span, limb)
@@ -1049,7 +1052,8 @@ class AllCastDom(IceMapDom):
     Proofage: NamedTuple = Proofage(tab=Castage(Tagger, 'tag'),
                                     tuid=Castage(Noncer, 'nonce'),
                                     code=Castage(Tagger, 'tag'),
-                                    kind=Castage(Truther, 'truth'))  # Proofage instance
+                                    kind=Castage(Truther, 'truth'),
+                                    root=Castage(Noncer, 'nonce'))  # Proofage instance
     Treeage: NamedTuple = Treeage(tab=Castage(Tagger, 'tag'),
                                   tuid=Castage(Noncer, 'nonce'),
                                   code=Castage(Tagger, 'tag'),

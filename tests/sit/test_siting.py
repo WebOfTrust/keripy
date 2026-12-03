@@ -1818,6 +1818,19 @@ def test_prove_verify():
     assert badleaf.limb.code != root.said.code
     assert Siter.verify(badproof, kind) is None
 
+    # test inclusion with compact proofs using PartNode and PartLeaf
+    key = 'info_0007'
+    proof, kind = siter.prove(infoers[key], full=False)  # compact proof
+    assert kind
+    assert len(proof) == 5  # includes proofage
+    assert isinstance(proof[0], Proofage)
+    assert proof[0].tuid.qb64 == siter.tuider.qb64
+    assert proof[0].code.tag == siter.code
+    assert proof[0].kind.truth == kind
+
+    assert Siter.verify(proof, kind)  # root and leaf default extract from proof
+    assert Siter.verify(proof, kind, root=siter.root.said, leaf=leaves[key].part.limb)
+    assert not Siter.verify(proof, not kind)  # verify with opposite kind
 
     key = 'info_000d'
     proof, kind = siter.prove(infoers[key])
@@ -1846,6 +1859,21 @@ def test_prove_verify():
     assert len(proof) == 4  # bottom + target when exclusion
     assert proof[-1].said.qb64 == leaf.said.qb64  # exclusion so last is target
     assert proof[-2].said.qb64 != leaf.said.qb64  # different said bottom
+
+    assert Siter.verify(proof, kind)
+    assert not Siter.verify(proof, not kind)  # verify with opposite kind
+
+    # make exclusion with compact proofs using PartNode and PartLeaf
+    key = 'info_0000'  # key not in leaves
+    infoer = infoers[key]
+    leaf = siter.leafFromInfoer(infoer)
+    proof, kind = siter.prove(infoer, full=False)  # compact proof
+    assert not kind
+    assert len(proof) == 5  # proofage + bottom + target when exclusion
+    assert isinstance(proof[0], Proofage)
+    assert proof[0].tuid.qb64 == siter.tuider.qb64
+    assert proof[0].code.tag == siter.code
+    assert proof[0].kind.truth == kind
 
     assert Siter.verify(proof, kind)
     assert not Siter.verify(proof, not kind)  # verify with opposite kind
