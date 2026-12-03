@@ -2038,10 +2038,9 @@ def test_parser_v2_basic():
 
         # Proofage Structor make instance
         proofage = Proofage(tab=Tagger(tag=Tabs.proof),
-                                tuid=Noncer(nonce=tuid),
-                                code=Tagger(tag=DigDex.Blake3_256),
-                                kind=Truther(truth=True),
-                                root=Noncer(nonce=fullnode.said))
+                            tuid=Noncer(nonce=tuid),
+                            root=Noncer(nonce=fullnode.said),
+                            kind=Truther(truth=True))
         proofage = Structor(data=proofage)
 
         aims = Structor.enclose([proofage, fullnode, fullleaf])
@@ -2050,9 +2049,8 @@ def test_parser_v2_basic():
 
         # Treeage Structor make instance
         treeage = Treeage(tab=Tagger(tag=Tabs.tree),
-                       tuid=Noncer(nonce=tuid),
-                       code=Tagger(tag=DigDex.Blake3_256),
-                       root=Noncer(nonce=fullnode.said))
+                          tuid=Noncer(nonce=tuid),
+                          root=Noncer(nonce=fullnode.said))
         treeage = Structor(data=treeage)
 
         # make infos

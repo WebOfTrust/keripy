@@ -1588,8 +1588,8 @@ def test_shake():
     assert isinstance(leaves[0], Treeage)
     treeage = leaves.popleft()
     assert treeage.tuid == siter.tuider
-    assert treeage.code.tag == siter.code
     assert treeage.root == siter.root.said
+    assert treeage.root.code == siter.code
 
     for leaf in leaves:
         assert isinstance(leaf, FullLeaf)
@@ -1627,8 +1627,8 @@ def test_shake():
     assert isinstance(leaves[0], Treeage)
     treeage = leaves.popleft()
     assert treeage.tuid == siter.tuider
-    assert treeage.code.tag == siter.code
     assert treeage.root == siter.root.said
+    assert treeage.root.code == siter.code
 
     for leaf in leaves:
         assert isinstance(leaf, PartLeaf)
@@ -1669,8 +1669,8 @@ def test_shake():
     assert isinstance(leaves[0], Treeage)
     treeage = leaves.popleft()
     assert treeage.tuid == siter.tuider
-    assert treeage.code.tag == siter.code
     assert treeage.root == siter.root.said
+    assert treeage.root.code == siter.code
     for leaf in leaves:
         assert isinstance(leaf, FullLeaf)
 
@@ -1723,8 +1723,8 @@ def test_shake():
     assert isinstance(leaves[0], Treeage)
     treeage = leaves.popleft()
     assert treeage.tuid == siter.tuider
-    assert treeage.code.tag == siter.code
     assert treeage.root == siter.root.said
+    assert treeage.root.code == siter.code
 
     for leaf in leaves:
         assert isinstance(leaf, PartLeaf)
@@ -1821,7 +1821,7 @@ def test_prove_verify():
     assert proof[-1].said.qb64 == leaves[key].said.qb64  # bottom is leaf from infoer
 
     assert Siter.verify(proof, kind)  # root and leaf default extract from proof
-    assert Siter.verify(proof, kind, root=siter.root, leaf=leaves[key])
+    assert Siter.verify(proof, kind, root=siter.root, leaf=leaves[key], tuid=tuid)
     assert not Siter.verify(proof, not kind)  # verify with opposite kind
 
     key = 'info_0007'
@@ -1832,7 +1832,8 @@ def test_prove_verify():
     assert proof[-1].said.qb64 == leaves[key].said.qb64  # bottom is leaf from infoer
 
     assert Siter.verify(proof, kind)  # root and leaf default extract from proof
-    assert Siter.verify(proof, kind, root=siter.root.said, leaf=leaves[key].part.limb)
+    assert Siter.verify(proof, kind, root=siter.root.said,
+                        leaf=leaves[key].part.limb, tuid=Noncer(qb64=tuid))
     assert not Siter.verify(proof, not kind)  # verify with opposite kind
 
     # Test bad proof by giving node invalid span
@@ -1932,12 +1933,13 @@ def test_prove_verify():
     assert len(proof) == 5  # includes proofage
     assert isinstance(proof[0], Proofage)
     assert proof[0].tuid.qb64 == siter.tuider.qb64
-    assert proof[0].code.tag == siter.code
-    assert proof[0].kind.truth == kind
     assert proof[0].root.qb64 == siter.root.said.qb64
+    assert proof[0].root.code == siter.code
+    assert proof[0].kind.truth == kind
 
     assert Siter.verify(proof, kind)  # root and leaf default extract from proof
-    assert Siter.verify(proof, kind, root=siter.root.said, leaf=leaves[key].part.limb)
+    assert Siter.verify(proof, kind, root=siter.root.said,
+                                     leaf=leaves[key].part.limb, tuid=tuid)
     assert not Siter.verify(proof, not kind)  # verify with opposite kind
 
     key = 'info_000d'
@@ -1948,7 +1950,8 @@ def test_prove_verify():
     assert proof[-1].said.qb64 == leaves[key].said.qb64  # bottom is leaf from infoer
 
     assert Siter.verify(proof, kind)  # root and leaf default extract from proof
-    assert Siter.verify(proof, kind, root=siter.root.said.qb64, leaf=leaves[key].part.limb.qb64)
+    assert Siter.verify(proof, kind, root=siter.root.said.qb64,
+                        leaf=leaves[key].part.limb.qb64, tuid=Noncer(qb64=tuid))
     assert not Siter.verify(proof, not kind)  # verify with opposite kind
 
     # test all leaves
@@ -1980,9 +1983,9 @@ def test_prove_verify():
     assert len(proof) == 5  # proofage + bottom + target when exclusion
     assert isinstance(proof[0], Proofage)
     assert proof[0].tuid.qb64 == siter.tuider.qb64
-    assert proof[0].code.tag == siter.code
-    assert proof[0].kind.truth == kind
     assert proof[0].root.qb64 == siter.root.said.qb64
+    assert proof[0].root.code == siter.code
+    assert proof[0].kind.truth == kind
 
     assert Siter.verify(proof, kind)
     assert not Siter.verify(proof, not kind)  # verify with opposite kind

@@ -409,7 +409,7 @@ class Siter:
 
 
     @staticmethod
-    def verify(proof, kind=None, root=None, leaf=None):
+    def verify(proof, kind=None, root=None, leaf=None, tuid=None):
         """verify proof (inclusion/exclusion) with root said for leaf
 
         Returns::
@@ -426,7 +426,7 @@ class Siter:
             root (Partage|Noncer|Diger|str|None): said polymorphic used to get
                         root saider where:
                     None means assume top node of proof is valid root so root
-                         saider is top.said
+                         saider is top.said or supplied proofage root
                     Noncer then root said is instance.qb64
                     Partage  instance with Matter instance values with root said
                         instance.said.qb64
@@ -441,24 +441,40 @@ class Siter:
                     Partage instance with Matter instance values whose
                         instance.part.limb as leafer
                     str qb64 use to create leafer from Noncer(qb64=leaf)
+            tuid (Noncer|str|None): used to compare tuid's in proof parts
+                    None means assume top node of proof is valid root so root
+                         tuid is tuid or supplied proofage tuid
+                    Noncer then tuid is instance.qb64
+                    str then tuid is in qb64 form
+
 
         FullNode = (tab, tuid, said, span, limb, left, right)
         FullLeaf = (tab, tuid, said, span, limb)
 
         """
         code = None
-        tuid = None
 
         proof = deque(proof)  # make copy as deque since destructive
         proofage = proof[0]
         if isinstance(proofage, Proofage):  # use its tuid, code, and kind
             proof.popleft() # remove proofage from proof
             tuid = proofage.tuid.qb64
-            code = proofage.code.tag
-            kind = proofage.kind.truth if kind is None else kind  # prefer arg kind
             root = proofage.root if root is None else root  # prefer arg root
+            kind = proofage.kind.truth if kind is None else kind  # prefer arg kind
+            code = proofage.root.code  # tree wide code from root
         else:
             kind = kind if kind is not None else True  # default
+
+        if tuid is not None:  # use provided tuid parameter
+            try:  # tuid from parameter
+                if isinstance(tuid, Noncer):  # tuid is Noncer
+                    tuid = tuid.qb64  # prefer provided tuid
+                elif isinstance(tuid, str):
+                    tuid = Noncer(qb64=tuid).qb64  # force matter check
+                else:
+                    return None  # bad tuid
+            except Exception as ex:  # invalid tuid
+                return None  # bad provided tuid
 
         # start verification
         top = proof.popleft()  # top which should be the root
@@ -474,25 +490,28 @@ class Siter:
         except Exception as ex:
             return None  # bad top
 
+        if not tuid:
+            tuid = top.tuid.qb64
 
         try:  # rooter provides Noncer instance of proof target root said
             if root is None:  # use top of proof
                 rooter = top.said  # use said from top of proof as rooter
+                code = code if code is not None else rooter.code  # prefer proofage
             elif isinstance(root, Noncer):  # rooter is root as Noncer
                 rooter = root
+                code = rooter.code  # prefer provided root
             elif isinstance(root, Partage):  # root.part.said is rooter
                 rooter = root.said
+                code = rooter.code  # prefer provided root
             elif isinstance(root, str):  # rooter is Noncer using root as qb64
                 rooter = Noncer(qb64=root)
+                code = rooter.code  # prefer provided root
             else:
                 return None  # bad root
             if not rooter.nonce:  # empty rooter so bad verify request
                 return None  # bad empty target root
         except Exception as ex:  # invalid rooter maybe empty
             return None  # not provable include nor exclude
-
-        if not code: # no proofer so use rooter's code
-            code = rooter.code  # all saids and limbs must use same code
 
         try:  # leafer provides Noncer instance of proof target leaf limb
             if leaf is None:  # use bottom of proof
@@ -511,6 +530,7 @@ class Siter:
                 return None  # bad code not match tree wide
         except Exception as ex:  # invalid leafer maybe empty
             return None  # not provable include nor exclude
+
 
         if top.span.num != 0:
             return None  # invalid top as root node in proof must have span 0
@@ -1688,8 +1708,9 @@ class Siter:
                                 proof elements
                             False means use the more compact PartNode and PartLeaf
                                 proof components with a header Proofage to supply
-                                the tree wide tuid, code, and proof kind. The
-                                latter enables more compact serializations of
+                                the tree wide tuid, root, and proof kind. The
+                                root's code also provides the tree wide code. The
+                                latter enables more compact serializations of the
                                 proofs that are sent over the wire.
         """
         # setup for ._prove
@@ -1727,9 +1748,8 @@ class Siter:
             if kind is not None and not full:  # compact so prepend Proofage
                 proof.appendleft(Proofage(tab=Tagger(tag=Tabs.proof),
                                           tuid=self.tuider,
-                                          code=Tagger(tag=self.code),
-                                          kind=Truther(truth=kind),
-                                          root=self.root.said))
+                                          root=self.root.said,
+                                          kind=Truther(truth=kind)))
 
         except ValueError as ex:  # problem proofing
             return (None, None)
@@ -1769,7 +1789,8 @@ class Siter:
                                 proof elements
                             False means use the more compact PartNode and PartLeaf
                                 proof components with a header Proofage to supply
-                                the tree wide tuid, code, and proof kind. The
+                                the tree wide tuid, root, and proof kind. The
+                                root's code provides the tree wide code. The
                                 latter enables more compact serializations of
                                 proofs that are sent over the wire.
         """
@@ -1856,9 +1877,9 @@ class Siter:
             full (boolean): True (default) means FullLeaf for leaves
                             False means use the more compact PartLeaf for leaves
                                with a header Treeage to supply
-                               the tree wide tuid, code, and root. The
-                               latter enables more compact serializations of
-                               leaf sets that are sent over the wire.
+                               the tree wide tuid, and root which root supplies
+                               the tree wide code. The latter enables more compact
+                               serializations of leaf sets sent over the wire.
 
         """
         leaves = deque()  # mutable holds leaves in depth first search order
@@ -1869,7 +1890,6 @@ class Siter:
         # prepend treeage
         leaves.appendleft(Treeage(tab=Tagger(tag=Tabs.tree),
                                   tuid=self.tuider,
-                                  code=Tagger(tag=self.code),
                                   root=self.root.said))
         return leaves
 
