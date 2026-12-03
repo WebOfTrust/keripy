@@ -1827,6 +1827,7 @@ def test_prove_verify():
     assert proof[0].tuid.qb64 == siter.tuider.qb64
     assert proof[0].code.tag == siter.code
     assert proof[0].kind.truth == kind
+    assert proof[0].root.qb64 == siter.root.said.qb64
 
     assert Siter.verify(proof, kind)  # root and leaf default extract from proof
     assert Siter.verify(proof, kind, root=siter.root.said, leaf=leaves[key].part.limb)
@@ -1874,6 +1875,7 @@ def test_prove_verify():
     assert proof[0].tuid.qb64 == siter.tuider.qb64
     assert proof[0].code.tag == siter.code
     assert proof[0].kind.truth == kind
+    assert proof[0].root.qb64 == siter.root.said.qb64
 
     assert Siter.verify(proof, kind)
     assert not Siter.verify(proof, not kind)  # verify with opposite kind

@@ -485,7 +485,7 @@ class Siter:
             elif isinstance(root, str):  # rooter is Noncer using root as qb64
                 rooter = Noncer(qb64=root)
             else:
-                return None  # bad leaf
+                return None  # bad root
             if not rooter.nonce:  # empty rooter so bad verify request
                 return None  # bad empty target root
         except Exception as ex:  # invalid rooter maybe empty
@@ -517,7 +517,6 @@ class Siter:
 
         if not tuid:  # no proofage so use tops tuid
             tuid = top.tuid.qb64  # all full parts must use same tuid
-
 
         if top.said.qb64 != rooter.qb64:
             return None  # mismatch between target and proof roots
