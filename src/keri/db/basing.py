@@ -16,7 +16,7 @@ from hio.base import doing
 from hio.help import ogler
 
 from keri import __version__
-from .dbing import LMDBer, dgKey, openLMDB
+from .dbing import LMDBer, dgKey, openLMDB, fetchTsgs
 from ..kering import (MissingEntryError, DatabaseError, SerializeError,
                       ConfigurationError, ValidationError, Version,
                       Vrsn_1_0, Vrsn_2_0)
@@ -1673,16 +1673,29 @@ class Baser(LMDBer):
                     raise ValueError("Error while cleaning, no orig at {}."
                                      "".format(self.path))
                 from ..core.eventing import Kevery
-                kvy = Kevery(db=copy)  # promiscuous mode
+                from ..core.routing import Router, Revery
+                rtr = Router()
+                rvy = Revery(db=copy, rtr=rtr)  # promiscuous mode
+                kvy = Kevery(db=copy, rvy=rvy)  # promiscuous mode
+                kvy.registerReplyRoutes(router=rtr)
 
                 # Revise in future to NOT parse msgs but to extract the processed
                 # objects so can pass directly to kvy.processEvent()
                 # need new method cloneObjAllPreIter()
                 # process event doesn't capture exceptions so we can more easily
                 # detect in the cloning that some events did not make it through
-                psr = parsing.Parser(kvy=kvy, version=gvrsn)
+                psr = parsing.Parser(kvy=kvy, rvy=rvy, version=gvrsn)
                 for msg in self.cloneAllPreIter(gvrsn=gvrsn):  # clone into copy
                     psr.parseOne(ims=msg)
+
+                # Re-verify self-declarations by replaying each stored signed /decl reply into
+                # the copy, after the KELs so a transferable declarer's key state is there.
+                # BADA then rebuilds .dans, .decls and the reply's own signature records, and a
+                # declaration that no longer verifies is dropped rather than carried over.
+                for _, said in self.dans.getTopItemIter():
+                    msg = self.cloneReplyMsg(said=said, gvrsn=gvrsn)
+                    if msg:
+                        psr.parseOne(ims=msg)
 
                 # This is the list of non-set based databases that are not created as part of event processing.
                 # for now we are just copying them from self to copy without worrying about being able to
@@ -1838,6 +1851,38 @@ class Baser(LMDBer):
                 continue  # skip this event
             yield msg
 
+
+
+    def cloneReplyMsg(self, said, gvrsn=Version):
+        """Return the stored reply whose SAID is ``said`` with its original signatures attached.
+
+        Nothing is re-signed, so the result verifies exactly as the reply did when it was first
+        accepted. That is what lets :meth:`clean` re-verify replies into its copy instead of
+        copying the records derived from them.
+
+        Parameters:
+            said (Diger): SAID of the reply SAD, as stored in an authorization sub-db
+                such as .dans.
+            gvrsn (Versionage): CESR genus version for the attachment group codes.
+
+        Returns:
+            bytearray: the messagized reply, or empty if the reply or all of its
+                signatures are missing from the db."""
+        from ..core import eventing
+
+        serder = self.rpys.get(keys=(said.qb64,))
+        if serder is None:
+            return bytearray()
+
+        cigars = []
+        for verfer, cigar in self.scgs.get(keys=(said.qb64,)):
+            cigar.verfer = verfer
+            cigars.append(cigar)
+        tsgs = fetchTsgs(db=self.tsgs, diger=said)
+        if not (cigars or tsgs):  # unsigned, so there is nothing to re-verify
+            return bytearray()
+
+        return eventing.messagize(serder=serder, cigars=cigars, tsgs=tsgs, gvrsn=gvrsn)
 
 
     def cloneEvtMsg(self, pre, fn, dig, gvrsn=Version, *, version=None):

@@ -18,6 +18,7 @@ from keri.kering import Vrsn_1_0, Kinds, ValidationError
 from keri.core import Salter, Diger, Signer
 from keri.core.serdering import SerderKERI
 from keri.app import openHby
+from keri.db.basing import reopenDB
 
 
 def _witness_and_validator(withby, valhby):
@@ -559,3 +560,61 @@ def test_a_relay_replays_a_declaration_on_the_declarer_s_own_oobi():
         valhab.psr.parse(bytearray(withab.msgOwnInception(framed=True, gvrsn=Vrsn_1_0)))
         valhab.psr.parse(bytearray(stream))
         assert valhby.db.decls.get(keys=(withab.pre, "tags")).tags == ["testnet"]
+
+
+def test_a_declaration_survives_a_database_clean(tmp_path):
+    """Baser.clean re-verifies stored declarations into its copy rather than dropping them.
+
+    Every sub-db needs a clean policy. Declarations are signed replies, so clean replays each one
+    with its original signatures and BADA rebuilds .dans and .decls, the way it rebuilt them the
+    first time. A transferable declarer covers the tsgs path, the witness the cigar path.
+    """
+    salt = Salter(raw=b'abcdef0123456789').qb64
+    with openHby(name="wit", base="test", salt=salt, version=Vrsn_1_0) as withby, \
+            openHby(name="ctl", base="test", salt=salt, version=Vrsn_1_0) as ctlhby, \
+            openHby(name="val", base="test", salt=salt, version=Vrsn_1_0,
+                    headDirPath=str(tmp_path)) as valhby:
+        withab, valhab = _witness_and_validator(withby, valhby)
+        ctlhab = ctlhby.makeHab(
+            name="ctl", isith="1", icount=1, transferable=True, version=Vrsn_1_0, kind=Kinds.json
+        )
+        valhab.psr.parse(bytearray(ctlhab.msgOwnInception(framed=True, gvrsn=Vrsn_1_0)))
+
+        valhab.psr.parse(_decl(withab, tags=["testnet"]))
+        valhab.psr.parse(_decl(withab, attribs={"operator": "Bakobo"}))
+        valhab.psr.parse(_decl(ctlhab, tags=["mainnet"]))
+        before = {keys: said.qb64 for keys, said in valhby.db.dans.getTopItemIter()}
+        assert len(before) == 3
+
+        valhby.db.clean()
+
+        with reopenDB(db=valhby.db, reuse=True):
+            after = {keys: said.qb64 for keys, said in valhby.db.dans.getTopItemIter()}
+            assert after == before
+            decls = valhby.db.decls
+            assert decls.get(keys=(withab.pre, "tags")).tags == ["testnet"]
+            assert decls.get(keys=(withab.pre, "attribs")).attribs == {"operator": "Bakobo"}
+            assert decls.get(keys=(ctlhab.pre, "tags")).tags == ["mainnet"]
+
+            # Re-verified rather than copied: the signatures came back with the records, so the
+            # declaration can still be relayed with the declarer's own signature after a clean.
+            assert b"/decl/attribs" in bytes(valhab.loadDecls(eid=withab.pre))
+            assert b"/decl/tags" in bytes(valhab.loadDecls(eid=ctlhab.pre))
+
+
+def test_a_clean_drops_a_declaration_that_no_longer_verifies(tmp_path):
+    """A stored declaration whose signature is gone is not carried over on trust."""
+    salt = Salter(raw=b'abcdef0123456789').qb64
+    with openHby(name="wit", base="test", salt=salt, version=Vrsn_1_0) as withby, \
+            openHby(name="val", base="test", salt=salt, version=Vrsn_1_0,
+                    headDirPath=str(tmp_path)) as valhby:
+        withab, valhab = _witness_and_validator(withby, valhby)
+        valhab.psr.parse(_decl(withab, tags=["testnet"]))
+        said = valhby.db.dans.get(keys=(withab.pre, "tags"))
+        assert valhby.db.scgs.rem(keys=(said.qb64,))
+
+        valhby.db.clean()
+
+        with reopenDB(db=valhby.db, reuse=True):
+            assert valhby.db.dans.get(keys=(withab.pre, "tags")) is None
+            assert valhby.db.decls.get(keys=(withab.pre, "tags")) is None
