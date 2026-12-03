@@ -479,18 +479,18 @@ For archival (disk) storage the field values are serialized as the corresponding
 
 Proofage Fields:
     tab (Tagger): Tabs.kind value for proof tab tag
-    tuid (Noncer): instance encoding the Tree Unique IDentifier.
+    tuid (Noncer): instance encoding the Tree Unique IDentifier for SIT.
             This default is a CESR encoded crypto strength 16 byte (128 bit) value.
             Because it is CESR encoded other namespacing information can be included
             in a bigger tuid value as long as it includes at least 128 bits of entropy
-    code (Tagger): CESR digest code as tag for tree wide digests in SIT
-    kind is Matter instance encoding boolean as:
-        MtrDex.Yes for inclusion or
-        MtrDex.No for exclusion
-    root is Noncer instance encoding the root said of the tree used for proof
+    root (Noncer): instance encoding the root said of the tree used for proof
+                   the root's CESR digest code provides tree wide digests in SIT
+    kind (Truther): instance encoding boolean as:
+                    MtrDex.Yes for inclusion or
+                    MtrDex.No for exclusion
 
 """
-Proofage = namedtuple("Proofage", "tab tuid code kind root")
+Proofage = namedtuple("Proofage", "tab tuid root kind")
 
 
 """Treeage Doc String
@@ -513,11 +513,11 @@ Proofage Fields:
             This default is a CESR encoded crypto strength 16 byte (128 bit) value.
             Because it is CESR encoded other namespacing information can be included
             in a bigger tuid value as long as it includes at least 128 bits of entropy
-    code (Tagger): CESR digest code as tag for tree wide digests in SIT
-    root is Noncer instance encoding the root said for the tree created by the
-        set of leaves as FullLeafs that follow.
+    root (Noncer): instance encoding the root said of the tree used created by
+                   set of leaves that follow  (FullLeaf|PartLeaf|Infoage).
+                   the root's CESR digest code provides tree wide digests in SIT
 """
-Treeage = namedtuple("Treeage", "tab tuid code root")
+Treeage = namedtuple("Treeage", "tab tuid root")
 
 
 """PartNode Doc String
@@ -857,8 +857,8 @@ class TabClanDom(IceMapDom):
     """
     FullNode: type[NamedTuple] = FullNode  # FullNode class reference (tab, tuid, said, span, limb, left, right)
     FullLeaf: type[NamedTuple] = FullLeaf  # FullLeaf class reference (tab, tuid, said, span, limb)
-    Proofage: type[NamedTuple] = Proofage  # Proofage class reference (tab, tuid, code, kind, root)
-    Treeage: type[NamedTuple] = Treeage  # Treeage class reference (tab, tuid, code, root)
+    Proofage: type[NamedTuple] = Proofage  # Proofage class reference (tab, tuid, root, kind)
+    Treeage: type[NamedTuple] = Treeage  # Treeage class reference (tab, tuid, root)
     PartNode: type[NamedTuple] = PartNode  # PartNode class reference (tab, span, limb, left, right)
     PartLeaf: type[NamedTuple] = PartLeaf  # PartTree class reference (tab, span, limb)
     Infoage: type[NamedTuple] = Infoage  # Infoage class reference (tab, info)
@@ -898,12 +898,10 @@ class TabCastDom(IceMapDom):
                                     limb=Castage(Noncer, 'nonce'))  # FullLeaf instance
     Proofage: NamedTuple = Proofage(tab=Castage(Tagger, 'tag'),
                                     tuid=Castage(Noncer, 'nonce'),
-                                    code=Castage(Tagger, 'tag'),
-                                    kind=Castage(Truther, 'truth'),
-                                    root=Castage(Noncer, 'nonce'))  # Proofage instance
+                                    root=Castage(Noncer, 'nonce'),
+                                    kind=Castage(Truther, 'truth'))  # Proofage instance
     Treeage: NamedTuple = Treeage(tab=Castage(Tagger, 'tag'),
                                   tuid=Castage(Noncer, 'nonce'),
-                                  code=Castage(Tagger, 'tag'),
                                   root=Castage(Noncer, 'nonce'))  # Treeage instance
     PartNode: NamedTuple = PartNode(tab=Castage(Tagger, 'tag'),
                                     span=Castage(Number, 'numh'),
@@ -974,8 +972,8 @@ class AllClanDom(IceMapDom):
     Leafage: type[NamedTuple] = Leafage  # Leafage class reference (span, limb)
     FullNode: type[NamedTuple] = FullNode  # FullNode class reference (tab, tuid, said, span, limb, left, right)
     FullLeaf: type[NamedTuple] = FullLeaf  # FullLeaf class reference (tab, tuid, said, span, limb)
-    Proofage: type[NamedTuple] = Proofage  # Proofage class reference (tab, tuid, code, kind, root)
-    Treeage: type[NamedTuple] = Treeage  # Treeage class reference (tab, tuid, code, root)
+    Proofage: type[NamedTuple] = Proofage  # Proofage class reference (tab, tuid, root, kind)
+    Treeage: type[NamedTuple] = Treeage  # Treeage class reference (tab, tuid, root)
     PartNode: type[NamedTuple] = PartNode  # PartNode class reference (tab, span, limb, left, right)
     PartLeaf: type[NamedTuple] = PartLeaf  # PartLeaf class reference (tab, span, limb)
     Infoage: type[NamedTuple] = Infoage  # Infoage class reference (tab, info)
@@ -1051,12 +1049,10 @@ class AllCastDom(IceMapDom):
                                     limb=Castage(Noncer, 'nonce'))  # FullLeaf instance
     Proofage: NamedTuple = Proofage(tab=Castage(Tagger, 'tag'),
                                     tuid=Castage(Noncer, 'nonce'),
-                                    code=Castage(Tagger, 'tag'),
-                                    kind=Castage(Truther, 'truth'),
-                                    root=Castage(Noncer, 'nonce'))  # Proofage instance
+                                    root=Castage(Noncer, 'nonce'),
+                                    kind=Castage(Truther, 'truth'))  # Proofage instance
     Treeage: NamedTuple = Treeage(tab=Castage(Tagger, 'tag'),
                                   tuid=Castage(Noncer, 'nonce'),
-                                  code=Castage(Tagger, 'tag'),
                                   root=Castage(Noncer, 'nonce'))  # Treeage instance
     PartNode: NamedTuple = PartNode(tab=Castage(Tagger, 'tag'),
                                     span=Castage(Number, 'numh'),
