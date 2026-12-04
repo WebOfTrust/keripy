@@ -7,6 +7,13 @@ responsibilities. IPEX verifies the TEL/KEL evidence before signing Admit.
 
 Applications retrieve missing KEL evidence and redeliver the signed message.
 Only accepted auxiliary messages and their correlation are retained in memory.
+
+Workflow:
+    1. A builder creates a signed query and remembers it for reply matching.
+    2. The receiving handler checks the Grant, message body, and sender signature.
+    3. The peer replies; the receiving handler matches it to the query and vets
+       any disclosed registry state blocks.
+    4. IPEX uses the retained disclosures when it verifies the Grant or Admit.
 """
 
 from collections import namedtuple
@@ -254,25 +261,11 @@ def _nestedEventSaids(nests):
     return events
 
 
-def _vetReplyKeys(requested, returned):
-    """Match the Issuee's keys to the Issuer's registry selection.
-
-    Parameters:
-        requested (Mapping): Registry SAIDs mapped to the Issuer's qb64 keys.
-        returned (Mapping): Registry SAIDs mapped to the Issuee's qb64 keys.
-
-    Raises:
-        ValidationError: If the registry sets differ or a reply key repeats
-            the query key for the same registry.
-    """
-    if returned.keys() != requested.keys():
-        raise ValidationError("DHKE reply does not match the requested registries")
-    if any(key == requested[regid] for regid, key in returned.items()):
-        raise ValidationError("DHKE reply must use the Issuee's public keys")
-
-
 def _vetUnblindReply(requested, returned, requestNests, proofs):
     """Verify one proof per selected event against its blinded commitment.
+
+    This checks the reply's selection and BLIDs. IPEX checks the resulting
+    registry state against accepted TEL and KEL evidence before Admit.
 
     Parameters:
         requested (Mapping): Registry SAIDs mapped to ordered event SAIDs
@@ -286,6 +279,7 @@ def _vetUnblindReply(requested, returned, requestNests, proofs):
         ValidationError: If the reply changes the selection order, selects
             an unrequested event, or lacks a unique valid proof for each event.
     """
+    # A reply can omit requested events, but cannot add or reorder them.
     selected = []
     for regid, saids in returned.items():
         selection = set(saids)
@@ -301,6 +295,7 @@ def _vetUnblindReply(requested, returned, requestNests, proofs):
     if len(byBlid) != len(proofs):
         raise ValidationError("unblind reply contains duplicate state disclosures")
 
+    # Every selected event must have one disclosure for its committed BLID.
     events = {}
     for nest in requestNests:
         event = nest["serder"] if isinstance(nest, Mapping) else nest.serder
@@ -403,7 +398,7 @@ def _vetDhkeGrant(grant, registries, origin, selected):
 
 
 def _vetPayload(serder, grant, context):
-    """Validate an auxiliary body and return its normalized registry map.
+    """Validate message shape and participant roles and return its normalized registry map
 
     Parameters:
         serder (SerderKERI): Auxiliary query or reply to validate.
@@ -468,47 +463,60 @@ def vetAuxiliary(hby, serder, grant, request=None, *, nests=None,
     Raises:
         ValidationError: If the Grant, message, or attachments are invalid.
     """
+    # First establish the live Grant and check the message's route, sender role,
+    # exchange identifier, and registry-keyed body.
     context = _grantContext(hby, grant)
-    values = _vetPayload(serder, grant, context)
+    registryMap = _vetPayload(serder, grant, context)
     route = serder.ked["r"]
-    isQuery = serder.ilk == Ilks.qry
-    if isQuery:
-        if request is not None:
-            raise ValidationError("invalid auxiliary query routing")
-        requested = values
-        requestNests = nests
-    else:
-        if request is None or request.ilk != Ilks.qry:
-            raise ValidationError("auxiliary replies require their query")
-        if request.ked.get("r") != route:
-            raise ValidationError("auxiliary reply route does not match its query")
-        requested = _vetPayload(request, grant, context)
-
-    requestNests = tuple(requestNests or ())
     if proofs is not None and (bsqs or bsss):
         raise ValidationError("supply either parsed or decoded state disclosures")
+
+    # A query opens the round. DHKE has no registry attachments; unblind binds
+    # each requested event SAID to the event nested in the signed query.
+    if serder.ilk == Ilks.qry:
+        if request is not None:
+            raise ValidationError("invalid auxiliary query routing")
+        if route == DHKE_ROUTE:
+            if nests or bsqs or bsss or proofs:
+                raise ValidationError("DHKE messages do not accept registry disclosures")
+        else:
+            if bsqs or bsss or proofs:
+                raise ValidationError("unblind queries attach events, not state disclosures")
+            if _nestedEventSaids(nests) != registryMap:
+                raise ValidationError("unblind query attachments do not match the requested events")
+        return registryMap
+
+    # A reply must answer a query on this route and within the same Grant.
+    if request is None or request.ilk != Ilks.qry:
+        raise ValidationError("auxiliary replies require their query")
+    if request.ked.get("r") != route:
+        raise ValidationError("auxiliary reply route does not match its query")
+    queryMap = _vetPayload(request, grant, context)
+    requestNests = tuple(requestNests or ())
+
     if route == DHKE_ROUTE:
         if nests or requestNests or bsqs or bsss or proofs:
             raise ValidationError("DHKE messages do not accept registry disclosures")
-        if not isQuery:
-            _vetReplyKeys(requested, values)
-        return values
+        if registryMap.keys() != queryMap.keys():
+            raise ValidationError("DHKE reply does not match the requested registries")
+        if any(key == queryMap[regid] for regid, key in registryMap.items()):
+            raise ValidationError("DHKE reply must use the Issuee's public keys")
+        return registryMap
 
-    if isQuery and (bsqs or bsss or proofs):
-        raise ValidationError("unblind queries attach events, not state disclosures")
-    if not isQuery and nests:
+    # An unblind reply selects an ordered subset of the requested events and
+    # supplies one matching disclosure per selected event.
+    if nests:
         raise ValidationError("unblind replies attach state disclosures, not registry events")
-    if _nestedEventSaids(requestNests) != requested:
+    if _nestedEventSaids(requestNests) != queryMap:
         raise ValidationError("unblind query attachments do not match the requested events")
-    if not isQuery:
-        if proofs is None:
-            proofs = regeventing.loadBlindProofs(bsqs, bsss)
-        _vetUnblindReply(requested, values, requestNests, proofs)
-    return values
+    if proofs is None:
+        proofs = regeventing.loadBlindProofs(bsqs, bsss)
+    _vetUnblindReply(queryMap, registryMap, requestNests, proofs)
+    return registryMap
 
 
 class AuxiliaryHandler:
-    """Authenticate and process blindable-registry IPEX sidecar messages."""
+    """Authenticate sidecar messages and correlate queries with replies in memory."""
 
     acceptsAttachments = True
 
@@ -813,15 +821,16 @@ class AuxiliaryHandler:
             raise ValidationError("auxiliary query has no valid exchange identifier")
         xid = payload["x"]
         grant = self._grantForXid(xid)
-        values = vetAuxiliary(self.hby, serder, grant,
-                              nests=nests, bsqs=bsqs, bsss=bsss)
+        registryMap = vetAuxiliary(self.hby, serder, grant,
+                                   nests=nests, bsqs=bsqs, bsss=bsss)
 
+        # Only authenticated queries enter the in-memory round.
         cues = self.hby.kvy.cues if cues is None else cues
         self._authenticate(serder, tsgs=tsgs, cigars=cigars, cues=cues)
         if self._storeRequest(serder, nests=nests):
             cues.append(dict(kin="auxiliary", r=f"/{serder.ilk}{route}",
                              d=serder.said, x=xid))
-        return values
+        return registryMap
 
     def processReply(self, *, serder, diger, route, cigars=None, tsgs=None,
                      nests=None, bsqs=None, bsss=None, cues=None, **kwa):
@@ -855,6 +864,7 @@ class AuxiliaryHandler:
 
         xid = payload["x"]
         key = (xid, route)
+        # Correlate the reply before decoding any state disclosures.
         if key in self.replies:
             raise ValidationError("auxiliary exchange already has a reply")
         pending = self.requests.get(key)
@@ -869,7 +879,7 @@ class AuxiliaryHandler:
         if route == UNBLIND_ROUTE:
             proofs = regeventing.loadBlindProofs(bsqs, bsss)
             bsqs = bsss = None
-        values = vetAuxiliary(
+        registryMap = vetAuxiliary(
             self.hby, serder, grant, request,
             nests=nests, bsqs=bsqs, bsss=bsss, requestNests=requestNests, proofs=proofs)
 
@@ -878,7 +888,7 @@ class AuxiliaryHandler:
         self.replies[key] = (serder, proofs or [])
         cues.append(dict(kin="auxiliary", r=f"/{serder.ilk}{route}",
                          d=serder.said, x=xid))
-        return values
+        return registryMap
 
 
 def loadAuxiliaryHandlers(hby):
@@ -961,13 +971,16 @@ def dhkeReply(hab, grant, request, publicKeys, *, dt=None, kind=None, gvrsn=None
 
     if request.ked.get("r") != DHKE_ROUTE:
         raise ValidationError("DHKE reply requires a DHKE query")
-    requested = vetAuxiliary(hby=hab, serder=request, grant=grant)
+    issuerKeys = vetAuxiliary(hby=hab, serder=request, grant=grant)
 
     if hab.pre != grant.ked["ri"]:
         raise ValidationError("only the Grant Issuee may reply to DHKE")
 
     publicKeys = _publicKeys(publicKeys)
-    _vetReplyKeys(requested, publicKeys)
+    if publicKeys.keys() != issuerKeys.keys():
+        raise ValidationError("DHKE reply does not match the requested registries")
+    if any(key == issuerKeys[regid] for regid, key in publicKeys.items()):
+        raise ValidationError("DHKE reply must use the Issuee's public keys")
 
     return _makeMessage(hab, DHKE_ROUTE,
                         dict(x=request.ked["q"]["x"], pk=publicKeys), Ilks.rpy,
