@@ -4226,6 +4226,8 @@ class Kevery:
             db = Baser(reopen=True)  # default name = "main"
         self.db = db
         self.rvy = rvy
+        self.queryHandler = None  # optional application qry callback
+        self.ephemeralRoutes = ()  # application qry/rpy routes with no KRAM storage
         self.exc = exc          # Exchanger instance for exn messages
         self.tvy = tvy          # Tevery instance for TEL query routes
         if kramer is None and enableKram:
@@ -4827,12 +4829,18 @@ class Kevery:
                 )
                 return  # drop silently
 
+        ephemeral = ilk in (Ilks.qry, Ilks.rpy) and serder.route in self.ephemeralRoutes
+
         # Step 2: KRAM
         if self.kramer:
             self.kramer.reconcileConfig()
-            result = self.kramer.intake(serder, kwa)
+            result = (self.kramer.intake(serder, kwa, persist=False) if ephemeral
+                      else self.kramer.intake(serder, kwa))
             if result is None:
                 return  # message dropped or pending in KRAM
+
+        if ephemeral:
+            kwa['cues'] = self.cues
 
         # Step 3: Dispatch to message-specific processing
         match ilk:
@@ -4846,7 +4854,8 @@ class Kevery:
                 elif kwa['sigers'] and not kwa.get('source'):
                     kwa['source'] = Prefixer(qb64=serder.pre)
 
-                if not (kwa.get('source') or kwa.get('cigars', [])):
+                if not (kwa.get('source') or kwa.get('cigars') or
+                        (ephemeral and kwa.get('tsgs'))):
                     raise ValidationError(
                         f"Missing attached requester source for query"
                         f" msg = {serder.pretty()}.")
@@ -4860,6 +4869,8 @@ class Kevery:
                             f"No tevery to process so dropped msg"
                             f"={serder.pretty()}")
                     tvy.processQuery(serder, **kwa)
+                elif self.queryHandler is not None:
+                    self.queryHandler(serder=serder, route=route, **kwa)
                 else:
                     raise ValidationError(
                         f"Invalid resource type {route}"

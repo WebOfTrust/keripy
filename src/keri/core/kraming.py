@@ -725,14 +725,14 @@ class Kramer:
             stale_tsgs=stale_tsgs)
 
     def _cueMissingSenderKeyState(self, senderId, sn, error):
-        """Request the exact sender KEL event required by a seal reference."""
+        """Request the sender KEL event required for authentication."""
         self.cues.append({
             "kin": "keystate",
             "aid": senderId,
             "sn": sn,
         })
         logger.info(
-            "Cueing keystate retrieval: missing key state in seal reference "
+            "Cueing keystate retrieval: missing key state "
             "for sender=%s, sn=%s, error=%s",
             senderId,
             sn,
@@ -1015,13 +1015,14 @@ class Kramer:
             if not kwa.get(name):
                 kwa.pop(name, None)
 
-    def intake(self, serder, kwa=None):
+    def intake(self, serder, kwa=None, *, persist=True):
         """Process message through KRAM denial and cache logic.
 
         Parameters:
             serder (SerderKERI): message instance
             kwa (dict | None): parser exts / attachment dict; mutated in place
                 when KRAM normalizes seals or signature groups.
+            persist (bool): store replay markers and partial signatures.
         """
         if kwa is None:
             kwa = {}
@@ -1030,11 +1031,13 @@ class Kramer:
             for d in self.denials:
                 if md.startswith(d):
                     return serder
-            return self.kramit(serder, kwa)
+            if persist:
+                return self.kramit(serder, kwa)
+            return self.kramit(serder, kwa, persist=False)
         return serder  # KRAM disabled for all messages return message for further processing
 
 
-    def kramit(self, msg, kwa=None):
+    def kramit(self, msg, kwa=None, *, persist=True):
         """Core KRAM processing logic.
 
         Implements timeliness cache checking, auth type detection,
@@ -1049,6 +1052,9 @@ class Kramer:
             msg (SerderKERI): message instance
             kwa (dict | None): parser exts / attachment dict; normalized and
                 otherwise mutated in place (e.g. seal and lsgs folding).
+            persist (bool): for application qry/rpy routes only, False leaves
+                replay handling to the application and requires a complete
+                set of signatures in one delivery.
 
         Returns:
             SerderKERI: the message if it passes KRAM
@@ -1066,6 +1072,8 @@ class Kramer:
 
         senderId = msg.pre
         msgType = msg.ilk
+        if not persist and msgType not in (Ilks.qry, Ilks.rpy):
+            raise KramError("KRAM without storage requires a query or reply")
         msgId = msg.said
         route = msg.route
         mdts = msg.stamp
@@ -1098,7 +1106,7 @@ class Kramer:
         # Non-transactioned-exchange message is checked against the message-ID-based cache database.
         if not exId:
             key = (senderId, msgId)
-            cache = self.db.kramMSGC.get(key)
+            cache = self.db.kramMSGC.get(key) if persist else None
 
             if cache:  # Existing message-ID-cache processing logic.
                 # Strict monotonic check blocks retrograde/equal replays early.
@@ -1228,6 +1236,18 @@ class Kramer:
                 cacheTypeRecord = self._fetchCacheType(msgType, route)
 
                 kever = self.db.kevers.get(senderId)
+                if not persist:
+                    # Check the sender's KEL for the latest event number 
+                    # to determine if it is a newer KEL than the one we have
+                    number = max((number for prefixer, number, _, _ in kwa.get('tsgs', [])
+                                  if prefixer.qb64 == senderId and
+                                  (kever is None or number.sn > kever.sn)),
+                                 key=lambda number: number.sn, default=None)
+                    if number is not None:
+                        error = MissingSenderKeyStateError(
+                            f"Sender KEL unavailable for {senderId} at sn={number.sn}")
+                        self._cueMissingSenderKeyState(senderId, number.sn, error)
+                        raise error
                 if kever is None:
                     # Append the cue for the keystate retrieval notification including the senderID
                     self.cues.append({
@@ -1287,6 +1307,9 @@ class Kramer:
                         self._verifyAttachedSigs(
                             msg=msg, senderId=senderId, kever=kever, kwa=kwa)
 
+                    if not persist:
+                        return msg
+
                     # Create cache and accept
                     mcr = MsgCacheRecord(
                         mdt=mdts, d=d, ml=ml, pml=pml,
@@ -1301,6 +1324,9 @@ class Kramer:
 
                     if not sigResult.verified:
                         return None
+
+                    if not persist:
+                        return msg
 
                     # Create cache and accept
                     mcr = MsgCacheRecord(
@@ -1317,6 +1343,11 @@ class Kramer:
                     if not sigResult.verified:
                         return None  # no sigs verified at all
 
+                    sigIndices = [sig.index for sig in sigResult.sigers]
+                    satisfied = kever.tholder and kever.tholder.satisfy(indices=sigIndices)
+                    if not persist:
+                        return msg if satisfied else None
+
                     # Create cache entry (at least one sig verified)
                     mcr = MsgCacheRecord(
                         mdt=mdts, d=d, ml=ml, pml=pml,
@@ -1324,9 +1355,7 @@ class Kramer:
                     self.db.kramMSGC.pin(key, mcr)
 
                     # Check if threshold is immediately satisfied
-                    sigIndices = [sig.index for sig in sigResult.sigers]
-
-                    if kever.tholder and kever.tholder.satisfy(indices=sigIndices):
+                    if satisfied:
                         return msg
 
                     # Threshold not met, store partials for accumulation

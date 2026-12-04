@@ -547,13 +547,14 @@ class Exchanger:
 
         return stored
 
-    def processEscrowPartialSigned(self):
-        """ Process escrow of partially signed messages"""
+    def processEscrowPartialSigned(self, *, said=None):
+        """Process all partially signed escrow entries or one selected SAID."""
         self._replayEscrowType(
             escrow=self.hby.db.epse,
             dater=self.hby.db.epsd,
             timeout=self.TimeoutPSE,
             label="partially signed",
+            said=said,
         )
 
     def processEscrowMissingSchema(self):
@@ -566,9 +567,13 @@ class Exchanger:
         )
 
     def _replayEscrowType(self, escrow, dater, label, timeout=None,
-                          absolute=False):
-        """Replay every exchange in one specified escrow category."""
-        for escrowKeys, serder in escrow.getTopItemIter():
+                          absolute=False, *, said=None):
+        """Replay the entries in one escrow category, optionally for one SAID."""
+        entries = (escrow.getTopItemIter() if said is None
+                   else (((said,), escrow.get(keys=(said,))),))
+        for escrowKeys, serder in entries:
+            if serder is None:
+                continue
             dig = escrowKeys[0]
             dateKeys = (dig,) if absolute else escrowKeys
             if self.hby.db.exns.get(keys=(dig,)) is not None:
@@ -593,6 +598,12 @@ class Exchanger:
                 dte = escrowedAt.datetime
                 stale = dtnow > dte if absolute else (
                     dtnow - dte) > datetime.timedelta(seconds=timeout)
+                if escrow is self.hby.db.epse:
+                    checkExpiry = getattr(self.routes.get(serder.route), "proofEscrowExpired", None)
+                    if checkExpiry is not None:
+                        expired = checkExpiry(dig, now=dtnow)
+                        if expired is not None:
+                            stale = expired
                 if stale:
                     # escrow stale so raise ValidationError which unescrows below
                     raise ValidationError("Stale exn event escrow "

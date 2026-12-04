@@ -39,6 +39,10 @@ from . import messaging, scheming
 logger = help.ogler.getLogger()
 
 
+class MissingBlindError(UnverifiedBlindError):
+    """An anchored update needs an as-yet undisclosed blind."""
+
+
 RegStateRecord = namedtuple("RegStateRecord",
                             "regid issuer said sn ilk acdc state stamp "
                             "binding anchors")
@@ -441,6 +445,15 @@ def vetUpdate(bup, rip):
     return _validateUpdate(bup, regid=vetRip(rip).said).serder
 
 
+def loadBlindProofs(bsqs, bsss):
+    """Decode parsed BlindState and BoundState attachment groups."""
+    proofs = []
+    for clan, groups in ((BlindState, bsqs), (BoundState, bsss)):
+        for group in groups or ():
+            proofs.append(Blinder(clan=clan, qb64=b''.join(item.qb64b for item in group)))
+    return proofs
+
+
 def vetBlind(blinder, *, blid):
     """Verify a disclosed blinded-state attribute block against the BLID
     anchored by a blindable update (bup) event, by recomputing the BLID over
@@ -729,9 +742,9 @@ def vetBinds(rip, updates=None, *, db, blinders, target, controller=None,
         matches = [blinder for blinder in blinders
                    if blinder.said == update.sad['b']]
 
-        # Missing or duplicate disclosures cannot prove this update.
         if len(matches) != 1:
-            raise UnverifiedBlindError(
+            error = UnverifiedBlindError if matches else MissingBlindError
+            raise error(
                 f"Registry update {update.said} requires exactly one disclosure "
                 f"for blid={update.sad['b']}.")
 
