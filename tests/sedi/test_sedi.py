@@ -8159,7 +8159,11 @@ def test_bulk_anchor_update():
 
     assert len(siter.leaves) == 32
     for leafer, leaf in zip(sueLeafers, siter.leaves.values()):
-        assert leafer.qb64 == encodeB64(leaf.limb)
+        assert leafer.qb64b == encodeB64(leaf.limb)
+
+    root = siter.root.said.qb64
+    assert root == 'EIpdAGFYjs1VQ8HRFW36wT4tIKhxGFJ-8J8zIpiYdzjw'
+
 
     """Done Test"""
 
