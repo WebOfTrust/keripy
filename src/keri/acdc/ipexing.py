@@ -747,7 +747,8 @@ class IpexHandler:
                     pending = self.auxiliary.grants.get(serder.said)
                     if pending is not None and helping.nowUTC() > pending.deadline:
                         return False
-                    blinders = self.auxiliary.issuerBlinders(serder)
+                    store = self.rgy.store if pending is not None else None
+                    blinders = self.auxiliary.issuerBlinders(serder, store=store)
                     for said, nest in grantNodes.items():
                         parsed = nest if isinstance(nest, dict) else vars(nest)
                         if parsed["serder"].regid:
@@ -844,8 +845,7 @@ class IpexHandler:
                         deadline = helping.nowUTC() + self.auxiliary.grantProofTimeout
                     else:
                         deadline = pending.deadline
-                    self.auxiliary.grants[serder.said] = auxing.PendingGrant(
-                        serder, tuple(nests), deadline)
+                    self.auxiliary.grants[serder.said] = auxing.PendingGrant(serder, tuple(nests), deadline)
                     raise pendingProof
 
                 # The grant is accepted, so keep what each disclosed node's registry
@@ -2339,13 +2339,15 @@ def grant(hab, recp, message, origin=None, artifacts=None, agree=None,
     return serder, atc
 
 
-def admit(hab, message, grant, recp=None, dt=None, kind=None, gvrsn=None, *, blinders=()):
+def admit(hab, message, grant, recp=None, dt=None, kind=None, gvrsn=None, *,
+          blinders=(), returnStates=False):
     """Create a signed V2 IPEX ``admit`` exchange.
 
     A Grant with disclosures must be locally accepted. Verify each disclosed
     issuer registry against the local TEL before signing, and require issued
-    state for newly issued credentials. For presentations the caller chooses
-    whether to admit the verified state.
+    state for newly issued credentials. The local TEL must include updates
+    disclosed in a retained unblind reply. For presentations the caller
+    chooses whether to admit the verified state.
 
     Parameters:
         hab (Hab): Habitat creating and signing the exchange.
@@ -2359,10 +2361,14 @@ def admit(hab, message, grant, recp=None, dt=None, kind=None, gvrsn=None, *, bli
         blinders (Iterable[Blinder]): Locally unblinded registry state blocks,
             for example after in-band or out-of-band key agreement. Received
             auxiliary unblinding replies supply their proofs automatically.
+        returnStates (bool): Include the final verified registry states in the
+            result, keyed by disclosed ACDC SAID.
 
     Returns:
-        tuple[Serder, bytearray]: Outer exchange serder and detached attachment
-            bytes for the signed V2 stream.
+        tuple: Outer exchange serder and detached attachment bytes. When
+            ``returnStates`` is True, the third item is a dict of ACDC SAIDs to
+            RegStateRecords verified against the local TEL and KEL. A newer
+            update verified using auxiliary proof determines the returned state.
     """
     if not grant.ked.get("ri", ""):
         raise ValueError("prior exchange has no explicit receiver")
@@ -2371,44 +2377,37 @@ def admit(hab, message, grant, recp=None, dt=None, kind=None, gvrsn=None, *, bli
     if recp is not None and recp != grant.ked["i"]:
         raise ValueError("recp does not match prior exchange sender")
 
-    # Retrieve the Grant's origins
+    states = {}
+
     origins = grant.ked["a"].get("o")
     if origins:
         blinders = tuple(blinders)
-
-        # Validate blinders 
         if any(not isinstance(proof, Blinder) for proof in blinders):
             raise ValidationError("Admit blinders must be Blinder instances")
-        
-        # Retrieve Auxiliary Handler if and Exchanger if present
+
+        # Give a pending Grant a chance to use the available auxiliary proofs.
         auxiliary = getattr(hab.kvy.queryHandler, "__self__", None)
-        exc = None
-        if isinstance(auxiliary, auxing.AuxiliaryHandler):
-            exc = auxiliary.exc
+        handler = None
+        if isinstance(auxiliary, auxing.AuxiliaryHandler) and auxiliary.exc is not None:
+            handler = auxiliary.exc.routes["/ipex/grant"]
             auxiliary.retryGrant(grant, blinders=blinders)
+            store = handler.rgy.store if handler.rgy is not None else None
+            try:
+                supplemental = auxiliary.issuerBlinders(grant, extra=blinders, store=store)
+            except MissingChainError as ex:
+                raise ValidationError(str(ex)) from ex
 
-        # Retrieve the accepted Grant
+        # Use the accepted Grant's disclosures to verify the current registry states.
         stored = hab.db.exns.get(keys=(grant.said,))
-
-        # If the Grant is none or the data does not match, raise error
         if stored is None or stored.raw != grant.raw:
             raise ValidationError("Admit requires a locally accepted Grant and its disclosed credentials")
-        
-        # Load the nested substreams from the Grant
+
         nests = loadParsedNestedSubstreams(hab, grant.said)
         if not nests or not nests[0].serder.compare(origins[0]):
             raise ValidationError("Admit requires the Grant's disclosed credentials")
-        
-        # Retrieve the handler
-        handler = exc.routes["/ipex/grant"] if exc is not None else None
+
         origin = nests[0].serder
-
-        # Check if it is an issuance
         issuance = origin.israid == grant.pre and origin.iseaid == hab.pre
-        if handler is not None:
-            supplemental = auxiliary.issuerBlinders(grant, extra=blinders)
-
-        # For each nested credential, verify the registry state and ensure it is issued if it is an issuance
         for nest in nests:
             acdc = nest.serder
             if not acdc.regid:
@@ -2423,9 +2422,10 @@ def admit(hab, message, grant, recp=None, dt=None, kind=None, gvrsn=None, *, bli
                     raise ValidationError(f"Admit requires verified state for registry {acdc.regid}") from ex
             if record is None:
                 raise ValidationError(f"Admit requires verified state for registry {acdc.regid}")
-            
+
             if (issuance and acdc.israid == grant.pre and acdc.iseaid == hab.pre and record.state != "issued"):
                 raise InvalidCredentialStateError(f"Admit requires issued state for {acdc.said}")
+            states[acdc.said] = record
 
     receiver = grant.ked["i"]
     xid = grant.said if grant.ilk == Ilks.xip else grant.ked.get("x", "")
@@ -2450,6 +2450,8 @@ def admit(hab, message, grant, recp=None, dt=None, kind=None, gvrsn=None, *, bli
     atc = bytearray(_sign(hab=hab, serder=serder,
                           anchor=grantRequiresAnchor, gvrsn=gvrsn))
     del atc[:serder.size]
+    if returnStates:
+        return serder, atc, states
     return serder, atc
 
 

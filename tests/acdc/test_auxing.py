@@ -12,7 +12,7 @@ from keri import Vrsn_2_0
 from keri.acdc import (IpexHandler, Regery, acdcmap, admit as ipexAdmit,
                        apply as ipexApply, blindate,
                        dhkeQuery, dhkeReply, grant as ipexGrant, loadHandlers,
-                       regeventing, regcept, unblindQuery, unblindReply,
+                       regeventing, regcept, spurn as ipexSpurn, unblindQuery, unblindReply,
                        vetAuxiliary)
 from keri.acdc.auxing import loadAuxiliaryHandlers
 from keri.app import MailboxDirector, openHby
@@ -504,17 +504,56 @@ def test_issuance_admit_waits_for_anchored_state(inBand, proofDelay, monkeypatch
         assert not loadParsedNestedSubstreams(issueeHby, grant.said)[0].bsqs
 
 
+def test_auxiliary_rejects_pending_grant_after_spurn():
+    """A reply to Apply can close the thread while its Grant waits for proof."""
+    with (openHby(name="aux-spurn-pending", version=Vrsn_2_0) as hby,
+          closing(Regery(hby=hby, name=hby.name, temp=True)) as rgy):
+        issuer = hby.makeHab(name="issuer")
+        issuee = hby.makeHab(name="issuee")
+        auxiliary = loadHandlers(hby, hby.exc, Mock(), rgy=rgy)
+
+        # Accept Apply and put its authenticated Grant in the proof wait.
+        rip = regcept(israid=issuer.pre)
+        acdc = acdcmap(israid=issuer.pre, iseaid=issuee.pre, regid=rip.said,
+                       attribute=dict(d="", role="member"))
+        apply, atc = ipexApply(issuee, issuer.pre, "Request issuance",
+                                     modifiers=dict(dp=[[[acdc.sad["s"]["$id"], "/", [""]]]]))
+        hby.psr.parseOneBare(ims=bytearray(apply.raw) + atc, framed=False)
+        grant, atc = ipexGrant(issuer, issuee.pre, "Issue", origin=acdc, apply=apply)
+        hby.psr.parseOneBare(ims=bytearray(grant.raw) + atc, framed=False)
+        assert grant.said in auxiliary.grants
+
+        # Build a query while Apply is unanswered, then close the thread with Spurn.
+        keys = {rip.said: _publicKeys(1)[0]}
+        request, requestAtc = dhkeQuery(issuer, grant, keys)
+        spurn, atc = ipexSpurn(issuer, "Cancel issuance", apply)
+        hby.psr.parseOneBare(ims=bytearray(spurn.raw) + atc, framed=False)
+        assert hby.db.erpy.get(keys=(apply.said,)).qb64 == spurn.said
+        assert hby.db.epse.get(keys=(grant.said,)) is not None
+
+        # Refuse new and incoming queries before the escrow sweep removes the Grant.
+        with pytest.raises(ValidationError, match="locally verified Grant context"):
+            dhkeQuery(issuer, grant, keys)
+        with pytest.raises(ValidationError, match="requires one live Grant"):
+            hby.psr.parseOneBare(ims=bytearray(request.raw) + requestAtc, framed=False)
+
+
 def test_presentation_admit_uses_newer_registry_proof():
+    """Accept a pending Grant after the auxiliary proof verifies the current state."""
     with (openHby(name="aux-presentation-sender", version=Vrsn_2_0) as senderHby,
           openHby(name="aux-presentation-verifier", version=Vrsn_2_0) as verifierHby,
           closing(Regery(hby=senderHby, name=senderHby.name, temp=True)) as senderRgy,
           closing(Regery(hby=verifierHby, name=verifierHby.name, temp=True)) as verifierRgy):
+        
+        # Create Habs for sender and verifier
         sender = senderHby.makeHab(name="sender")
         verifier = verifierHby.makeHab(name="verifier")
+        
+        # Load handlers for both
         senderAux = loadHandlers(senderHby, senderHby.exc, Mock(), rgy=senderRgy)
         verifierAux = loadHandlers(verifierHby, verifierHby.exc, Mock(), rgy=verifierRgy)
 
-        # Anchor the credential's original issued state and accept it in the sender's TEL.
+        # Anchor the issued update and give both peers the initial registry history.
         rip = regcept(israid=sender.pre)
         acdc = acdcmap(israid=sender.pre, iseaid=sender.pre, regid=rip.said,
                        attribute=dict(d="", role="member"))
@@ -522,49 +561,151 @@ def test_presentation_admit_uses_newer_registry_proof():
         first = blindate(regid=rip.said, prior=rip.said, blid=issued.said, sn=1)
         sender.interact(data=[dict(i=rip.said, s=event.sad["n"], d=event.said)
                               for event in (rip, first)])
-        senderRgy.store.accept(rip.said, 0, rip)
-        senderRgy.store.accept(rip.said, 1, first)
+        
+        # Ingest the registry history into both
+        for rgy in (senderRgy, verifierRgy):
+            rgy.store.accept(rip.said, 0, rip)
+            rgy.store.accept(rip.said, 1, first)
+        verifierHby.psr.parse(ims=bytearray(sender.replay()))
 
         # Send an Apply and answer it with a Grant carrying the original issued-state proof.
-        application, atc = ipexApply(verifier, sender.pre, "Present credential",
+        apply, atc = ipexApply(verifier, sender.pre, "Present credential",
                                      modifiers=dict(dp=[[[acdc.sad["s"]["$id"], "/", [""]]]]))
         senderHby.psr.parse(ims=bytearray(verifier.replay()))
         for hby in (senderHby, verifierHby):
-            hby.psr.parseOneBare(ims=bytearray(application.raw) + atc, framed=False)
+            hby.psr.parseOneBare(ims=bytearray(apply.raw) + atc, framed=False)
+        
+        # Build the Grant and have the sender parse it
         artifact = sender.endorse(acdc, bonds=[issued.data], gvrsn=Vrsn_2_0)
-        grant, atc = ipexGrant(sender, verifier.pre, "Present", origin=artifact,
-                               apply=application)
-        senderHby.psr.parseOneBare(ims=bytearray(grant.raw) + atc, framed=False)
+        grant, grantAtc = ipexGrant(sender, verifier.pre, "Present", origin=artifact, apply=apply)
+        senderHby.psr.parseOneBare(ims=bytearray(grant.raw) + grantAtc, framed=False)
         assert senderHby.db.exns.get(keys=(grant.said,)) is not None
 
-        # The verifier sees a newer revocation commitment and needs its proof before Admit.
+        # Revoke the acdc before the verifier receives the Grant.
         updated = Blinder.blind(sn=2, acdc=acdc.said, state="revoked")
         latest = blindate(regid=rip.said, prior=first.said, blid=updated.said, sn=2)
         sender.interact(data=[dict(i=rip.said, s="2", d=latest.said)])
+
+        # Verifier ingests the latest registry state and tries to accept the Grant
         verifierHby.psr.parse(ims=bytearray(sender.replay()))
-        for sn, event in enumerate((rip, first, latest)):
-            verifierRgy.store.accept(rip.said, sn, event)
-        verifierHby.psr.parseOneBare(ims=bytearray(grant.raw) + atc, framed=False)
+        verifierRgy.store.accept(rip.said, 2, latest)
+        verifierHby.psr.parseOneBare(ims=bytearray(grant.raw) + grantAtc, framed=False)
+
+        # Assert the Grant is pending because the verifier has not yet 
+        # received the proof for the latest state, so the verifier cannot send
+        # an Admit until the proof is received
         assert grant.said in verifierAux.grants
         with pytest.raises(ValidationError, match="locally accepted Grant"):
             ipexAdmit(verifier, "Incomplete presentation", grant)
 
-        # Request disclosure of the newer event using the Apply SAID as the exchange ID.
-        query, atc = unblindQuery(verifier, grant, {rip.said: [latest]})
-        assert query.ked["q"]["x"] == application.said
-        senderHby.psr.parseOneBare(ims=bytearray(query.raw) + atc, framed=False)
-        _, nests = senderAux.requests[(application.said, "/ipex/unblind")]
-        reply, atc = unblindReply(sender, grant, query, {rip.said: [latest.said]},
-                                  [updated], requestNests=nests)
+        # Request the disclosure and deliver the signed reply to the sender.
+        events = {rip.said: [latest]}
+        request, atc = unblindQuery(verifier, grant, events)
+        assert request.ked["q"]["x"] == apply.said
+        
+        # Parse the request and build the reply
+        senderHby.psr.parseOneBare(ims=bytearray(request.raw) + atc, framed=False)
+        _, nests = senderAux.requests[(apply.said, "/ipex/unblind")]
+        reply, atc = unblindReply(sender, grant, request, events, [updated], requestNests=nests)
+        
+        # Verifier parses the reply
         verifierHby.psr.parseOneBare(ims=bytearray(reply.raw) + atc, framed=False)
 
-        # A presentation acknowledges verified state. Its acceptance policy is external.
-        admit, _ = ipexAdmit(verifier, "Verified the presentation", grant)
+        # The proof allows Grant acceptance and supplies the state returned with Admit.
+        admit, _, states = ipexAdmit(verifier, "Verified the presentation", grant, returnStates=True)
         assert admit.ked["p"] == grant.said
-
-        # Check that Admit records the newer state and retains the original Grant proof.
-        state = verifierHby.db.exrs.get(keys=(grant.said, acdc.said))
+        
+        # Assert that the final state of the acdc is the latest revoked state
+        # and not the one from the Grant snapshot, which was the issued state
+        state = states[acdc.said]
         assert state.said == latest.said and state.state == "revoked"
+        snapshot = verifierHby.db.exrs.get(keys=(grant.said, acdc.said))
+        assert snapshot.said == latest.said and snapshot.state == "revoked"
+        assert len(loadParsedNestedSubstreams(verifierHby, grant.said)[0].bsqs) == 1
+
+
+def test_presentation_admit_returns_newer_state_after_grant_acceptance():
+    """Return the newer state while keeping the original Grant snapshot."""
+    with (openHby(name="aux-presentation-refresh-sender", version=Vrsn_2_0) as senderHby,
+          openHby(name="aux-presentation-refresh-verifier", version=Vrsn_2_0) as verifierHby,
+          closing(Regery(hby=senderHby, name=senderHby.name, temp=True)) as senderRgy,
+          closing(Regery(hby=verifierHby, name=verifierHby.name, temp=True)) as verifierRgy):
+        sender = senderHby.makeHab(name="sender")
+        verifier = verifierHby.makeHab(name="verifier")
+        senderAux = loadHandlers(senderHby, senderHby.exc, Mock(), rgy=senderRgy)
+        loadHandlers(verifierHby, verifierHby.exc, Mock(), rgy=verifierRgy)
+
+        # Anchor the issued update and give both peers the initial registry history.
+        rip = regcept(israid=sender.pre)
+        acdc = acdcmap(israid=sender.pre, iseaid=sender.pre, regid=rip.said,
+                       attribute=dict(d="", role="member"))
+        issued = Blinder.blind(sn=1, acdc=acdc.said, state="issued")
+        first = blindate(regid=rip.said, prior=rip.said, blid=issued.said, sn=1)
+        sender.interact(data=[dict(i=rip.said, s=event.sad["n"], d=event.said)
+                              for event in (rip, first)])
+        
+        # Both peers ingest the registry history
+        for rgy in (senderRgy, verifierRgy):
+            rgy.store.accept(rip.said, 0, rip)
+            rgy.store.accept(rip.said, 1, first)
+        
+        # Both ingest the other's KEL
+        verifierHby.psr.parse(ims=bytearray(sender.replay()))
+        senderHby.psr.parse(ims=bytearray(verifier.replay()))
+
+        # Send an Apply
+        apply, atc = ipexApply(verifier, sender.pre, "Present credential",
+                                     modifiers=dict(dp=[[[acdc.sad["s"]["$id"], "/", [""]]]]))
+        
+        # Both peers parse the Apply
+        for hby in (senderHby, verifierHby):
+            hby.psr.parseOneBare(ims=bytearray(apply.raw) + atc, framed=False)
+        
+        # Build the Grant
+        artifact = sender.endorse(acdc, bonds=[issued.data], gvrsn=Vrsn_2_0)
+        grant, grantAtc = ipexGrant(sender, verifier.pre, "Present", origin=artifact, apply=apply)
+        
+        # Both peers parse the Grant
+        for hby in (senderHby, verifierHby):
+            hby.psr.parseOneBare(ims=bytearray(grant.raw) + grantAtc, framed=False)
+            assert hby.db.exns.get(keys=(grant.said,)) is not None
+        
+        # Assert the current state of the acdc based on the Grant
+        snapshotKey = (grant.said, acdc.said)
+        snapshot = verifierHby.db.exrs.get(keys=snapshotKey)
+        assert snapshot.said == first.said and snapshot.state == "issued"
+
+        # Revoke the acdc after the Grant has been accepted
+        updated = Blinder.blind(sn=2, acdc=acdc.said, state="revoked")
+        latest = blindate(regid=rip.said, prior=first.said, blid=updated.said, sn=2)
+        sender.interact(data=[dict(i=rip.said, s="2", d=latest.said)])
+
+        # Learn the anchor and request the disclosure before importing the update.
+        verifierHby.psr.parse(ims=bytearray(sender.replay()))
+
+        # Request the disclosure and deliver the signed reply to the verifier.
+        events = {rip.said: [latest]}
+        request, atc = unblindQuery(verifier, grant, events)
+        assert request.ked["q"]["x"] == apply.said
+        senderHby.psr.parseOneBare(ims=bytearray(request.raw) + atc, framed=False)
+        _, nests = senderAux.requests[(apply.said, "/ipex/unblind")]
+        reply, atc = unblindReply(sender, grant, request, events, [updated],
+                                  requestNests=nests)
+        verifierHby.psr.parseOneBare(ims=bytearray(reply.raw) + atc, framed=False)
+
+        # A valid disclosure for sequence two cannot authorize Admit at sequence one.
+        assert verifierRgy.store.headEvent(rip.said).said == first.said
+        with pytest.raises(ValidationError, match=f"missing local TEL update {latest.said}"):
+            ipexAdmit(verifier, "Incomplete presentation", grant, returnStates=True)
+
+        # Import the update and reuse the reply to verify revocation.
+        verifierRgy.store.accept(rip.said, 2, latest)
+        admit, _, states = ipexAdmit(verifier, "Verified the presentation", grant,
+                                     returnStates=True)
+        assert admit.ked["p"] == grant.said
+        state = states[acdc.said]
+        assert state.said == latest.said and state.state == "revoked"
+        assert verifierHby.db.exrs.get(keys=snapshotKey) == snapshot
         assert len(loadParsedNestedSubstreams(verifierHby, grant.said)[0].bsqs) == 1
 
 

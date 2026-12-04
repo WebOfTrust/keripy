@@ -13,9 +13,9 @@ from collections import namedtuple
 from collections.abc import Mapping
 
 from .. import Kinds, Protocols, Vrsn_2_0
-from ..core import Blinder, Matter, MtrDex, Saider, query, reply
+from ..core import Blinder, Matter, MtrDex, Number, Saider, query, reply
 from ..help import helping
-from ..kering import (ConfigurationError, Ilks, MissingSenderKeyStateError,
+from ..kering import (ConfigurationError, Ilks, MissingChainError, MissingSenderKeyStateError,
                       MissingSignatureError, ValidationError)
 from ..peer.exchanging import (ExchangeMessageTimeWindow, loadParsedNestedSubstreams,
                                serializeParsedSubstream, verifyAttachments)
@@ -68,6 +68,14 @@ def clearAuxiliary(hby, grant):
         handler.clear(grant)
 
 
+def _pendingGrantCanRespond(db, pending, now):
+    """Check the proof deadline and whether the predecessor can still be answered."""
+    if pending is None or now > pending.deadline:
+        return False
+    prior = pending.grant.ked.get("p")
+    return not prior or db.erpy.get(keys=(prior,)) is None
+
+
 def _grantContext(hby, grant):
     """Load the registry context authorized by a live IPEX Grant.
 
@@ -97,7 +105,7 @@ def _grantContext(hby, grant):
         handler = getattr(hby.kvy.queryHandler, "__self__", None)
         if isinstance(handler, AuxiliaryHandler):
             pending = handler.grants.get(grant.said)
-            if pending is not None and helping.nowUTC() <= pending.deadline:
+            if _pendingGrantCanRespond(hby.db, pending, helping.nowUTC()):
                 stored, nests = pending.grant, pending.nests
     if stored is None or stored.raw != grant.raw:
         raise ValidationError("auxiliary messages require a locally verified Grant context")
@@ -376,11 +384,6 @@ def _vetDhkeGrant(grant, registries, origin, selected):
             issued registry is omitted.
     """
 
-    # Require that every registry selected for DHKE is disclosed by the Grant
-    if not set(selected).issubset(registries):
-        raise ValidationError("DHKE names a registry outside the Grant")
-
-    # Validate the Grant's direct issuance relationship between the origin and the Issuee
     issuee = grant.ked["ri"]
     if origin.israid != grant.pre or origin.iseaid != issuee:
         raise ValidationError("DHKE requires a direct issuance Grant")
@@ -390,10 +393,11 @@ def _vetDhkeGrant(grant, registries, origin, selected):
         regid for regid, acdcs in registries.items()
         if any(acdc.israid == grant.pre and acdc.iseaid == issuee for acdc in acdcs)
     }
-    if not set(selected).issubset(issued):
+    selected = selected.keys()
+    if selected - issued:
         raise ValidationError(
             "DHKE includes a registry outside the direct issuance DAG")
-    if set(selected) != issued:
+    if issued - selected:
         raise ValidationError(
             "DHKE must include every registry in the direct issuance DAG")
 
@@ -479,8 +483,8 @@ def vetAuxiliary(hby, serder, grant, request=None, *, nests=None,
         if request.ked.get("r") != route:
             raise ValidationError("auxiliary reply route does not match its query")
         requested = _vetPayload(request, grant, context)
-        requestNests = tuple(requestNests or ())
 
+    requestNests = tuple(requestNests or ())
     if proofs is not None and (bsqs or bsss):
         raise ValidationError("supply either parsed or decoded state disclosures")
     if route == DHKE_ROUTE:
@@ -494,7 +498,6 @@ def vetAuxiliary(hby, serder, grant, request=None, *, nests=None,
         raise ValidationError("unblind queries attach events, not state disclosures")
     if not isQuery and nests:
         raise ValidationError("unblind replies attach state disclosures, not registry events")
-    requestNests = tuple(requestNests or ())
     if _nestedEventSaids(requestNests) != requested:
         raise ValidationError("unblind query attachments do not match the requested events")
     if not isQuery:
@@ -551,8 +554,8 @@ class AuxiliaryHandler:
         kvy.queryHandler = self.processQuery
         kvy.ephemeralRoutes = tuple(dict.fromkeys((*kvy.ephemeralRoutes, *routes)))
 
-    def issuerBlinders(self, grant, *, extra=()):
-        """Collect state proofs for Grant verification.
+    def issuerBlinders(self, grant, *, extra=(), store=None):
+        """Collect supplemental state proofs for Grant or Admit verification.
 
         Proofs from an unblind reply, the current Grant retry, and the caller
         are combined by BLID. Later sources take precedence on a match.
@@ -560,17 +563,37 @@ class AuxiliaryHandler:
         Parameters:
             grant (SerderKERI): Grant whose proofs to collect.
             extra (Iterable[Blinder]): Additional proofs supplied by the caller.
+            store (RegistryStore | None): When provided, require the updates
+                disclosed by the unblind reply to be in the accepted TEL.
 
         Returns:
             Iterable[Blinder]: One available disclosure per BLID.
+
+        Raises:
+            MissingChainError: If the supplied store lacks a disclosed update.
         """
+        key = (_grantXid(grant), UNBLIND_ROUTE)
+        reply = self.replies.get(key)
 
-        # Retrieve the reply and proofs for that Grant
-        reply = self.replies.get((_grantXid(grant), UNBLIND_ROUTE))
+        if reply is not None and store is not None:
+            disclosed = reply[0].ked["a"]["re"]
+            _, nests = self.requests[key]
+            # A reply may disclose only a subset of the queried updates.
+            for nest in nests:
+                event = nest["serder"] if isinstance(nest, Mapping) else nest.serder
+                regid = event.regid
+                if event.said not in disclosed.get(regid, ()):
+                    continue
+                sn = Number(numh=event.sad["n"]).num
+                head = store.headEvent(regid)
+                accepted = store.seqEvent(regid, sn) if head is not None else None
+                if (accepted is None or accepted.said != event.said
+                        or sn > Number(numh=head.sad["n"]).num):
+                    raise MissingChainError(
+                        f"missing local TEL update {event.said} at sequence {sn} for registry {regid}")
+
         proofs = {proof.said: proof for proof in reply[1]} if reply else {}
-
-        for proof in self.blinders.get(grant.said, ()):
-            proofs[proof.said] = proof
+        proofs.update((proof.said, proof) for proof in self.blinders.get(grant.said, ()))
         proofs.update((proof.said, proof) for proof in extra)
         return proofs.values()
 
@@ -714,7 +737,8 @@ class AuxiliaryHandler:
         self.pruneGrants()
         now = helping.nowUTC()
         grants = [pending.grant for said, pending in self.grants.items()
-                  if now <= pending.deadline and _grantXid(pending.grant) == xid
+                  if _grantXid(pending.grant) == xid
+                  and _pendingGrantCanRespond(db, pending, now)
                   and db.erpy.get(keys=(said,)) is None]
         if len(grants) != 1:
             raise ValidationError(f"auxiliary message requires one live Grant for exchange {xid}")
