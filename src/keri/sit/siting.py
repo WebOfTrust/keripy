@@ -10,8 +10,9 @@ import math
 from collections import deque
 
 from .. import Versionage, InvalidCodeError
-from ..core import (MtrDex, DigDex, Noncer, Tagger, Number,
-                    Tabs, FullNode, FullLeaf, Nodage, Leafage)
+from ..core import (MtrDex, DigDex, Noncer, Tagger, Number, Truther, Structor,
+                    Tabs, FullNode, FullLeaf, Nodage, Leafage, Proofage, Treeage,
+                    PartNode, PartLeaf, Infoage)
 
 
 from .parting import Partage
@@ -173,8 +174,8 @@ class Siter:
                             span = 1 is MSb of limb
                             span = 256 is LSb of limb
         """
-        if span <= 0:
-            raise ValueError(f"Invalid {span=} <= 0>")
+        if span <= 0 or span > MaxSpan:
+            raise ValueError(f"Invalid span, not 0<{span=}<={MaxSpan}")
 
         return True if (limb >> (MaxSpan - span) & 1) else False
 
@@ -217,8 +218,8 @@ class Siter:
                             span = 1 is MSb of limb
                             span = 256 is LSb of limb
         """
-        if span < 0:
-            raise ValueError(f"Invalid {span=} <= 0>")
+        if span < 0 or span >= MaxSpan:
+            raise ValueError(f"Invalid twig span, not 0<={span=}<{MaxSpan}")
         elif span == 0:  # root so empty twig
             return None
         mask = ((1 << span) - 1)
@@ -371,7 +372,44 @@ class Siter:
 
 
     @staticmethod
-    def verify(proof, kind=True, root=None, leaf=None):
+    def fullize(part, tuid, code):
+        """Populates and saidifys an appropriate FullNode or FullLeaf derived
+        from part where part is respectively a PartNode or PartLeaf
+
+        Returns::
+            full (FullNode|FullLeaf): instance where said is computed
+                    from full tabbed namedtuple (typed attribute block) as derived
+                    from part with code
+
+        Parameters::
+            part (PartNode|PartLeaf): instance with Matter instance field values
+            tuid (str): qb64 of tree wide tuid
+            code (str): tree wide digest code for computing said digest
+        """
+        if isinstance(part, PartNode):
+            full = FullNode(tab=Tagger(tag=Tabs.node),
+                            tuid=Noncer(nonce=tuid),
+                            said=Noncer(nonce=""),
+                            span=part.span,
+                            limb=part.limb,
+                            left=part.left,
+                            right=part.right)
+
+        elif isinstance(part, PartLeaf):
+            full = FullLeaf(tab=Tagger(tag=Tabs.leaf),
+                            tuid=Noncer(nonce=tuid),
+                            said=Noncer(nonce=""),
+                            span=part.span,
+                            limb=part.limb)
+
+        else:
+            raise ValueError(f"Unrecognized {part=} class")
+
+        return Siter.saidify(full, code=code)
+
+
+    @staticmethod
+    def verify(proof, kind=None, root=None, leaf=None, tuid=None):
         """verify proof (inclusion/exclusion) with root said for leaf
 
         Returns::
@@ -379,13 +417,16 @@ class Siter:
                                  False if proof does not verify as kind for leaf
                                  None if problem with proof verification
         Parameters::
-            proof (iterable[FullNode|FullLeaf]): of parts of branch from
-                    root down to bottom.
-            kind (bool): of proof True means inclusion False meams exclusion
+            proof (iterable[FullNode|FullLeaf|PartNode|PartLeaf|Proofage]): of
+                parts of branch (full or not) from  root down to bottom.
+                first element of proof may be a Proofage that
+                provides tree wide tuid and digest code as well as proof kind
+            kind (bool|None): of proof True means inclusion False meams exclusion
+                              None means use default or get from proofage if any
             root (Partage|Noncer|Diger|str|None): said polymorphic used to get
                         root saider where:
                     None means assume top node of proof is valid root so root
-                         saider is top.said
+                         saider is top.said or supplied proofage root
                     Noncer then root said is instance.qb64
                     Partage  instance with Matter instance values with root said
                         instance.said.qb64
@@ -400,30 +441,79 @@ class Siter:
                     Partage instance with Matter instance values whose
                         instance.part.limb as leafer
                     str qb64 use to create leafer from Noncer(qb64=leaf)
+            tuid (Noncer|str|None): used to compare tuid's in proof parts
+                    None means assume top node of proof is valid root so root
+                         tuid is tuid or supplied proofage tuid
+                    Noncer then tuid is instance.qb64
+                    str then tuid is in qb64 form
+
 
         FullNode = (tab, tuid, said, span, limb, left, right)
         FullLeaf = (tab, tuid, said, span, limb)
 
         """
-        proof = deque(proof)  # make copy as deque since destructive
+        code = None
 
+        proof = deque(proof)  # make copy as deque since destructive
+        proofage = proof[0]
+        if isinstance(proofage, Proofage):  # use its tuid, code, and kind
+            proof.popleft() # remove proofage from proof
+            tuid = proofage.tuid.qb64
+            root = proofage.root if root is None else root  # prefer arg root
+            kind = proofage.kind.truth if kind is None else kind  # prefer arg kind
+            code = proofage.root.code  # tree wide code from root
+        else:
+            kind = kind if kind is not None else True  # default
+
+        if tuid is not None:  # use provided tuid parameter
+            try:  # tuid from parameter
+                if isinstance(tuid, Noncer):  # tuid is Noncer
+                    tuid = tuid.qb64  # prefer provided tuid
+                elif isinstance(tuid, str):
+                    tuid = Noncer(qb64=tuid).qb64  # force matter check
+                else:
+                    return None  # bad tuid
+            except Exception as ex:  # invalid tuid
+                return None  # bad provided tuid
+
+        # start verification
+        top = proof.popleft()  # top which should be the root
         try:
+            if isinstance(top, PartNode):
+                if not tuid:
+                    return None  # invalid proof with top PartNode but no proofage
+                top = Siter.fullize(part=top, tuid=tuid, code=code)  # computes said
+            else:
+                node = Siter.saidify(full=top, code=code)  # verify top node said
+                if node.said.qb64 != top.said.qb64:
+                    return None  # invalid top node in proof said does not verify
+        except Exception as ex:
+            return None  # bad top
+
+        if not tuid:
+            tuid = top.tuid.qb64
+
+        try:  # rooter provides Noncer instance of proof target root said
             if root is None:  # use top of proof
-                rooter = proof[0].said  # use said from top of proof as rooter
+                rooter = top.said  # use said from top of proof as rooter
+                code = code if code is not None else rooter.code  # prefer proofage
             elif isinstance(root, Noncer):  # rooter is root as Noncer
                 rooter = root
+                code = rooter.code  # prefer provided root
             elif isinstance(root, Partage):  # root.part.said is rooter
                 rooter = root.said
+                code = rooter.code  # prefer provided root
             elif isinstance(root, str):  # rooter is Noncer using root as qb64
                 rooter = Noncer(qb64=root)
+                code = rooter.code  # prefer provided root
             else:
-                return None  # bad leaf
+                return None  # bad root
             if not rooter.nonce:  # empty rooter so bad verify request
                 return None  # bad empty target root
         except Exception as ex:  # invalid rooter maybe empty
             return None  # not provable include nor exclude
 
-        try:
+        try:  # leafer provides Noncer instance of proof target leaf limb
             if leaf is None:  # use bottom of proof
                 leafer = proof[-1].limb  # last always target of proof
             elif isinstance(leaf, Noncer):  # leaf is leafer
@@ -436,28 +526,27 @@ class Siter:
                 return None  # bad leaf
             if not leafer.nonce:  # empty leafer so bad verify request
                 return None  # bad empty target leaf
+            if leafer.code != code:
+                return None  # bad code not match tree wide
         except Exception as ex:  # invalid leafer maybe empty
             return None  # not provable include nor exclude
 
-        # rooter provides Noncer instance of proof target root said
-        # leafer provides Noncer instance of proof target leaf limb
 
-        # start verification
-        top = proof.popleft()  # full of top which should be the root
         if top.span.num != 0:
-            return None  # invalid top as root node in proof
+            return None  # invalid top as root node in proof must have span 0
 
-        full = Siter.saidify(full=top)  # verify top node said
-        if full.said.qb64 != top.said.qb64:
-            return None  # invalid top node in proof said does not verify
+        if not tuid:  # no proofage so use tops tuid
+            tuid = top.tuid.qb64  # all full parts must use same tuid
 
         if top.said.qb64 != rooter.qb64:
             return None  # mismatch between target and proof roots
-
-        return Siter._verify(proof, kind, top, leafer)
+        try:
+            return Siter._verify(proof, kind, top, leafer, tuid, code)
+        except Exception as ex:
+            return None  # bad proof
 
     @staticmethod
-    def _verify(proof, kind, node, leafer):
+    def _verify(proof, kind, node, leafer, tuid, code):
         """Recursive descent of proof or kind with target leafer
 
         Returns::
@@ -472,17 +561,23 @@ class Siter:
             kind (bool): of proof True means inclusion False meams exclusion
             node (FullNode): current node
             leafer(Noncer): instance of target leaf said
+            tuid (str): qb64 value of tree wide tuid
+            code (str): qb64 value of tree wide digest code
+
 
         FullNode = (tab, tuid, said, span, limb, left, right)
         FullLeaf = (tab, tuid, said, span, limb)
         """
         # get childer on side of node that matches limb of leafer
-        if Siter.rightAtSpanInt(leafer.num, node.span.num + 1):  # go right
-            # get child on right side
-            childer = node.right   # empty or leaf saider or node saider
-        else:  # go left
-            # get child on left side
-            childer = node.left  # empty or leaf saider or node saider
+        try:
+            if Siter.rightAtSpanInt(leafer.num, node.span.num + 1):  # go right
+                # get child on right side
+                childer = node.right   # empty or leaf saider or node saider
+            else:  # go left
+                # get child on left side
+                childer = node.left  # empty or leaf saider or node saider
+        except ValueError as ex:
+            return None  # badly formed Node or Limb span
 
         if not proof:  # no target or child remaining so bad proof
             return None
@@ -493,11 +588,15 @@ class Siter:
             if not proof:  # missing last so bad proof
                 return None
             last = proof.popleft()
-            full = Siter.saidify(full=last)  # verify last said
+            if last.tuid.qb64 != tuid:
+                return None  # bad proof
+            full = Siter.saidify(full=last, code=code)  # verify last said
             if full.said.qb64 != last.said.qb64:  # last said  does not verify
                 return None  # bad last so bad proof
             if last.limb.qb64 != leafer.qb64:  # last not match target
                 return None  # bad proof
+            if full.limb.code != code:
+                return None  # mismatch code with tree wide code
 
             if kind:  # inclusion
                 return False   # invalid inclusion when empty child of root
@@ -505,9 +604,18 @@ class Siter:
                 return True  # valid exclusion when empty child of root
 
         child = proof.popleft()
-        full = Siter.saidify(full=child)  # verify child said
-        if full.said.qb64 != child.said.qb64:
-            return None  # invalid child in proof, said does not verify
+        if isinstance(child, (PartNode, PartLeaf)):
+            child = Siter.fullize(part=child, tuid=tuid, code=code)  # computes said
+        else:
+            full = Siter.saidify(full=child, code=code)  # verify child said
+            if full.said.qb64 != child.said.qb64:
+                return None  # invalid child in proof, said does not verify
+
+        if child.tuid.qb64 != tuid:
+            return None  # bad proof
+
+        if child.limb.code != code:
+            return None  # mismatch code with tree wide code
 
         if child.said.qb64 != childer.qb64:  # bad link down tree
             # node's child said given by childer does not match said of child
@@ -519,9 +627,18 @@ class Siter:
                 if not proof:  # missing last so bad proof
                     return None
                 last = proof.popleft()
-                full = Siter.saidify(full=last)  # verify last said
-                if full.said.qb64 != last.said.qb64:  # last said invalid
-                    return None  # bad last in proof, so bad proof
+                if isinstance(last, (PartNode, PartLeaf)):
+                    last = Siter.fullize(part=last, tuid=tuid, code=code)  # computes said
+                else:
+                    full = Siter.saidify(full=last, code=code)  # verify last said
+                    if full.said.qb64 != last.said.qb64:
+                        return None  # bad last in proof, so bad proof
+
+                if last.tuid.qb64 != tuid:
+                    return None  # bad proof
+
+                if last.limb.code != code:
+                    return None  # mismatch code with tree wide code
 
                 if last.limb.qb64 != leafer.qb64:  # last not match target
                     return None  # bad proof
@@ -543,30 +660,45 @@ class Siter:
         #      then target is excluded
         # else: can  walk down past child node
         #       recurse with with child node on side
-        if not Siter.fitLeafNode(leafer=leafer,
-                                 noder=child.limb,
-                                 spanner=child.span):  # cannot walk down
-            # leaf cannot walk down child node path so leaf not in tree
-            if not kind:  # exclusion get last as target leaf
-                if not proof:  # missing last so invalid proof
-                    return None
-                last = proof.popleft()
-                full = Siter.saidify(full=last)  # verify last said
-                if full.said.qb64 != last.said.qb64:
-                    return None  # invalid last in proof, said does not verify
+        try:
+            if not Siter.fitLeafNode(leafer=leafer,
+                                     noder=child.limb,
+                                     spanner=child.span):  # cannot walk down
+                # leaf cannot walk down child node path so leaf not in tree
+                if not kind:  # exclusion get last as target leaf
+                    if not proof:  # missing last so invalid proof
+                        return None
+                    last = proof.popleft()
+                    if isinstance(last, (PartNode, PartLeaf)):
+                        last = Siter.fullize(part=last, tuid=tuid, code=code)  # computes said
+                    else:
+                        full = Siter.saidify(full=last, code=code)  # verify last said
+                        if full.said.qb64 != last.said.qb64:
+                            return None  # bad last in proof, so bad proof
 
-                if last.limb.qb64 != leafer.qb64:  # last not match target
-                    return None  # invalid proof attempt
+                    if last.tuid.qb64 != tuid:
+                        return None  # bad proof
 
-                if (child.said.qb64 == last.said.qb64):  # child node match last
-                    return None  # bad proof node must never match last leaf said
-                return True  # valid exclusion
+                    if last.limb.code != code:
+                        return None  # mismatch code with tree wide code
 
-            else:  # inclusion child is node so can't match target leaf
-                return None  # bad inclusion proof
+                    if last.limb.qb64 != leafer.qb64:  # last not match target
+                        return None  # invalid proof attempt
+
+                    if (child.said.qb64 == last.said.qb64):  # child node match last
+                        return None  # bad proof node must never match last leaf said
+                    return True  # valid exclusion
+
+                else:  # inclusion child is node so can't match target leaf
+                    return None  # bad inclusion proof
+        except ValueError as ex:
+            return None  # badly formed leaf or node
 
         # can walk down child node, so recurse
-        return Siter._verify(proof=proof, kind=kind, node=child, leafer=leafer)
+        if child.span.num <= node.span.num:
+            return None  # bad child, child node's span must be > parent's
+        return Siter._verify(proof=proof, kind=kind, node=child, leafer=leafer,
+                             tuid=tuid, code=code)
 
 
     def __init__(self, tuid=None, code=MtrDex.Blake3_256, **kwa):
@@ -631,12 +763,50 @@ class Siter:
                                limb=partage.part.limb)
 
         else:
-            raise ValueError(f"Unrecognized {partage=}")
+            raise ValueError(f"Unrecognized {partage=} class")
 
         if sayit:
-            full = self.saidify(full)
+            full = self.saidify(full, code=self.code)
 
         return full
+
+
+    def partify(self, partage):
+        """Populates an appropriate PartNode or PartLeaf derived
+        from partage as determined by type of part in partage, Nodage or Leafage.
+        The main distinction of a PartNode from a nodage is the precense of the
+        tab field whose tag value when serialized enables a parser to detect
+        the part type as befitting a TypedStructs group of TABs (TypedAttributeBlockss)
+
+        Returns::
+            part (PartNode|PartLeaf): instance with appropriate tab tag field
+                    from part tabbed namedtuple (typed attribute block) as derived
+                    from partage
+
+        Parameters::
+            partage (Partage): instance with Matter instance field values
+            sayit (bool): True means recompute said of resultant full
+                          False means use said from partage. default False
+                            for use case of generating proofs from already
+                            saided parts.
+
+        """
+        if isinstance(partage.part, Nodage):
+            part = PartNode(tab=Tagger(tag=Tabs.pnode),
+                            span=partage.part.span,
+                            limb=partage.part.limb,
+                            left=partage.part.left,
+                            right=partage.part.right)
+
+        elif isinstance(partage.part, Leafage):
+            part = PartLeaf(tab=Tagger(tag=Tabs.pleaf),
+                            span=partage.part.span,
+                            limb=partage.part.limb)
+
+        else:
+            raise ValueError(f"Unrecognized {partage=}")
+
+        return part
 
 
     def say(self, sayage):
@@ -686,7 +856,7 @@ class Siter:
                            limb=nodage.limb,
                            left=nodage.left,
                            right=nodage.right)
-        full = self.saidify(full)
+        full = self.saidify(full, code=self.code)
         return full.said
 
 
@@ -709,7 +879,7 @@ class Siter:
                            said=Noncer(nonce=""),
                            span=leafage.span,
                            limb=leafage.limb)
-        full = self.saidify(full)
+        full = self.saidify(full, code=self.code)
         return full.said
 
 
@@ -1484,7 +1654,7 @@ class Siter:
         raise ValueError(f"Should never get here")
 
 
-    def prove(self, info=None, leaf=None):
+    def prove(self, info=None, leaf=None, full=True):
         """Return proof of leaf derived from infoer in tree,
         either inclusion or exclusion where:
             proof is branch down from root of saidages (FullNode|FullLeaf)
@@ -1534,6 +1704,14 @@ class Siter:
                     Noncer then instance is leafer whose .num is leaf limb
                     Leafage then instance .part.limb is leafer whose .num is leaf limb
                     str qb64 to generate Noncer for leafer whose .num is leaf limb
+            full (boolean): True (default) means use FullNode and FullLeaf for
+                                proof elements
+                            False means use the more compact PartNode and PartLeaf
+                                proof components with a header Proofage to supply
+                                the tree wide tuid, root, and proof kind. The
+                                root's code also provides the tree wide code. The
+                                latter enables more compact serializations of the
+                                proofs that are sent over the wire.
         """
         # setup for ._prove
         if info:
@@ -1563,10 +1741,15 @@ class Siter:
         else:
             return (None, None)  # missing leaf to prove against
 
-        proof = list()  # mutable so gets populated by recursive descent
+        proof = deque()  # mutable so gets populated by recursive descent
         try:
             # populate proof and return kind of proof
-            kind = self._prove(leaf, self.root, proof)  # recursive proof
+            kind = self._prove(leaf, self.root, proof, full)  # recursive proof
+            if kind is not None and not full:  # compact so prepend Proofage
+                proof.appendleft(Proofage(tab=Tagger(tag=Tabs.proof),
+                                          tuid=self.tuider,
+                                          root=self.root.said,
+                                          kind=Truther(truth=kind)))
 
         except ValueError as ex:  # problem proofing
             return (None, None)
@@ -1574,7 +1757,7 @@ class Siter:
         return (proof, kind) if kind is not None else (None, None)
 
 
-    def _prove(self, leaf, node, proof):
+    def _prove(self, leaf, node, proof, full):
         """Recursive descent to populate branch from bottom up and to determine
         proof kind (inclusion or exclusion) for leaf starting at node.
 
@@ -1602,12 +1785,23 @@ class Siter:
                             When leaf excluded then bottom of proof is
                                  either a node whose prefix is uncommon with leaf
                                  or some other leaf that is not leaf of infoer
+            full (boolean): True (default) means use FullNode and FullLeaf for
+                                proof elements
+                            False means use the more compact PartNode and PartLeaf
+                                proof components with a header Proofage to supply
+                                the tree wide tuid, root, and proof kind. The
+                                root's code provides the tree wide code. The
+                                latter enables more compact serializations of
+                                proofs that are sent over the wire.
         """
         # Walk leaf down appropriate node child branch.
         # assumes node limb is prefix of leaf limb. leaf fits below node.
         # Root limb is empty so always prefix of any leaf limb. leaf fits below root.
         # figure out which side of node, leaf must go
-        proof.append(self.fullify(node))  # add node as full to proof
+        if full:
+            proof.append(self.fullify(node))  # add node to proof
+        else:
+            proof.append(self.partify(node))  # add node to proof
 
         if self.rightAtSpanInt(leaf.part.limb.num, node.part.span.num + 1):  # go right
             # get child on right other on left
@@ -1619,7 +1813,10 @@ class Siter:
         if not childer.nonce:  # child is empty (should only happen at root node)
             if node.part.span.num != 0:  # not root
                 return None  # bad tree can't generate proof
-            proof.append(self.fullify(leaf))  # valid proof includes leaf target
+            if full:
+                proof.append(self.fullify(leaf))  # valid proof includes leaf target
+            else:
+                proof.append(self.partify(leaf))  # valid proof includes leaf target
             return False  # empty on leaf side so leaf not in tree exclusion proof
 
         if (leafage := self.getLeaf(childer)) is not None:  # child is leaf
@@ -1628,9 +1825,15 @@ class Siter:
             else:
                 kind = True  # bottom leaf matches leaf so inclusion proof
             child = Partage(said=childer, part=leafage)  # bottom leaf
-            proof.append(self.fullify(child))  # if True then child is leaf target
+            if full:
+                proof.append(self.fullify(child))  # if True then child is leaf target
+            else:
+                proof.append(self.partify(child))  # if True then child is leaf target
             if not kind:
-                proof.append(self.fullify(leaf))  # valid proof includes leaf target
+                if full:
+                    proof.append(self.fullify(leaf))  # valid proof includes leaf target
+                else:
+                    proof.append(self.partify(leaf))  # valid proof includes leaf target
             return kind  # of proof
 
         if (nodage := self.getNode(childer)) is not None:  # child is node
@@ -1645,17 +1848,21 @@ class Siter:
                                     noder=child.part.limb,
                                     spanner=child.part.span):  # cannot walk down
                 # leaf cannot recurse down child node path so leaf not in tree
-                proof.append(self.fullify(child))  # child is unwalkable node
-                proof.append(self.fullify(leaf))  # valid proof includes leaf target
+                if full:
+                    proof.append(self.fullify(child))  # child is unwalkable node
+                    proof.append(self.fullify(leaf))  # valid proof includes leaf target
+                else:
+                    proof.append(self.partify(child)) # child is unwalkable node
+                    proof.append(self.partify(leaf))  # valid proof includes leaf target
                 return False  # exclusion proof
 
             # can walk down child node, so recurse
-            return self._prove(leaf=leaf, node=child, proof=proof)  # recursion
+            return self._prove(leaf=leaf, node=child, proof=proof, full=full)  # recursion
 
         raise ValueError(f"Should never get here")
 
 
-    def shake(self, top=None):
+    def shake(self, top=None, full=True):
         """Returns list of leaves from recursive descent depth-first traversal
         of subtree attached to top node.
 
@@ -1667,17 +1874,27 @@ class Siter:
         Parameters:
             node (Partage|None): top node in subtree to shake. When None then
                                  use self.root at top node.
+            full (boolean): True (default) means FullLeaf for leaves
+                            False means use the more compact PartLeaf for leaves
+                               with a header Treeage to supply
+                               the tree wide tuid, and root which root supplies
+                               the tree wide code. The latter enables more compact
+                               serializations of leaf sets sent over the wire.
 
         """
-        leaves = []  # mutable holds leaves in depth first search order
+        leaves = deque()  # mutable holds leaves in depth first search order
         branch = deque()  # mutable nodes on a given branch to leaf
         top = top if top is not None else self.root
         branch.appendleft(top)
-        self._shake(top, leaves, branch)
+        self._shake(top, leaves, branch, full)
+        # prepend treeage
+        leaves.appendleft(Treeage(tab=Tagger(tag=Tabs.tree),
+                                  tuid=self.tuider,
+                                  root=self.root.said))
         return leaves
 
 
-    def _shake(self, node, leaves, branch):
+    def _shake(self, node, leaves, branch, full):
         """Recursive descent depth-first traversal of tree attached to node.
         Populates leaves list with leaves as encountered in traversal.
         Each node's children are traversed in order left then right.
@@ -1691,31 +1908,39 @@ class Siter:
                            mutable so can update via recursive calls
             branch (deque): nodes in current branch to leaf
                            mutable so can update via recursive calls
+            full (boolean): True (default) means FullLeaf for leaves
+                            False means use the more compact PartLeaf for leaves
         """
         lefter = node.part.left
         if lefter.nonce:  # left child not empty
             if (leafage := self.getLeaf(lefter)) is not None: # left child is leaf
                 leaf = Partage(lefter, leafage)  # make leaf Partage
-                leaves.append(self.fullify(leaf))  # make FullLeaf
+                if full:
+                    leaves.append(self.fullify(leaf))  # make FullLeaf
+                else:
+                    leaves.append(self.partify(leaf))  # make PartLeaf
 
             else: # left child is node so recurse
                 nodage = self.getNode(lefter)
                 child = Partage(lefter, nodage)
                 branch.appendleft(child)
-                self._shake(child, leaves, branch)
+                self._shake(child, leaves, branch, full)
                 branch.popleft()
 
         righter = node.part.right
         if righter.nonce:  # right child not empty
             if (leafage := self.getLeaf(righter)) is not None:  # right child is leaf
-                leaf = Partage(lefter, leafage)  # make leaf Partage
-                leaves.append(self.fullify(leaf))  # make FullLeaf
+                leaf = Partage(righter, leafage)  # make leaf Partage
+                if full:
+                    leaves.append(self.fullify(leaf))  # make FullLeaf
+                else:
+                    leaves.append(self.partify(leaf))  # make PartLeaf
 
             else:  # right child is node so recurse
                 nodage = self.getNode(righter)
-                child = Partage(lefter, nodage)
+                child = Partage(righter, nodage)
                 branch.appendleft(child)
-                self._shake(child, leaves, branch)
+                self._shake(child, leaves, branch, full)
                 branch.popleft()
 
 
@@ -1834,7 +2059,7 @@ class Siter:
 
         else: #right node so recurse
             nodage = self.getNode(righter)
-            child = Partage(lefter, nodage)
+            child = Partage(righter, nodage)
             branch.appendleft(child)
             self._trace(child, leaves, branch, metrics, terse, leafive)
             branch.popleft()

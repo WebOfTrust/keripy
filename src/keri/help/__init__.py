@@ -30,7 +30,7 @@ ogler = ogling.initOgler(prefix='keri', syslogged=False)  # inits once only on f
 
 from .helping import (nowUTC, nowIso8601, toIso8601, fromIso8601, sceil,
                       NonStringSequence, NonStringIterable,
-                      isNonStringSequence, isNonStringIterable,
+                      isNonStringSequence, isNonStringIterable, isNamedtuple,
                       Reb64, Reatt, Repath, isign, sceil,
                       extractValues, dictify, datify, klasify,
                       intToB64, intToB64b, b64ToInt, decodeUtf8, B64_CHARS,

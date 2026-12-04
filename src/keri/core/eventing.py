@@ -5,6 +5,7 @@ keri.core.eventing module
 import datetime
 import logging
 from collections import namedtuple
+
 from dataclasses import asdict
 from urllib.parse import urlsplit
 from math import ceil
@@ -24,7 +25,7 @@ from ..kering import (KeriError, MissingEntryError, UntrustedKeyStateSource,
                       TraitDex, Vrsn_1_0, Vrsn_2_0, GVC_1_0, GVC_2_0,
                       Roles, Schemes, Ilks, versify, Kinds)
 
-from ..help import helping, Reb64
+from ..help import helping, Reb64, isNamedtuple, NonStringIterable
 
 from .coring import (PreDex, DigDex, NonTransDex, NumDex, Matter, Prefixer,
                      Diger, Number, Seqner, Cigar, Dater, Noncer,
@@ -33,7 +34,7 @@ from .coring import (PreDex, DigDex, NonTransDex, NumDex, Matter, Prefixer,
 from .counting import Counter, Codens
 from .structing import (Structor, Sealer, SealEvent, SealSource, SealLast, BlindState,
                         BoundState, TypeMedia, FirstSeen, StateEstEvent,
-                        TransSigs, TransLastSigs, AClanDom)
+                        TransSigs, TransLastSigs, AClanDom, TClanDom)
 from .indexing import Siger
 from .serdering import SerderKERI
 
@@ -1562,7 +1563,7 @@ def _v1seqner(ordinal):
 
 
 def messagize(serder, *, sigers=None, tsgs=None, lsgs=None, wigers=None,
-                         cigars=None, bonds=None, nests=None,
+                         cigars=None, bonds=None, tabs=None, nests=None,
                          framed=False, nested=False, gvrsn=Version, genusify=False):
     """Attaches authenticator(s) from sigers (with or without source as seal) and/or
     cigars and/or wigers and/or bonds. A bond is typically a seal reference to
@@ -1585,9 +1586,15 @@ def messagize(serder, *, sigers=None, tsgs=None, lsgs=None, wigers=None,
             signatures from  which to form receipt couples.
             Each cigar.vefer.qb64 is pre of receiptor and cigar.qb64 is signature
         bonds (list[]|SealEvent|SealSource|SealLast|BlindState|BoundState|TypeMedia|None):
-            Non signature based authenticator typically an event reference or may
+            Non signature based authenticator typically an event reference
             Only v2 supports BlindState|BoundState|TypeMedia
             if bonds is not list convert to list.
+        tabs (list[list[NamedTuple]]|None): list of lists of TypedAttributeBlock
+            TAB namedtuple instances. A TAB's first field labeled 'tab' has a value
+            that provides a type for the rest of its fields. See Tabs for the
+            enabled values. A given list of tabs is an ordered set that can mix
+            instances of different tab classes. Each list creates a TAB group
+            using the group count code TypedStructs. Only supported in V2.
         nests (list[str|bytes|bytearray]|None): of nested msg substreams.
             Each element stream with message + attachments. Attachements
             must be enclosed in either AttachmentGroup or
@@ -1612,7 +1619,8 @@ def messagize(serder, *, sigers=None, tsgs=None, lsgs=None, wigers=None,
             False means do nothing
 
     Returns:
-        msg (bytearray): KERI event with attachments if any"""
+        msg (bytearray): KERI event with attachments if any
+    """
     if not (sigers or tsgs or lsgs or cigars or wigers or bonds):
         raise ValueError(f"Missing authenticator for msg={serder.pretty()}")
 
@@ -1691,8 +1699,8 @@ def messagize(serder, *, sigers=None, tsgs=None, lsgs=None, wigers=None,
 
 
         if bonds:
-            if isinstance(bonds, tuple):
-                bonds = [bonds]  # convert to list
+            if isNamedtuple(bonds):  # single namedtuple not a list of namedtuples
+                bonds = [bonds]  # put inside list
 
             clans = {}
             for bond in bonds: # collate seals from bonds into groups by clan
@@ -1839,14 +1847,14 @@ def messagize(serder, *, sigers=None, tsgs=None, lsgs=None, wigers=None,
 
 
         if bonds:
-            if isinstance(bonds, tuple):
-                bonds = [bonds]  # convert to list
+            if isNamedtuple(bonds):  # single namedtuple not a list of namedtuples
+                bonds = [bonds]  # put inside list
 
             clans = {}  # dict of structor lists keyed by clan
             for bond in bonds:  # collate structors made from bonds by clan group
-                if isinstance(bond[0], Matter):  # bond is Structor data
+                if isinstance(bond[0], Matter):  # bond is data (Matter instances) for Structor
                     structor = Structor(data=bond)
-                else: # bond is structor crew (serialized)
+                else: # bond is crew (serialized qb64 or custom init) for Structor
                     structor = Structor(crew=bond)
 
                 if (structor.clan not in AClanDom):
@@ -1859,6 +1867,43 @@ def messagize(serder, *, sigers=None, tsgs=None, lsgs=None, wigers=None,
 
             for structors in clans.values():
                 aims.extend(Structor.enclose(structors))
+
+
+        if tabs:
+            groups = []
+            for tab in tabs:
+                if isNamedtuple(tab):  # tabs is a list not a list of lists
+                    if not groups:  # first one assume single group list of groups
+                        group = list(tabs)  # copy into a single group
+                        groups.append(group)  # list of lists with one list group
+                        break  # already consumed all tabs
+
+                    raise ValueError(f"Invalid tabs not a list of namedtuples or"
+                                     f" a list of lists of namedtuples")
+
+                if not isinstance(tab, NonStringIterable):  # each tab is a list
+                    raise ValueError(f"Invalid tabs not a list of lists of"
+                                     f" namedtuples")
+                groups.append(tab)
+
+            for group in groups:
+                structors = []
+                for member in group:
+                    if not isNamedtuple(member):
+                        raise ValueError(f"Invalid tabs, not a list of lists of"
+                                         f" namedtuples")
+                    if isinstance(member[0], Matter):  # member is data (Matter instances) for Structor
+                        structor = Structor(data=member)
+                    else: # member is crew (serialized qb64 or custom init) for Structor
+                        structor = Structor(crew=member)
+
+                    if (structor.clan not in TClanDom):
+                        raise ValueError(f"Unsupported tab {structor.clan}"
+                                         f" for version={gvrsn} msg={serder.pretty()}")
+                    structors.append(structor)
+
+                aims.extend(Structor.enclose(structors))
+
 
         if nests:
             for nest in nests:  # list of msg substreams
@@ -4348,7 +4393,30 @@ class Kevery:
                     if any, either percolated attached or in database.
             local (bool|None): True means local (protected) event source.
                 False means remote (unprotected).
-                None means use default .local ."""
+                None means use default .local
+
+        The parameters plus **kwa include an expansion of the exts instance of
+        MsgParseDom dataclass with fields
+            serder (Serder): message instance SerderKERI or SerderACDC
+            sigers (list[Siger]): ControllerIdxSigs
+            wigers (list[Siger]): WitnessIdxSigs
+            cigars (list[Cigar]): NonTransReceiptCouples cigar with verfer from (pre+sig)
+            tsgs   (list[TransSigs]):TransIdxSigGroups (prefixer, number, diger, [sigers])
+            lsgs   (list[TransLastSigs]): TransLastIdxSigGroups (prefixer,[sigers]) (was tsgs)
+            frcs   (list[FirstSeen]): FirstSeenReplayCouples (number, dater)
+            sscs   (list[SealSource]): SealSourceCouples (number, diger) sealing or sealed event
+            ssts   (list[SealEvent]): SealSourceTriples (prefixer, number, diger) sealing or sealed event
+            tdcs   (list[SealKind]): TypedDigestSealCouples SealKind (verser, noncer)
+            bsqs   (list[BlindState]): BlindedStateQuadruples BlindState (diger, noncer, noncer, labeler)
+            bsss   (list[BoundState]): BoundStateSextuples BoundState (diger, noncer, noncer, labeler, number, noncer)
+            tmqs   (list[TypeMedia]): TypedMediaQuadruples TypeMedia (diger, noncer, labeler, texter)
+            tabs   (list[list[NamedTuple]]): TypedAttributeBlocks TypeStructs (tagger+...)
+            essrs  (list[Texter]): ESSR encapsulations as Texters
+            ptds   (list[bytes]): PathedMaterialCouples (path, text) -> concat path+text
+            nests  (list[dict]): asdict(MsgParseDOM) instance dicts recursively nested
+            local  (bool): True means treat as local source controller context for processing
+                False means treat as remote controller context for processing
+        """
         local = local if local is not None else self.local
         local = True if local else False  # force boolean
 
@@ -4557,7 +4625,29 @@ class Kevery:
                 each converted group is tuple of (i,s,d) triple plus list of sigs
             local (bool|None): True means local (protected) event source.
                 False means remote (unprotected).
-                None means use default .local .
+                None means use default .local
+
+        The parameters plus **kwa include an expansion of the exts instance of
+        MsgParseDom dataclass with fields
+            serder (Serder): message instance SerderKERI or SerderACDC
+            sigers (list[Siger]): ControllerIdxSigs
+            wigers (list[Siger]): WitnessIdxSigs
+            cigars (list[Cigar]): NonTransReceiptCouples cigar with verfer from (pre+sig)
+            tsgs   (list[TransSigs]):TransIdxSigGroups (prefixer, number, diger, [sigers])
+            lsgs   (list[TransLastSigs]): TransLastIdxSigGroups (prefixer,[sigers]) (was tsgs)
+            frcs   (list[FirstSeen]): FirstSeenReplayCouples (number, dater)
+            sscs   (list[SealSource]): SealSourceCouples (number, diger) sealing or sealed event
+            ssts   (list[SealEvent]): SealSourceTriples (prefixer, number, diger) sealing or sealed event
+            tdcs   (list[SealKind]): TypedDigestSealCouples SealKind (verser, noncer)
+            bsqs   (list[BlindState]): BlindedStateQuadruples BlindState (diger, noncer, noncer, labeler)
+            bsss   (list[BoundState]): BoundStateSextuples BoundState (diger, noncer, noncer, labeler, number, noncer)
+            tmqs   (list[TypeMedia]): TypedMediaQuadruples TypeMedia (diger, noncer, labeler, texter)
+            tabs   (list[list[NamedTuple]]): TypedAttributeBlocks TypeStructs (tagger+...)
+            essrs  (list[Texter]): ESSR encapsulations as Texters
+            ptds   (list[bytes]): PathedMaterialCouples (path, text) -> concat path+text
+            nests  (list[dict]): asdict(MsgParseDOM) instance dicts recursively nested
+            local  (bool): True means treat as local source controller context for processing
+                False means treat as remote controller context for processing
 
         Receipt dict labels
             vs  # version string
@@ -4786,12 +4876,35 @@ class Kevery:
             3. Message-type-specific processing delegation
 
         Parameters:
-            kwa (dict | None): parser exts / attachment dict containing serder,
-                sigers, cigars, tsgs, lsgs, sscs, ssts, tdcs, wigers, trqs,
-                frcs, ptds, essrs, bsqs, bsss, tmqs, local, etc.; mutated in
-                place (KRAM normalization, rvy/exc/tvy pops, qry
-                source/sigers). Also accepts processor overrides injected by
-                parser: rvy (Revery), exc (Exchanger), tvy (Tevery)"""
+            kwa (dict | None): parser exts / attachment dict of exts (MsgParseDom)
+            as mutated in place (KRAM normalization, rvy/exc/tvy pops, qry,
+            source/sigers).
+
+            kwa include an expansion of the exts instance of
+            MsgParseDom dataclass with fields
+                serder (Serder): message instance SerderKERI or SerderACDC
+                sigers (list[Siger]): ControllerIdxSigs
+                wigers (list[Siger]): WitnessIdxSigs
+                cigars (list[Cigar]): NonTransReceiptCouples cigar with verfer from (pre+sig)
+                tsgs   (list[TransSigs]):TransIdxSigGroups (prefixer, number, diger, [sigers])
+                lsgs   (list[TransLastSigs]): TransLastIdxSigGroups (prefixer,[sigers]) (was tsgs)
+                frcs   (list[FirstSeen]): FirstSeenReplayCouples (number, dater)
+                sscs   (list[SealSource]): SealSourceCouples (number, diger) sealing or sealed event
+                ssts   (list[SealEvent]): SealSourceTriples (prefixer, number, diger) sealing or sealed event
+                tdcs   (list[SealKind]): TypedDigestSealCouples SealKind (verser, noncer)
+                bsqs   (list[BlindState]): BlindedStateQuadruples BlindState (diger, noncer, noncer, labeler)
+                bsss   (list[BoundState]): BoundStateSextuples BoundState (diger, noncer, noncer, labeler, number, noncer)
+                tmqs   (list[TypeMedia]): TypedMediaQuadruples TypeMedia (diger, noncer, labeler, texter)
+                tabs   (list[list[NamedTuple]]): TypedAttributeBlocks TypeStructs (tagger+...)
+                essrs  (list[Texter]): ESSR encapsulations as Texters
+                ptds   (list[bytes]): PathedMaterialCouples (path, text) -> concat path+text
+                nests  (list[dict]): asdict(MsgParseDOM) instance dicts recursively nested
+                local  (bool): True means treat as local source controller context for processing
+                    False means treat as remote controller context for processing
+
+            Also accepts processor overrides injected by
+            parser: rvy (Revery), exc (Exchanger), tvy (Tevery)
+        """
         if kwa is None:
             kwa = {}
         serder = kwa.pop('serder', None)
