@@ -401,8 +401,8 @@ def test_registry_issuance_lifecycle_IPEX_JSON():
             revokedGrantResult, revokedGrantWire = ipexExchange(
                 hby=hby,
                 exc=exc,
-                sender=amy,
-                receiver=bob,
+                sender=bob,
+                receiver=amy,
                 message="Revoked registry snapshot",
                 admitMessage="Received revoked snapshot",
                 origin=_proofed(acdc, revokedBlinder),

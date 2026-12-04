@@ -1650,7 +1650,8 @@ class BaseHab:
 
 
     def endorse(self, serder, last=False, framed=False, nested=False,
-                              gvrsn=Version, genusify=False, nests=None):
+                              gvrsn=Version, genusify=False, nests=None,
+                              bonds=None):
         """Return msg with own endorsement of msg from serder with attached
         signature groups based on own pre transferable or non-transferable.
 
@@ -1678,6 +1679,8 @@ class BaseHab:
                 before serder to override default stream genus version. False
                 means do nothing.
             nests (list | None): nested substreams passed through to messagize
+            bonds (list | None): CESR typed attachment structures passed through
+                to messagize.
 
         Returns:
             bytearray: endorsed message with attached signatures from messagize."""
@@ -1691,7 +1694,7 @@ class BaseHab:
                 msg = eventing.messagize(serder=serder, lsgs=lsgs,
                                          framed=framed, nested=nested,
                                          gvrsn=gvrsn, genusify=genusify,
-                                         nests=nests)
+                                         bonds=bonds, nests=nests)
 
             else:
                 tsgs =[(kever.prefixer,
@@ -1701,13 +1704,13 @@ class BaseHab:
                 msg = eventing.messagize(serder=serder, tsgs=tsgs,
                                          framed=framed, nested=nested,
                                          gvrsn=gvrsn, genusify=genusify,
-                                         nests=nests)
+                                         bonds=bonds, nests=nests)
 
         else:
             cigars = self.sign(ser=serder.raw, indexed=False)
             msg = eventing.messagize(serder=serder, cigars=cigars, framed=framed,
                                      nested=nested, gvrsn=gvrsn,
-                                     genusify=genusify, nests=nests)
+                                     genusify=genusify, bonds=bonds, nests=nests)
 
         return msg
 
