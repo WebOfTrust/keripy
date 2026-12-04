@@ -8164,6 +8164,14 @@ def test_bulk_anchor_update():
     root = siter.root.said.qb64
     assert root == 'EIpdAGFYjs1VQ8HRFW36wT4tIKhxGFJ-8J8zIpiYdzjw'
 
+    # create bup event in master registry with root said in BAB
+
+
+
+    # serialize leaves to transmit bulk update to observers as attachment
+    # create reply message to transmit bulk update
+
+
 
     """Done Test"""
 
