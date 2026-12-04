@@ -7,6 +7,7 @@ responsibilities. IPEX verifies the TEL/KEL evidence before signing Admit.
 
 Applications retrieve missing KEL evidence and redeliver the signed message.
 Only accepted auxiliary messages and their correlation are retained in memory.
+Within a handler lifetime, each Grant has at most one query and reply pair per route.
 
 Workflow:
     1. A builder creates a signed query and remembers it for reply matching.
@@ -642,7 +643,7 @@ class AuxiliaryHandler:
             self.blinders.pop(grant.said, None)
 
     def _storeRequest(self, request, nests=None):
-        """Retain one outstanding query per exchange identifier and route.
+        """Retain one query per exchange identifier and route.
 
         Parameters:
             request (SerderKERI): Validated auxiliary query to retain.
@@ -650,7 +651,7 @@ class AuxiliaryHandler:
 
         Returns:
             bool: True if the query was stored, False for a repeat delivery of
-                the same outstanding query.
+                the same query.
 
         Raises:
             ValidationError: If the exchange and route already have a
@@ -667,28 +668,6 @@ class AuxiliaryHandler:
 
         self.requests[key] = (request, list(nests or []))
         return True
-
-    def resetRound(self, grant, route):
-        """Clear one auxiliary round while preserving its live Grant context.
-
-        The application coordinates the reset on both peers and excludes
-        messages from the previous round. Replies are correlated by Grant
-        exchange ID and route.
-
-        Parameters:
-            grant (SerderKERI): Live Grant associated with the round.
-            route (str): DHKE or unblind route to reset.
-
-        Raises:
-            ValidationError: If the route is unsupported or the Grant is no
-                longer valid for auxiliary messages.
-        """
-        if route not in (DHKE_ROUTE, UNBLIND_ROUTE):
-            raise ValidationError("unsupported IPEX auxiliary route")
-        xid, _, _ = _grantContext(self.hby, grant)
-        key = (xid, route)
-        self.requests.pop(key, None)
-        self.replies.pop(key, None)
 
     def clear(self, grant):
         """Discard a Grant's pending context and both auxiliary rounds.

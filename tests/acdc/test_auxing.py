@@ -202,21 +202,49 @@ def test_dhke_auxiliary_query_and_reply():
         assert issuerHby.db.rpys.get(keys=(response.said,)) is None
         assert vetAuxiliary(issuerHby, response, grant, request) == response.ked["a"]["pk"]
 
-        # The issuer can rebuild a query after losing its round state.
-        issuerAux.resetRound(grant, "/ipex/dhke")
-        restarted, atc = dhkeQuery(issuer, grant, dict(zip(regids, _publicKeys(5))))
-        assert restarted.said != request.said
-        assert restarted.ked["q"]["x"] == grant.said
-        with pytest.raises(ValidationError, match="already has another query"):
-            issueeHby.psr.parseOneBare(ims=bytearray(restarted.raw) + atc, framed=False)
 
-        # The application retires the previous round on the issuee too.
-        issueeAux.resetRound(grant, "/ipex/dhke")
-        issueeHby.psr.parseOneBare(ims=bytearray(restarted.raw) + atc, framed=False)
-        assert issueeAux.requests[key][0].said == restarted.said
-        reply, atc = dhkeReply(issuee, grant, restarted, dict(zip(regids, _publicKeys(7))))
-        issuerHby.psr.parseOneBare(ims=bytearray(reply.raw) + atc, framed=False)
-        assert issuerAux.replies[key][0].said == reply.said
+def test_dhke_query_cannot_be_replaced_under_the_same_grant():
+    """Keep one signed query and reply per Grant so old replies cannot change rounds."""
+    with (openHby(name="aux-one-round-issuer", version=Vrsn_2_0) as issuerHby,
+          openHby(name="aux-one-round-issuee", version=Vrsn_2_0) as issueeHby):
+        issuer = issuerHby.makeHab(name="issuer")
+        issuee = issueeHby.makeHab(name="issuee")
+        grant, regids = _acceptedGrant((issuerHby, issueeHby), issuer, issuee)
+        loadHandlers(issuerHby, issuerHby.exc, Mock())
+        loadHandlers(issueeHby, issueeHby.exc, Mock())
+        issueeHby.psr.parse(ims=bytearray(issuer.replay()))
+        issuerHby.psr.parse(ims=bytearray(issuee.replay()))
+
+        # Sending a different query is blocked while the first awaits its reply.
+        issuerPublic = _publicKeys(1)
+        issuerKeys = {regids[0]: issuerPublic[0], regids[1]: issuerPublic[1]}
+        request, requestAtc = dhkeQuery(issuer, grant, issuerKeys)
+        replacementPublic = _publicKeys(3)
+        replacementKeys = {regids[0]: replacementPublic[0], regids[1]: replacementPublic[1]}
+        with pytest.raises(ValidationError, match="already has another query"):
+            dhkeQuery(issuer, grant, replacementKeys)
+        issueeHby.psr.parseOneBare(ims=bytearray(request.raw) + requestAtc, framed=False)
+
+        # The receiver also rejects a second signed query for this Grant.
+        replacement = query(pre=issuer.pre, route="/ipex/dhke", replyRoute="/ipex/dhke",
+                            query=dict(x=grant.said,
+                                       pk={regids[0]: replacementPublic[0].qb64,
+                                           regids[1]: replacementPublic[1].qb64}),
+                            pvrsn=Vrsn_2_0, gvrsn=Vrsn_2_0,
+                            kind=issuer.kever.serder.kind)
+        with pytest.raises(ValidationError, match="already has another query"):
+            issueeHby.psr.parseOneBare(ims=issuer.endorse(replacement, gvrsn=Vrsn_2_0),
+                                        framed=False)
+
+        # A reply completes the one permitted round; it does not reopen it.
+        issueePublic = _publicKeys(5)
+        issueeKeys = {regids[0]: issueePublic[0], regids[1]: issueePublic[1]}
+        response, responseAtc = dhkeReply(issuee, grant, request, issueeKeys)
+        issuerHby.psr.parseOneBare(ims=bytearray(response.raw) + responseAtc, framed=False)
+        anotherPublic = _publicKeys(7)
+        anotherKeys = {regids[0]: anotherPublic[0], regids[1]: anotherPublic[1]}
+        with pytest.raises(ValidationError, match="already has a reply"):
+            dhkeQuery(issuer, grant, anotherKeys)
 
 
 def test_dhke_auxiliary_mailbox_round_trip():
@@ -429,8 +457,7 @@ def test_issuance_admit_waits_for_anchored_state(inBand, proofDelay, monkeypatch
             issueeSalt = Salter(raw=issueeShared[:16]).qb64
             assert issuerSalt == issueeSalt
 
-            # Resetting the auxiliary round leaves the original Grant deadline in force.
-            issueeAux.resetRound(grant, "/ipex/dhke")
+            # The Grant deadline remains in force after the DHKE round.
             assert issueeAux.grants[grant.said].deadline == deadline
         else:
             issuerSalt = issueeSalt = Salter().qb64
@@ -446,11 +473,9 @@ def test_issuance_admit_waits_for_anchored_state(inBand, proofDelay, monkeypatch
         now.return_value += timedelta(seconds=proofDelay)
         issuerHby.exc.processEscrow()
         if now.return_value > deadline:
-            # After expiration, reset, reply, and Admit all fail against the old Grant.
+            # After expiration, a reply and Admit fail against the old Grant.
             assert issuerHby.db.epse.get(keys=(grant.said,)) is None
             assert not issuerAux.replies
-            with pytest.raises(ValidationError, match="locally verified Grant context"):
-                issueeAux.resetRound(grant, "/ipex/dhke")
             with pytest.raises(ValidationError, match="locally verified Grant context"):
                 dhkeReply(issuee, grant, request, {rip.said: _publicKeys(3)[0]})
             with pytest.raises(ValidationError, match="locally accepted Grant"):
