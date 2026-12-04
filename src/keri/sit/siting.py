@@ -705,13 +705,19 @@ class Siter:
         """Initialize instance
 
         Parameters::
-            tuid (str|bytes|None): qb64 or qb64b of 16 byte tree unique identifier.
-                                   None means generate crypto strength value.
-                                   Use Noncer to create from raw 16 bytes.
+            tuid (str|bytes|Noncer|None): qb64 or qb64b or Noncer instance of
+                                   16 byte tree unique identifier.
+                                   None means generate random crypto strength
+                                   value using a Noncer.
             code (str|bytes): tree wide digest code (qb64 or qb64b) for saids
 
 
         """
+        if isinstance(tuid, Noncer):
+            if tuid.code == MtrDex.Empty:  # empty so generate from random
+                tuid = Noncer(nonce=None).qb64  # get str as qb64
+            else:
+                tuid = tuid.qb64  # get str as qb64
         self.tuider = Noncer(nonce=tuid)  # None generates crypto random value
         self.code = code if code is not None else self.Code
         if self.code not in DigDex:
@@ -1273,7 +1279,7 @@ class Siter:
                     used to generate leaf's limb as leafer which is then
                     used to generate leafage then used to generate said of leaf
         """
-        leafer = Noncer(ser=infoer.raw, code=self.code)  # limb for leaf
+        leafer = Noncer(ser=infoer.qb64b, code=self.code)  # limb for leaf
         return self.leafFromLeafer(leafer)
 
 
