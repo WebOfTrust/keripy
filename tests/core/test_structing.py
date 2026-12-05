@@ -13,9 +13,10 @@ from keri.kering import (ValidationError, InvalidValueError, EmptyMaterialError,
                          InvalidValueError, Colds)
 from keri.core import (Diger, DigDex, Prefixer, Number, Verser, Labeler, Tagger,
                        Noncer, NonceDex, Salter, Tiers, Texter, Dater, Truther,
-                       Structor, Sealer, Blinder, Mediar, SealDigest, SealRoot,
-                       SealBack, SealEvent, SealLast, SealSource, SealKind,
-                       SealNonce, BlindState, BoundState, TypeMedia, FirstSeen,
+                       Structor, Sealer, Blinder, Mediar, SealKinds, Sealage,
+                       SealDigest, SealRoot,SealBack, SealEvent, SealLast,
+                       SealSource, SealKind, SealNonce, BlindState, BoundState,
+                       BTStates, Blindage, TypeMedia, FirstSeen,
                        Tabs, Tabage, Nodage, Leafage, FullNode, FullLeaf,
                        Proofage, Treeage, PartNode, PartLeaf, Infoage,
                        Castage, Codens, CodenToClans, ClanToCodens,
@@ -46,6 +47,29 @@ def test_tabs():
     }
 
     """Done Proof"""
+
+def test_btstates():
+    """Test Blindage  and BTStates"""
+    assert isinstance(BTStates, Blindage)
+    assert BTStates._asdict() == \
+    {
+        'empty': '',
+        'issued': 'issued',
+        'revoked': 'revoked',
+        'transferred': 'transferred',
+        'created': 'created',
+        'updated': 'updated'
+    }
+
+    """Done Proof"""
+
+def test_sealkinds():
+    """Test Sealage and SealKinds"""
+    assert isinstance(SealKinds, Sealage)
+    assert SealKinds._asdict() == {'sit': 'SIT_', 'kjf': 'KJF_'}
+
+    """Done Proof"""
+
 
 def test_saided_tuples():
     """Test saided tuples as namedtuple subclasses with class vars"""
@@ -3812,6 +3836,8 @@ def test_mediar():
 
 if __name__ == "__main__":
     test_tabs()
+    test_btstates()
+    test_sealkinds()
     test_structor_doms()
     test_structor_class()
     test_structor()

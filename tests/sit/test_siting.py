@@ -1346,21 +1346,21 @@ def test_insert():
     trace, metrics = siter.trace(terse=False)
     assert trace == \
     [
-        'left#4=6f7d7c15b1ff92fb9b2d67584efc3c93fa106173a08235b06c1f501ab4ff120@s4:b.0000@s2:b.00@s1:b.0@root',
-        'left#5=b270a16e41491606e21f2b378f5e9655ff519de6d4aaa485b64d762ea3b4507@s5:b.00001@s4:b.0000@s2:b.00@s1:b.0@root',
-        'rght#5=d58c15d9f6b72b223981eaa489763340fb16a1431f49235a4dd398ef0e14f73@s5:b.00001@s4:b.0000@s2:b.00@s1:b.0@root',
-        'rght#3=26b6db51531728635d6fead71c240f2837a54e05c35af5c7ca046dd267133bb7@s2:b.00@s1:b.0@root',
-        'left#3=580e09879f2f1533fa84f33e91972597e2140344c6d827fb9b67ad6c505840c8@s2:b.01@s1:b.0@root',
-        'rght#3=72f0d9ba47e94d898c3742f382e33b9bc888b2f9825294b7ac21c8715e16a58f@s2:b.01@s1:b.0@root',
-        'left#2=cbeffbaddbe2fd5758857e7e2b633596fe9c5c41dae66fad368faba28372a988@s2:b.11@root',
-        'rght#2=e9a52caced99580fc4cc7baa8a682ec6c2fc3762e9981634ff560413840bc845@s2:b.11@root'
+        'left#3=ee8fc4bd560627e1ba3e33ed4072944baf8e933fdc743c32ccf0c8a3d033f09@s2:b.00@s1:b.0@root',
+        'rght#3=3d05ff9c14164230252336772735e5207854ab1299354943b385bbf49757cda6@s2:b.00@s1:b.0@root',
+        'left#3=77e35efae9259e8ae736742eea02125cca5f8d128043dd48fb659e501c8dfa70@s4:b.0111@s1:b.0@root',
+        'rght#3=7ffd88672ca59d90ccfc95ab3a04fe0fbe72ccbbb308ef6d689ae5e901e3266e@s4:b.0111@s1:b.0@root',
+        'left#2=c0f2ebb06d504f2db08af969e214ca0684f7d2f7871fd3f60e1d80067d29c76b@s2:b.11@root',
+        'left#4=e1140255cba4a5b5094fdd7a92a6e4bd6900fb1200daa06b1176915af9cd0f39@s4:b.1110@s3:b.111@s2:b.11@root',
+        'rght#4=efd2967d7e1f40a10aaae753fddb640a890d21f025594e1407f2587ab7dccd3a@s4:b.1110@s3:b.111@s2:b.11@root',
+        'rght#3=f6d55301eacd40026ae43df53bffb7c07f69073d15f35a573363e4664b61cdf8@s3:b.111@s2:b.11@root'
     ]
     assert metrics == \
     {
-        'depthmax': 5,
+        'depthmax': 4,
         'depthmin': 2,
-        'depthsum': 27,
-        'depthave': 3.375,
+        'depthsum': 25,
+        'depthave': 3.125,
         'leafcount': 8
     }
     assert math.log2(metrics['leafcount']) == 3.0
@@ -1411,8 +1411,8 @@ def test_insert():
     {
         'depthmax': 13,
         'depthmin': 8,
-        'depthsum': 10543,
-        'depthave': 10.2958984375,
+        'depthsum': 10586,
+        'depthave': 10.337890625,
         'leafcount': 1024
     }
     assert math.log2(metrics["leafcount"]) == 10.0
@@ -1598,27 +1598,28 @@ def test_shake():
     # note lexocographic order
     assert limbs == \
     [
-        '06f7d7c15b1ff92fb9b2d67584efc3c93fa106173a08235b06c1f501ab4ff120',
-        '0b270a16e41491606e21f2b378f5e9655ff519de6d4aaa485b64d762ea3b4507',
-        '0d58c15d9f6b72b223981eaa489763340fb16a1431f49235a4dd398ef0e14f73',
-        '26b6db51531728635d6fead71c240f2837a54e05c35af5c7ca046dd267133bb7',
-        '580e09879f2f1533fa84f33e91972597e2140344c6d827fb9b67ad6c505840c8',
-        '72f0d9ba47e94d898c3742f382e33b9bc888b2f9825294b7ac21c8715e16a58f',
-        'cbeffbaddbe2fd5758857e7e2b633596fe9c5c41dae66fad368faba28372a988',
-        'e9a52caced99580fc4cc7baa8a682ec6c2fc3762e9981634ff560413840bc845'
+        '0ee8fc4bd560627e1ba3e33ed4072944baf8e933fdc743c32ccf0c8a3d033f09',
+        '3d05ff9c14164230252336772735e5207854ab1299354943b385bbf49757cda6',
+        '77e35efae9259e8ae736742eea02125cca5f8d128043dd48fb659e501c8dfa70',
+        '7ffd88672ca59d90ccfc95ab3a04fe0fbe72ccbbb308ef6d689ae5e901e3266e',
+        'c0f2ebb06d504f2db08af969e214ca0684f7d2f7871fd3f60e1d80067d29c76b',
+        'e1140255cba4a5b5094fdd7a92a6e4bd6900fb1200daa06b1176915af9cd0f39',
+        'efd2967d7e1f40a10aaae753fddb640a890d21f025594e1407f2587ab7dccd3a',
+        'f6d55301eacd40026ae43df53bffb7c07f69073d15f35a573363e4664b61cdf8'
     ]
+
 
     saids = [leaf.said.qb64 for leaf in leaves]
     assert saids == \
     [
-        'EJ9v_Gi38AqzurOW3rxgbtP4MgXopfNFvrNJNiJ9abCV',
-        'EDPowRWWCtiAlNUaHdbKC5lztENfWJOT9X3brK1-lx80',
-        'EHisIXJTGWGzheNUJdur8XnQuZviKPyH75Nq6R5saMjo',
-        'EBSkkzegENTXv-J8Y8YBDU0wWNIGwyurCHcslNY3NNr9',
-        'EMKLMOSuvQJrBUM0BLYfIFbSsxEqu_avY6rX4mn_5Fze',
-        'EA75KQ2n0NQRzifCDVLnd3OUW4j0giBBzOLwVvHvqDL1',
-        'ECyUSKaPbQq7YlDDmewUBLFqasG17TYQBwJYvK7QYUsL',
-        'EIsUsnkB9IUfpCEzugVpVoBrZnjeX_aVU9UDmkT1t7pk'
+        'EPFA7TpL4woxbIRKdxJ2-_v2QlrO1Zc9YpqkMC8OmqEg',
+        'EJrK2x7ojZE3vo4cCkTzDTyGJyZTqxa15BHv_QQu5Od0',
+        'EGIK6F3HdaSH-MAaMV1fiE6nixkNPyoE0g6rP9LZOO8x',
+        'EMs__9vLhHjMPVJE9_A9RXpbpdcm_038adcBqmk44aHr',
+        'EAg8rh4JTPDkkqlGcOJ4tAFWc-2NDttU4Fx0JFVrVH6k',
+        'EBEhinYWICSacLzrFrbGBoZX1VaEZBz50-0vuSAKRS9E',
+        'ELLHZlyYW_se8wUIqFQDO15X2DnAFmNZTcwN_2iDEUuD',
+        'EA7Xgl10wbxYKC8VQ5R6ERNT9TABtSaRmL6fyCE6oAU1'
     ]
 
     # test with compact PartLeaf
@@ -1636,16 +1637,17 @@ def test_shake():
     limbs = [f"{leaf.limb.num:064x}" for leaf in leaves]
     # note lexocographic order
     assert limbs == \
-           [
-        '06f7d7c15b1ff92fb9b2d67584efc3c93fa106173a08235b06c1f501ab4ff120',
-        '0b270a16e41491606e21f2b378f5e9655ff519de6d4aaa485b64d762ea3b4507',
-        '0d58c15d9f6b72b223981eaa489763340fb16a1431f49235a4dd398ef0e14f73',
-        '26b6db51531728635d6fead71c240f2837a54e05c35af5c7ca046dd267133bb7',
-        '580e09879f2f1533fa84f33e91972597e2140344c6d827fb9b67ad6c505840c8',
-        '72f0d9ba47e94d898c3742f382e33b9bc888b2f9825294b7ac21c8715e16a58f',
-        'cbeffbaddbe2fd5758857e7e2b633596fe9c5c41dae66fad368faba28372a988',
-        'e9a52caced99580fc4cc7baa8a682ec6c2fc3762e9981634ff560413840bc845'
+    [
+        '0ee8fc4bd560627e1ba3e33ed4072944baf8e933fdc743c32ccf0c8a3d033f09',
+        '3d05ff9c14164230252336772735e5207854ab1299354943b385bbf49757cda6',
+        '77e35efae9259e8ae736742eea02125cca5f8d128043dd48fb659e501c8dfa70',
+        '7ffd88672ca59d90ccfc95ab3a04fe0fbe72ccbbb308ef6d689ae5e901e3266e',
+        'c0f2ebb06d504f2db08af969e214ca0684f7d2f7871fd3f60e1d80067d29c76b',
+        'e1140255cba4a5b5094fdd7a92a6e4bd6900fb1200daa06b1176915af9cd0f39',
+        'efd2967d7e1f40a10aaae753fddb640a890d21f025594e1407f2587ab7dccd3a',
+        'f6d55301eacd40026ae43df53bffb7c07f69073d15f35a573363e4664b61cdf8'
     ]
+
 
     # make infoers
     count = 16
@@ -1678,43 +1680,43 @@ def test_shake():
     # note lexocographic order
     assert limbs == \
     [
-        '037b92fc42a6bc994f5161cefc1f1534c1a8483262d9ed8eaa9cd6d26dfbf1fb',
-        '06f7d7c15b1ff92fb9b2d67584efc3c93fa106173a08235b06c1f501ab4ff120',
-        '0b270a16e41491606e21f2b378f5e9655ff519de6d4aaa485b64d762ea3b4507',
-        '0d58c15d9f6b72b223981eaa489763340fb16a1431f49235a4dd398ef0e14f73',
-        '26b6db51531728635d6fead71c240f2837a54e05c35af5c7ca046dd267133bb7',
-        '475a415d555c6927f3abaa91b5acda7aa36c79960b3658966e94820992efa101',
-        '4f12e0e6bb308e11dcfacc5346d8c74bc1d5d66848e83837ed2b950dc81ad865',
-        '580e09879f2f1533fa84f33e91972597e2140344c6d827fb9b67ad6c505840c8',
-        '6ee01e0ee9a49bb17ab1f7b4910612f0bf766233da7633fdc7fe24854d045a54',
-        '72f0d9ba47e94d898c3742f382e33b9bc888b2f9825294b7ac21c8715e16a58f',
-        '866239539c007772fb21488b63f50dc5edc37ccbd90e5a43dc36c86f9542c33b',
-        'ab41929a7f0d329d3378c1a681551be07a75c3aa20319e2fb7d28f33c669ce4b',
-        'cbeffbaddbe2fd5758857e7e2b633596fe9c5c41dae66fad368faba28372a988',
-        'e1bf23b4f03ae6dac3c18800ddd35e0db3ad84fb8dfcecc500bfdf43a684f842',
-        'e1c66bb3ba82fde24bbae3cb88b2a46c33725ac0e0c950643a5a098a70a97d77',
-        'e9a52caced99580fc4cc7baa8a682ec6c2fc3762e9981634ff560413840bc845'
+        '0263582df23879fa6486a0c8d831effb89528d72ad6055f22a9cded6451b9cb4',
+        '0ee8fc4bd560627e1ba3e33ed4072944baf8e933fdc743c32ccf0c8a3d033f09',
+        '14cf8bf483f2bbae9c850d20cc5d436a40e3482d095d8800db75136c617c19d5',
+        '3d05ff9c14164230252336772735e5207854ab1299354943b385bbf49757cda6',
+        '54de11a15c2391507d68c3713a72cc9d89369ef3e8d021604fe64728d6ab41d3',
+        '77e35efae9259e8ae736742eea02125cca5f8d128043dd48fb659e501c8dfa70',
+        '7ffd88672ca59d90ccfc95ab3a04fe0fbe72ccbbb308ef6d689ae5e901e3266e',
+        '86d0cafbc61585b7d1ecf47af35497395d86794cd3f7a95dc8572435b357053c',
+        'ab2d66050285f4205426844954fb8bc2f38fa7677a4d499d28b46110ffd91be2',
+        'c0f2ebb06d504f2db08af969e214ca0684f7d2f7871fd3f60e1d80067d29c76b',
+        'c7c8ffeffc65f6e648072c13c7422b65c795aa03a75bd2a979e7b59493ddc350',
+        'ca447728fee84fca4e1e4c87fcf7d3fe9163ae5a1781b50472ae9c018ff507f0',
+        'e1140255cba4a5b5094fdd7a92a6e4bd6900fb1200daa06b1176915af9cd0f39',
+        'efd2967d7e1f40a10aaae753fddb640a890d21f025594e1407f2587ab7dccd3a',
+        'f6d55301eacd40026ae43df53bffb7c07f69073d15f35a573363e4664b61cdf8',
+        'ff13ffbee64b1e8988756eea05a46d9ccba7002f57b0530c7ecf9b0abf134db4'
     ]
 
     saids = [leaf.said.qb64 for leaf in leaves]
     assert saids == \
     [
-        'EBcPRH8MlTb-W50cebQrR24rCrPx1qubHIEZhQMSBR3G',
-        'EJ9v_Gi38AqzurOW3rxgbtP4MgXopfNFvrNJNiJ9abCV',
-        'EDPowRWWCtiAlNUaHdbKC5lztENfWJOT9X3brK1-lx80',
-        'EHisIXJTGWGzheNUJdur8XnQuZviKPyH75Nq6R5saMjo',
-        'EBSkkzegENTXv-J8Y8YBDU0wWNIGwyurCHcslNY3NNr9',
-        'EDeh6zbrK_VtQviM_lt5IhgaAzi9dpJgOlEovBG-DA4Z',
-        'ECnfz1s-3-jY6Ln1wXYtlXl1jlmdTZiV6rQ3MKM2TT0w',
-        'EMKLMOSuvQJrBUM0BLYfIFbSsxEqu_avY6rX4mn_5Fze',
-        'EJqJd9FR5egVtXpwezLIp1jrOnS4fTpuvBzpsfbdql4l',
-        'EA75KQ2n0NQRzifCDVLnd3OUW4j0giBBzOLwVvHvqDL1',
-        'EFXLdAt9UhKjSyTHhNWuzycQIa4F_24A-wPynAwSCtdT',
-        'EHrol6z_IZaIcLLuKaJEqaSbpnmQibvlKP_sAz96UzlF',
-        'ECyUSKaPbQq7YlDDmewUBLFqasG17TYQBwJYvK7QYUsL',
-        'EAyyIA9BePwzgo2jHP9HubYLJwhFyLuToJXcNcO8M7n1',
-        'EOFhWbH1kRuFKRj1LryO_QxRRmlbxBUAlL_Y3hB9S0-Y',
-        'EIsUsnkB9IUfpCEzugVpVoBrZnjeX_aVU9UDmkT1t7pk'
+        'EHLkRBOMblTAuXRStEHLg_Cu36v_atm_VoCj6Ip8ZI4A',
+        'EPFA7TpL4woxbIRKdxJ2-_v2QlrO1Zc9YpqkMC8OmqEg',
+        'EIhZwNg1hmuf5a14k61PzSKUtkdFQgltn4daMSz2fHk6',
+        'EJrK2x7ojZE3vo4cCkTzDTyGJyZTqxa15BHv_QQu5Od0',
+        'EJfnI4fpbAhXzfKsf5cBaAj2TwyyxHDX_xLB7qdsCF9a',
+        'EGIK6F3HdaSH-MAaMV1fiE6nixkNPyoE0g6rP9LZOO8x',
+        'EMs__9vLhHjMPVJE9_A9RXpbpdcm_038adcBqmk44aHr',
+        'EETJjOj4l6ycPCRlcfLRmzgMYh7Df_yEx8YqkIaEA3Wd',
+        'EG8sNiYqaQYrKuumsp6n_XET5vsaCZjD2ubHsfvcUbRt',
+        'EAg8rh4JTPDkkqlGcOJ4tAFWc-2NDttU4Fx0JFVrVH6k',
+        'EOxe-vI0_qnrzNT9VGcYj0EXRaDVHupYHSdA9tc9LTn1',
+        'EFmFYy0dUaQWHM98Guv8b_NutzDjBA3AyZRWHAkhQAEY',
+        'EBEhinYWICSacLzrFrbGBoZX1VaEZBz50-0vuSAKRS9E',
+        'ELLHZlyYW_se8wUIqFQDO15X2DnAFmNZTcwN_2iDEUuD',
+        'EA7Xgl10wbxYKC8VQ5R6ERNT9TABtSaRmL6fyCE6oAU1',
+        'EJ7hW-IYOX6bgm0NONatsoqNFHQHLvxJkfqM854yx51V'
     ]
 
     # test with compact PartLeaf
@@ -1733,22 +1735,22 @@ def test_shake():
     # note lexocographic order
     assert limbs == \
     [
-        '037b92fc42a6bc994f5161cefc1f1534c1a8483262d9ed8eaa9cd6d26dfbf1fb',
-        '06f7d7c15b1ff92fb9b2d67584efc3c93fa106173a08235b06c1f501ab4ff120',
-        '0b270a16e41491606e21f2b378f5e9655ff519de6d4aaa485b64d762ea3b4507',
-        '0d58c15d9f6b72b223981eaa489763340fb16a1431f49235a4dd398ef0e14f73',
-        '26b6db51531728635d6fead71c240f2837a54e05c35af5c7ca046dd267133bb7',
-        '475a415d555c6927f3abaa91b5acda7aa36c79960b3658966e94820992efa101',
-        '4f12e0e6bb308e11dcfacc5346d8c74bc1d5d66848e83837ed2b950dc81ad865',
-        '580e09879f2f1533fa84f33e91972597e2140344c6d827fb9b67ad6c505840c8',
-        '6ee01e0ee9a49bb17ab1f7b4910612f0bf766233da7633fdc7fe24854d045a54',
-        '72f0d9ba47e94d898c3742f382e33b9bc888b2f9825294b7ac21c8715e16a58f',
-        '866239539c007772fb21488b63f50dc5edc37ccbd90e5a43dc36c86f9542c33b',
-        'ab41929a7f0d329d3378c1a681551be07a75c3aa20319e2fb7d28f33c669ce4b',
-        'cbeffbaddbe2fd5758857e7e2b633596fe9c5c41dae66fad368faba28372a988',
-        'e1bf23b4f03ae6dac3c18800ddd35e0db3ad84fb8dfcecc500bfdf43a684f842',
-        'e1c66bb3ba82fde24bbae3cb88b2a46c33725ac0e0c950643a5a098a70a97d77',
-        'e9a52caced99580fc4cc7baa8a682ec6c2fc3762e9981634ff560413840bc845'
+        '0263582df23879fa6486a0c8d831effb89528d72ad6055f22a9cded6451b9cb4',
+        '0ee8fc4bd560627e1ba3e33ed4072944baf8e933fdc743c32ccf0c8a3d033f09',
+        '14cf8bf483f2bbae9c850d20cc5d436a40e3482d095d8800db75136c617c19d5',
+        '3d05ff9c14164230252336772735e5207854ab1299354943b385bbf49757cda6',
+        '54de11a15c2391507d68c3713a72cc9d89369ef3e8d021604fe64728d6ab41d3',
+        '77e35efae9259e8ae736742eea02125cca5f8d128043dd48fb659e501c8dfa70',
+        '7ffd88672ca59d90ccfc95ab3a04fe0fbe72ccbbb308ef6d689ae5e901e3266e',
+        '86d0cafbc61585b7d1ecf47af35497395d86794cd3f7a95dc8572435b357053c',
+        'ab2d66050285f4205426844954fb8bc2f38fa7677a4d499d28b46110ffd91be2',
+        'c0f2ebb06d504f2db08af969e214ca0684f7d2f7871fd3f60e1d80067d29c76b',
+        'c7c8ffeffc65f6e648072c13c7422b65c795aa03a75bd2a979e7b59493ddc350',
+        'ca447728fee84fca4e1e4c87fcf7d3fe9163ae5a1781b50472ae9c018ff507f0',
+        'e1140255cba4a5b5094fdd7a92a6e4bd6900fb1200daa06b1176915af9cd0f39',
+        'efd2967d7e1f40a10aaae753fddb640a890d21f025594e1407f2587ab7dccd3a',
+        'f6d55301eacd40026ae43df53bffb7c07f69073d15f35a573363e4664b61cdf8',
+        'ff13ffbee64b1e8988756eea05a46d9ccba7002f57b0530c7ecf9b0abf134db4'
     ]
 
 
@@ -1798,18 +1800,18 @@ def test_prove_verify():
     leavesqb64 =  {key: val.part.limb.qb64 for key, val in leaves.items()}
     assert leavesqb64 == \
     {
-        'info_0002': 'EAsnChbkFJFgbiHys3j16WVf9RnebUqqSFtk12LqO0UH',
-        'info_0003': 'EAb318FbH_kvubLWdYTvw8k_oQYXOggjWwbB9QGrT_Eg',
-        'info_0004': 'EFgOCYefLxUz-oTzPpGXJZfiFANExtgn-5tnrWxQWEDI',
-        'info_0005': 'EA1YwV2fa3KyI5geqkiXYzQPsWoUMfSSNaTdOY7w4U9z',
-        'info_0006': 'ECa221FTFyhjXW_q1xwkDyg3pU4Fw1r1x8oEbdJnEzu3',
-        'info_0007': 'EOmlLKztmVgPxMx7qopoLsbC_Ddi6ZgWNP9WBBOEC8hF',
-        'info_0008': 'EAN7kvxCpryZT1FhzvwfFTTBqEgyYtntjqqc1tJt-_H7',
-        'info_0009': 'EKtBkpp_DTKdM3jBpoFVG-B6dcOqIDGeL7fSjzPGac5L',
-        'info_000a': 'EE8S4Oa7MI4R3PrMU0bYx0vB1dZoSOg4N-0rlQ3IGthl',
-        'info_000b': 'EOHGa7O6gv3iS7rjy4iypGwzclrA4MlQZDpaCYpwqX13',
-        'info_000c': 'EG7gHg7ppJuxerH3tJEGEvC_dmIz2nYz_cf-JIVNBFpU',
-        'info_000d': 'EIZiOVOcAHdy-yFIi2P1DcXtw3zL2Q5aQ9w2yG-VQsM7'
+        'info_0002': 'EPbVUwHqzUACauQ99Tv_t8B_aQc9FfNaVzNj5GZLYc34',
+        'info_0003': 'EO_Sln1-H0ChCqrnU_3bZAqJDSHwJVlOFAfyWHq33M06',
+        'info_0004': 'ED0F_5wUFkIwJSM2dyc15SB4VKsSmTVJQ7OFu_SXV82m',
+        'info_0005': 'EH_9iGcspZ2QzPyVqzoE_g--csy7swjvbWia5ekB4yZu',
+        'info_0006': 'EOEUAlXLpKW1CU_depKm5L1pAPsSANqgaxF2kVr5zQ85',
+        'info_0007': 'EHfjXvrpJZ6K5zZ0LuoCElzKX40SgEPdSPtlnlAcjfpw',
+        'info_0008': 'EP8T_77mSx6JiHVu6gWkbZzLpwAvV7BTDH7Pmwq_E020',
+        'info_0009': 'EKstZgUChfQgVCaESVT7i8Lzj6dnek1JnSi0YRD_2Rvi',
+        'info_000a': 'EFTeEaFcI5FQfWjDcTpyzJ2JNp7z6NAhYE_mRyjWq0HT',
+        'info_000b': 'EAJjWC3yOHn6ZIagyNgx7_uJUo1yrWBV8iqc3tZFG5y0',
+        'info_000c': 'EMpEdyj-6E_KTh5Mh_z30_6RY65aF4G1BHKunAGP9Qfw',
+        'info_000d': 'EBTPi_SD8ruunIUNIMxdQ2pA40gtCV2IANt1E2xhfBnV'
     }
 
     # make some proofs from infoers
@@ -1827,7 +1829,7 @@ def test_prove_verify():
     key = 'info_0007'
     proof, kind = siter.prove(infoers[key])
     assert kind
-    assert len(proof) == 4
+    assert len(proof) == 5
     assert proof[0].said.qb64 == siter.root.said.qb64  # top is root
     assert proof[-1].said.qb64 == leaves[key].said.qb64  # bottom is leaf from infoer
 
@@ -1930,7 +1932,7 @@ def test_prove_verify():
     key = 'info_0007'
     proof, kind = siter.prove(infoers[key], full=False)  # compact proof
     assert kind
-    assert len(proof) == 5  # includes proofage
+    assert len(proof) == 6  # includes proofage
     assert isinstance(proof[0], Proofage)
     assert proof[0].tuid.qb64 == siter.tuider.qb64
     assert proof[0].root.qb64 == siter.root.said.qb64
@@ -1945,7 +1947,7 @@ def test_prove_verify():
     key = 'info_000d'
     proof, kind = siter.prove(infoers[key])
     assert kind
-    assert len(proof) == 4
+    assert len(proof) == 5
     assert proof[0].said.qb64 == siter.root.said.qb64  # top is root
     assert proof[-1].said.qb64 == leaves[key].said.qb64  # bottom is leaf from infoer
 
@@ -1967,7 +1969,7 @@ def test_prove_verify():
     proof, kind = siter.prove(infoer)
     assert not kind
     assert proof[0].said.qb64 == siter.root.said.qb64
-    assert len(proof) == 4  # bottom + target when exclusion
+    assert len(proof) == 5  # bottom + target when exclusion
     assert proof[-1].said.qb64 == leaf.said.qb64  # exclusion so last is target
     assert proof[-2].said.qb64 != leaf.said.qb64  # different said bottom
 
@@ -1980,7 +1982,7 @@ def test_prove_verify():
     leaf = siter.leafFromInfoer(infoer)
     proof, kind = siter.prove(infoer, full=False)  # compact proof
     assert not kind
-    assert len(proof) == 5  # proofage + bottom + target when exclusion
+    assert len(proof) == 6  # proofage + bottom + target when exclusion
     assert isinstance(proof[0], Proofage)
     assert proof[0].tuid.qb64 == siter.tuider.qb64
     assert proof[0].root.qb64 == siter.root.said.qb64
@@ -2023,7 +2025,7 @@ def test_prove_verify():
     proof, kind = siter.prove(infoer)
     assert not kind
     assert proof[0].said.qb64 == siter.root.said.qb64
-    assert len(proof) == 2  # so root plus target  when exclusion
+    assert len(proof) == 3  # so root plus node plus target  when exclusion
     assert proof[-1].said.qb64 == leaf.said.qb64  # exclusion so last is target
     assert proof[-2].said.qb64 != leaf.said.qb64  # different said root at bottom
     assert len(siter.leaves) == 1

@@ -61,12 +61,16 @@ from jsonschema import Draft202012Validator as SchemaValidator
 from jsonschema.exceptions import SchemaError
 from jsonschema.exceptions import ValidationError as SchemaValidationError
 
-
-from keri import Vrsn_2_0, Kinds, Protocols, Ilks
+import keri
+from keri import Vrsn_2_0, Versionage, Kinds, Protocols, Ilks
 from keri.core import (MtrDex, NonceDex, Noncer, Salter, Diger, Mapper, Compactor,
-                       Structor, Aggor,
-                       SealEvent, SealDigest, SealNonce, incept, interact)
+                       Structor, Aggor, incept, interact,
+                       SealKinds, SealEvent, SealDigest, SealNonce,
+                       FullNode, FullLeaf, PartNode, PartLeaf,
+                       Proofage, Treeage, Infoage, Nodage, Leafage)
 from keri.acdc import regcept, blindate, update, acdcmap,  acdcagg
+from keri.sit import (Siter, Partage)
+
 
 # Questions:
 
@@ -4867,7 +4871,7 @@ def test_sedi_acdcs():
 
     # Setup Registries for Roy, Deb, Sue, and Stu as State Delegation chain Issuers
 
-    # create datetimek stamp
+    # create datetime stamp
     stamp = '2026-09-01T08:30:00.000000+00:00'
 
     # Create Roy's UES for registry events
@@ -8087,8 +8091,92 @@ def test_sedi_acdcs():
 
     """Done Test"""
 
+def test_bulk_anchor_update():
+    """Test Using SIT and master registry for Bulk Anchoring and Bulk update
+    of the events for a set of registries from a given issuer
+    """
+    assert keri.sit.Version == Versionage(major=0, minor=0)  # for master anchor
+    assert SealKinds.sit == "SIT_"  # for master anchor
+
+    # create datetime stamp
+    stamp = '2026-09-01T08:30:00.000000+00:00'
+
+    sue = 'EKBCU6u_xObNhFc9uuz1VdntNt99xmB2fA5qz7Li-Sl-'  # Sues AID
+
+    # Create Sues's UES for registry events
+    salt = b'suesregistrysalt'  # base salt for registry events
+    salter = Salter(raw=salt)
+    sueRegUes = [ Noncer(raw=salter.stretch(size=16, path=f'{i:x}', temp=True)).qb64
+                                                            for i in range(64)]
+    # create registry serders for sue as Issuer
+    sueRips = [regcept(israid=sue, uuid=ue, stamp=stamp) for ue in sueRegUes]
+    sueRids = [rss.said for rss in sueRips]
+    assert sueRids[0] == sueRips[0].said == 'EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZflTn'
+    assert sueRips[0].israid == sue
+    assert sueRips[0].nonce == sueRegUes[0]
+    assert sueRips[0].sner.num == 0
+    assert sueRips[0].stamp == stamp
+    assert sueRips[0].sad == \
+    {
+        'v': 'ACDCCAACAAJSONAADa.',
+        't': 'rip',
+        'd': 'EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZflTn',
+        'u': '0ADX782wlYptYlK0MqR6ebA-',
+        'i': 'EKBCU6u_xObNhFc9uuz1VdntNt99xmB2fA5qz7Li-Sl-',
+        'n': '0',
+        'dt': '2026-09-01T08:30:00.000000+00:00'
+    }
+
+    # now have 64 rip events in rips and 64 saids of those rip events in rids
+    # lets usd rip[0] and rid[0] for the master registry
+
+    # create a SIT where rids [1-32] rip event saids are the leaves as info said
+    # Noncer instances i.e. infoers.
+    # the limbs of those infoers are digests which are leafers
+
+    code = MtrDex.Blake3_256
+
+    sueInfoers = [Noncer(nonce=rid) for rid in sueRids[1:33]]
+    assert len(sueInfoers) == 32
+
+    sueLeafers = [Noncer(ser=infoer.qb64b, code=code) for infoer in sueInfoers]
+    assert len(sueLeafers) == 32
+
+    salt = b'suesbulktuidsalt'  # salt to generate tuid
+    salter = Salter(raw=salt)
+    tuider = Noncer(raw=salter.stretch(size=16, path=f'{0:x}', temp=True))
+    tuid = tuider.qb64
+    assert tuid == '0AAdJ2yhwLRbvuCM9pp4cbd7'
+
+
+    siter = Siter(tuid=tuider, code=code)
+    assert siter.tuider.qb64 == tuid
+    assert siter.code == code
+
+    # now add leaves
+    for infoer in sueInfoers:
+        siter.insert(info=infoer)
+
+    assert len(siter.leaves) == 32
+    for leafer, leaf in zip(sueLeafers, siter.leaves.values()):
+        assert leafer.qb64b == encodeB64(leaf.limb)
+
+    root = siter.root.said.qb64
+    assert root == 'EIpdAGFYjs1VQ8HRFW36wT4tIKhxGFJ-8J8zIpiYdzjw'
+
+    # create bup event in master registry with root said in BAB
+
+
+
+    # serialize leaves to transmit bulk update to observers as attachment
+    # create reply message to transmit bulk update
+
+
+
+    """Done Test"""
 
 
 if __name__ == "__main__":
     test_sedi_schema()
     test_sedi_acdcs()
+    test_bulk_anchor_update()

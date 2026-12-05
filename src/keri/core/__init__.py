@@ -32,12 +32,12 @@ from .scheming import CacheResolver, JSONSchema, Schemer
 from .serdering import FieldDom, Serdery, Serder, SerderKERI, SerderACDC
 from .signing import (Tiers, Signer, Salter, Cipher, CiXDex,
                       Encrypter, Decrypter, Streamer, SeedCodeByVerferCode)
-from .structing import (SealDigest, SealRoot, SealSource, SealEvent, SealLast,
-                        SealBack, SealKind, SealNonce,
+from .structing import (SealKinds, Sealage, SealDigest, SealRoot, SealSource,
+                        SealEvent, SealLast, SealBack, SealKind, SealNonce,
                         BlindState, BoundState, TypeMedia,
                         StateEstEvent, StateEvent, FirstSeen, Nodage, Leafage,
                         TransSigs, TransLastSigs,
-                        Tabage, Tabs,
+                        Tabage, Tabs, BTStates, Blindage,
                         BlindState, BoundState, FullNode, FullLeaf,
                         Proofage, Treeage, PartNode, PartLeaf, Infoage,
                         Structor, Sealer, Blinder, Mediar,

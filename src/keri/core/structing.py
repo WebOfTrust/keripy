@@ -18,6 +18,25 @@ from .coring import (IceMapDom, Matter, Diger, DigDex, Prefixer, Number, Verser,
 from .counting import Codens, Counter
 from .signing import Tiers, Salter
 
+"""Blindage Doc String
+Blindage types used for the blinded transaction state 'ts' field bound to
+registry events via the blindable attribute block, bound blinded attribute block,
+or other blindable blocks whose said is referenced in the blid 'b' field of a
+registry 'bup' event.
+
+Values must strings using only Base64 characters
+
+empty= '' is for empty vaccuous or placeholder state
+issued = 'issued' is for the issued state
+revoked = 'revoked' is for the revoked state
+transferred = 'transferred' is for the transferred state
+created = 'created' is for the created state
+updated = 'updated' is for the updated state
+
+"""
+Blindage = namedtuple("Blindage", "empty issued revoked transferred created updated")
+BTStates = Blindage(empty="", issued="issued", revoked='revoked',
+                    transferred='transferred', created='created', updated='updated')
 
 
 """Sealage Doc String

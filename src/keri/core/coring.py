@@ -243,8 +243,8 @@ class MatterCodex:
     SHA3_256:             str = 'H'  # SHA3 256 bit digest self-addressing derivation.
     SHA2_256:             str = 'I'  # SHA2 256 bit digest self-addressing derivation.
     ECDSA_256k1_Seed:     str = 'J'  # ECDSA secp256k1 256 bit random Seed for private key
-    Ed448_Seed:           str = 'K'  # Ed448 448 bit random Seed for private key
-    X448:                 str = 'L'  # X448 public encryption key, converted from Ed448
+    X448_Seed:            str = 'K'  # X448 56 byte 448 bit random Seed to derive shared en/decypt key
+    X448:                 str = 'L'  # X448 56 byte 448 bit public key to derive shared en/decypt key
     Short:                str = 'M'  # Short 2 byte b2 number
     Big:                  str = 'N'  # Big 8 byte b2 number
     X25519_Private:       str = 'O'  # X25519 private decryption key/seed, may be converted from Ed25519
@@ -278,8 +278,8 @@ class MatterCodex:
     Tag10:                str = '0O'  # Tag10 10 B64 encoded chars for special values
     ECDSA_256k1N:         str = '1AAA'  # ECDSA secp256k1 verification key non-transferable, basic derivation.
     ECDSA_256k1:          str = '1AAB'  # ECDSA public verification or encryption key, basic derivation
-    Ed448N:               str = '1AAC'  # Ed448 non-transferable prefix public signing verification key. Basic derivation.
-    Ed448:                str = '1AAD'  # Ed448 public signing verification key. Basic derivation.
+    Ed448N:               str = '1AAC'  # Ed448 57 Byte non-transferable public signing verification key. Basic derivation.
+    Ed448:                str = '1AAD'  # Ed448 57 Byte public signing verification key. Basic derivation.
     Ed448_Sig:            str = '1AAE'  # Ed448 signature. Self-signing derivation.
     Tag4:                 str = '1AAF'  # Tag4 4 B64 encoded chars for special values
     DateTime:             str = '1AAG'  # Base64 custom encoded 32 char ISO-8601 DateTime
@@ -292,6 +292,7 @@ class MatterCodex:
     Tag8:                 str = '1AAN'  # Tag8 8 B64 encoded chars for special values
     Escape:               str = '1AAO'  # Escape code for escaping special map fields
     Empty:                str = '1AAP'  # Empty value for Nonce, UUID, or related fields
+    Ed448_Seed:           str = '1AAQ'  # Ed448 57 Byte private key seed
     TBD0S:                str = '1__-'  # Testing purposes only, fixed special values with non-empty raw lead size 0
     TBD0:                 str = '1___'  # Testing purposes only, fixed with lead size 0
     TBD1S:                str = '2__-'  # Testing purposes only, fixed special values with non-empty raw lead size 1
@@ -799,6 +800,7 @@ class Matter:
         '1AAN': Sizage(hs=4, ss=8, xs=0, fs=12, ls=0),
         '1AAO': Sizage(hs=4, ss=0, xs=0, fs=4, ls=0),
         '1AAP': Sizage(hs=4, ss=0, xs=0, fs=4, ls=0),
+        '1AAQ': Sizage(hs=4, ss=0, xs=0, fs=80, ls=0),
         '1__-': Sizage(hs=4, ss=2, xs=0, fs=12, ls=0),
         '1___': Sizage(hs=4, ss=0, xs=0, fs=8, ls=0),
         '2__-': Sizage(hs=4, ss=2, xs=1, fs=12, ls=1),
