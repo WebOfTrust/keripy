@@ -656,8 +656,7 @@ CiXDex = CipherX25519AllCodex()  # Make instance
 
 
 class Cipher(Matter):
-    """
-    Cipher is Matter subclass holding a cipher text of a secret that may be
+    """Cipher is Matter subclass holding a cipher text of a secret that may be
     either a secret seed (private key) or secret salt with appropriate CESR code
     to indicate which kind (which indicates size). The cipher text is created
     with assymetric encryption using an unrelated (public, private)
@@ -746,8 +745,7 @@ class Cipher(Matter):
 
 
 class Encrypter(Matter):
-    """
-    Encrypter is Matter subclass with method to create a cipher text of a
+    """Encrypter is Matter subclass with method to create a cipher text of a
     fully qualified (qb64) private key/seed where private key/seed is the plain
     text. Encrypter uses assymetric (public, private) key encryption of a
     serialization (plain text). Using its .raw as the encrypting (public) key and
@@ -766,7 +764,8 @@ class Encrypter(Matter):
     See Matter for inherited attributes and properties:
 
     Methods:
-        encrypt: returns cipher text"""
+        encrypt: returns cipher text
+    """
 
     def __init__(self, raw=None, code=MtrDex.X25519, verkey=None, **kwa):
         """
@@ -881,8 +880,7 @@ class Encrypter(Matter):
 
 
 class Decrypter(Matter):
-    """
-    Decrypter is Matter subclass with method to decrypt the plain text from a
+    """Decrypter is Matter subclass with method to decrypt the plain text from a
     ciper text of a fully qualified (qb64) private key/seed where private
     key/seed is the plain text. Decrypter uses assymetric (public, private) key
     decryption of the cipher text using its .raw as the decrypting (private) key
@@ -905,7 +903,8 @@ class Decrypter(Matter):
     Properties:
 
     Methods:
-        decrypt: create cipher text"""
+        decrypt: create cipher text
+    """
 
     def __init__(self, code=MtrDex.X25519_Private, seed=None, **kwa):
         """
