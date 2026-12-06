@@ -588,15 +588,14 @@ class Siter:
             if not proof:  # missing last so bad proof
                 return None
             last = proof.popleft()
-            if last.tuid.qb64 != tuid:
+            if (last.tuid.qb64 != tuid or
+                    last.limb.code != code or
+                    last.limb.qb64 != leafer.qb64):  # bad last
+                # last not match tree wide tuid or tree wide code or targe
                 return None  # bad proof
             full = Siter.saidify(full=last, code=code)  # verify last said
             if full.said.qb64 != last.said.qb64:  # last said  does not verify
                 return None  # bad last so bad proof
-            if last.limb.qb64 != leafer.qb64:  # last not match target
-                return None  # bad proof
-            if full.limb.code != code:
-                return None  # mismatch code with tree wide code
 
             if kind:  # inclusion
                 return False   # invalid inclusion when empty child of root
@@ -604,18 +603,16 @@ class Siter:
                 return True  # valid exclusion when empty child of root
 
         child = proof.popleft()
+        if child.limb.code != code:
+            return None  # mismatch limb code with tree wide code
         if isinstance(child, (PartNode, PartLeaf)):
             child = Siter.fullize(part=child, tuid=tuid, code=code)  # computes said
         else:
+            if child.tuid.qb64 != tuid:
+                return None  # bad child proof
             full = Siter.saidify(full=child, code=code)  # verify child said
             if full.said.qb64 != child.said.qb64:
                 return None  # invalid child in proof, said does not verify
-
-        if child.tuid.qb64 != tuid:
-            return None  # bad proof
-
-        if child.limb.code != code:
-            return None  # mismatch code with tree wide code
 
         if child.said.qb64 != childer.qb64:  # bad link down tree
             # node's child said given by childer does not match said of child
@@ -627,21 +624,17 @@ class Siter:
                 if not proof:  # missing last so bad proof
                     return None
                 last = proof.popleft()
+                if last.limb.code != code or last.limb.qb64 != leafer.qb64:
+                    # last limb not tree wide code or not match target
+                    return None  # bad proof
                 if isinstance(last, (PartNode, PartLeaf)):
                     last = Siter.fullize(part=last, tuid=tuid, code=code)  # computes said
                 else:
+                    if last.tuid.qb64 != tuid:
+                        return None  # bad proof
                     full = Siter.saidify(full=last, code=code)  # verify last said
                     if full.said.qb64 != last.said.qb64:
                         return None  # bad last in proof, so bad proof
-
-                if last.tuid.qb64 != tuid:
-                    return None  # bad proof
-
-                if last.limb.code != code:
-                    return None  # mismatch code with tree wide code
-
-                if last.limb.qb64 != leafer.qb64:  # last not match target
-                    return None  # bad proof
 
                 if (child.limb.qb64 != leafer.qb64 and
                         child.said.qb64 != last.said.qb64):  # child not match target
@@ -669,21 +662,17 @@ class Siter:
                     if not proof:  # missing last so invalid proof
                         return None
                     last = proof.popleft()
+                    if last.limb.code != code or last.limb.qb64 != leafer.qb64:
+                        # last limb not tree wide code or not match target
+                        return None  # bad proof
                     if isinstance(last, (PartNode, PartLeaf)):
                         last = Siter.fullize(part=last, tuid=tuid, code=code)  # computes said
                     else:
+                        if last.tuid.qb64 != tuid:
+                            return None  # bad proof
                         full = Siter.saidify(full=last, code=code)  # verify last said
                         if full.said.qb64 != last.said.qb64:
                             return None  # bad last in proof, so bad proof
-
-                    if last.tuid.qb64 != tuid:
-                        return None  # bad proof
-
-                    if last.limb.code != code:
-                        return None  # mismatch code with tree wide code
-
-                    if last.limb.qb64 != leafer.qb64:  # last not match target
-                        return None  # invalid proof attempt
 
                     if (child.said.qb64 == last.said.qb64):  # child node match last
                         return None  # bad proof node must never match last leaf said
