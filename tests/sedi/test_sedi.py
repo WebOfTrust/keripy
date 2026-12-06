@@ -49,9 +49,9 @@ Despite chain break we need leaf registies to allow revoke and reissuance of
 leaf without revoking and reissuing core.
 
 """
-
-import json
 import os
+import json
+from collections import deque
 from base64 import urlsafe_b64encode as encodeB64
 from base64 import urlsafe_b64decode as decodeB64
 
@@ -64,10 +64,11 @@ from jsonschema.exceptions import ValidationError as SchemaValidationError
 import keri
 from keri import Vrsn_2_0, Versionage, Kinds, Protocols, Ilks
 from keri.core import (MtrDex, NonceDex, Noncer, Salter, Diger, Mapper, Compactor,
-                       Structor, Aggor, incept, interact,
-                       SealKinds, SealEvent, SealDigest, SealNonce,
-                       FullNode, FullLeaf, PartNode, PartLeaf,
-                       Proofage, Treeage, Infoage, Nodage, Leafage)
+                       Tagger, Structor, Aggor, incept, interact, reply, messagize,
+                       SealKinds, SealEvent, SealDigest, SealNonce, SealSource,
+                       Tabs, FullNode, FullLeaf, PartNode, PartLeaf,
+                       Proofage, Treeage, Infoage, Nodage, Leafage,
+                       Blinder, BTStates, BlindState, BoundState)
 from keri.acdc import regcept, blindate, update, acdcmap,  acdcagg
 from keri.sit import (Siter, Partage)
 
@@ -8098,24 +8099,34 @@ def test_bulk_anchor_update():
     assert keri.sit.Version == Versionage(major=0, minor=0)  # for master anchor
     assert SealKinds.sit == "SIT_"  # for master anchor
 
+    salttuid = b'suesbulktuidsalt'  # salt to generate tuid
+    salterTuid = Salter(raw=salttuid)
+    tuider = Noncer(raw=salterTuid.stretch(size=16, path=f'{0:x}', temp=True))
+    tuid = tuider.qb64
+    assert tuid == '0AAdJ2yhwLRbvuCM9pp4cbd7'
+
+
     # create datetime stamp
-    stamp = '2026-09-01T08:30:00.000000+00:00'
+    stamp0 = '2026-09-01T08:30:00.000000+00:00'
 
     sue = 'EKBCU6u_xObNhFc9uuz1VdntNt99xmB2fA5qz7Li-Sl-'  # Sues AID
 
     # Create Sues's UES for registry events
-    salt = b'suesregistrysalt'  # base salt for registry events
-    salter = Salter(raw=salt)
-    sueRegUes = [ Noncer(raw=salter.stretch(size=16, path=f'{i:x}', temp=True)).qb64
+    saltreg = b'suesregistrysalt'  # base salt for registry events
+    salterReg = Salter(raw=saltreg)
+    sueRegUes = [Noncer(raw=salterReg.stretch(size=16,
+                                           path=f'{i:x}',
+                                           temp=True)).qb64
                                                             for i in range(64)]
+
     # create registry serders for sue as Issuer
-    sueRips = [regcept(israid=sue, uuid=ue, stamp=stamp) for ue in sueRegUes]
+    sueRips = [regcept(israid=sue, uuid=ue, stamp=stamp0) for ue in sueRegUes]
     sueRids = [rss.said for rss in sueRips]
     assert sueRids[0] == sueRips[0].said == 'EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZflTn'
     assert sueRips[0].israid == sue
     assert sueRips[0].nonce == sueRegUes[0]
     assert sueRips[0].sner.num == 0
-    assert sueRips[0].stamp == stamp
+    assert sueRips[0].stamp == stamp0
     assert sueRips[0].sad == \
     {
         'v': 'ACDCCAACAAJSONAADa.',
@@ -8129,6 +8140,15 @@ def test_bulk_anchor_update():
 
     # now have 64 rip events in rips and 64 saids of those rip events in rids
     # lets usd rip[0] and rid[0] for the master registry
+    # inception events with one SIT root said
+    masterRip = sueRips[0]
+    masterRid = sueRids[0]
+
+    # anchor master inception in sues KEL
+    seal0 = SealSource(s=masterRip.snh, d=masterRip.said)
+    assert seal0 == SealSource(s='0', d='EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZflTn')
+
+    # Create interaction event in sue's KEL to anchor seal0
 
     # create a SIT where rids [1-32] rip event saids are the leaves as info said
     # Noncer instances i.e. infoers.
@@ -8136,25 +8156,18 @@ def test_bulk_anchor_update():
 
     code = MtrDex.Blake3_256
 
-    sueInfoers = [Noncer(nonce=rid) for rid in sueRids[1:33]]
-    assert len(sueInfoers) == 32
+    sueInfoer0s = [Noncer(nonce=rip.said) for rip in sueRips[1:33]]
+    assert len(sueInfoer0s) == 32
 
-    sueLeafers = [Noncer(ser=infoer.qb64b, code=code) for infoer in sueInfoers]
+    sueLeafers = [Noncer(ser=infoer.qb64b, code=code) for infoer in sueInfoer0s]
     assert len(sueLeafers) == 32
-
-    salt = b'suesbulktuidsalt'  # salt to generate tuid
-    salter = Salter(raw=salt)
-    tuider = Noncer(raw=salter.stretch(size=16, path=f'{0:x}', temp=True))
-    tuid = tuider.qb64
-    assert tuid == '0AAdJ2yhwLRbvuCM9pp4cbd7'
-
 
     siter = Siter(tuid=tuider, code=code)
     assert siter.tuider.qb64 == tuid
     assert siter.code == code
 
     # now add leaves
-    for infoer in sueInfoers:
+    for infoer in sueInfoer0s:
         siter.insert(info=infoer)
 
     assert len(siter.leaves) == 32
@@ -8165,11 +8178,526 @@ def test_bulk_anchor_update():
     assert root == 'EIpdAGFYjs1VQ8HRFW36wT4tIKhxGFJ-8J8zIpiYdzjw'
 
     # create bup event in master registry with root said in BAB
+    sn = masterRip.sn + 1  # BAB for update event at sn=1
+    blinder = Blinder.blind(salt=sueRegUes[0],
+                            sn=sn,
+                            acdc=root,
+                            state=BTStates.created)
+    assert blinder.crew == BlindState(d='EDXjSV3Tx-44fGP_vVTRb2H2zRDQH-YoFhQXTTCsApEn',
+                                      u='aF1ajfd5vRVeP3gl3b0hpMHr7_gt5D6qwA8lSWc_b6Y6',
+                                      td='EIpdAGFYjs1VQ8HRFW36wT4tIKhxGFJ-8J8zIpiYdzjw',
+                                      ts='created')
+
+    # now create 'bup' event with blid
+    stamp1 = '2026-09-01T09:00:00.000000+00:00'
+    prior = regid = masterRip.said
+    blid = blinder.blid
+
+    masterBup1 = blindate(regid=regid, prior=prior, blid=blid, stamp=stamp1)
+    assert masterBup1.sad == \
+    {
+        'v': 'ACDCCAACAAJSONAAEi.',
+        't': 'bup',
+        'd': 'EIbQmLkK_n7aWSQn4rGsVNebjO50VOROzOokU-9AEcAs',
+        'rd': 'EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZflTn',
+        'n': '1',
+        'p': 'EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZflTn',
+        'dt': '2026-09-01T09:00:00.000000+00:00',
+        'b': 'EDXjSV3Tx-44fGP_vVTRb2H2zRDQH-YoFhQXTTCsApEn'
+    }
+
+    # now anchor this serder's said in sue's KEL, this anchors all 32 registry
+    # inception events with one SIT root said
+    seal1 = SealSource(s=masterBup1.snh, d=masterBup1.said)
+    assert seal1 == SealSource(s='1', d='EIbQmLkK_n7aWSQn4rGsVNebjO50VOROzOokU-9AEcAs')
+
+    # Create interaction event in sue's KEL to anchor seal1
+
+    # make this the master SIT that gets continually updated
+    masterSiter = siter
+
+    # now lets make a copy of masterSiter as an incremental siter that we do
+    # not update later but keep # aroung as a member of set up updates
+
+    siter = Siter(tuid=tuider, code=code)
+    assert siter.tuider.qb64 == tuid
+    assert siter.code == code
+
+    # now add leaves
+    for infoer in sueInfoer0s:
+        siter.insert(info=infoer)
+
+    assert siter.root.said.qb64 == masterSiter.root.said.qb64
+
+    updateSiters = [siter]  # make list of incremental updates
+
+    # serialize infoers for leaves to transmit bulk update to observers as
+    # attachment create reply message to transmit bulk update
+    treeage = Treeage(tab=Tabs.tree, tuid=tuid, root=root)
+    structor=Structor(crew=treeage, clan=Treeage)
+    assert structor.crew == Treeage(tab='tre',
+                                    tuid='0AAdJ2yhwLRbvuCM9pp4cbd7',
+                                    root='EIpdAGFYjs1VQ8HRFW36wT4tIKhxGFJ-8J8zIpiYdzjw')
 
 
+    # make unsolicited reply message to send over the wire to far side with messagize
+    # which will have TABs as attachement
 
-    # serialize leaves to transmit bulk update to observers as attachment
-    # create reply message to transmit bulk update
+    # in this case we fudge it by creating structors and then using Sructor.enclose
+    # serialize as TABs in atc
+    structors = [structor]
+    tabber = Tagger(tag=Tabs.info)
+    for infoer in sueInfoer0s:
+        structors.append(Structor(data=Infoage(tab=tabber,
+                                               info=infoer)))
+
+    # create CESR serialized bulk update as attachment
+    atc = Structor.enclose(structors)
+    assert atc == (b'-dGSXtre0AAdJ2yhwLRbvuCM9pp4cbd7EIpdAGFYjs1VQ8HRFW36wT4tIKhxGFJ-'
+                b'8J8zIpiYdzjwXifoEJv5HZo45iTHxlfDXzGubim62AjlPWNST11iCmfTG5LZXifo'
+                b'EFiRTnCtLIUpKItzniCeWq0Bpw7smsnEKvj98dd0fDSzXifoEMx7NkW6UUgS-RT0'
+                b'DyFcU_vR7ud_F2oz8x0lGwi2T4-sXifoED69oluOxaPx6sNYF6w2qklDrOu21WAO'
+                b'Hv5NK25D4lUgXifoECqcedozTpApcu_2Fwdtn-xXiZcfP18SZhRE2YIiJJtOXifo'
+                b'EH7Rrg0KDFmADQ4BMWp-JXL-HM4trbphW8b7bsbFxVBiXifoEJ0LvbHq0Xe_7n6w'
+                b'3zMEw3jxkN69XgMvXdUNz5eRjXmaXifoEKhgqW3fX6xvPZ5NUhP2TnlIxUuo1pat'
+                b'Gml86xEdBRpCXifoEB5iwvxQGpUCn9QLC_AywkjTM2WlMzxRlY26UZDD7tesXifo'
+                b'EPrY_aWG7dikb1MKN9sfT1wL29ObAMnOlRxFOk5ruhSXXifoELpaIoKs6vfqS-Eb'
+                b'2heccI7UT5XxR6IiQOuV8jghA6FdXifoEC_lwrZuQW0mR-cSMRm72b_zezeWz4UO'
+                b'-V76qi14hFZbXifoEHv1UwEQmw0mx6_1KVn8VNqic4jZIZrGtQDqjo0t4_U6Xifo'
+                b'EDDxk5e4hczqj6UG8LvuYsfBoScKrTtb8xhvhHIEnHGAXifoECTgOvZSiO21gf59'
+                b'uja-9tZhwLEeHPTZUgowyeIw2CqoXifoELAj6rctG6GHzc9MlRAs21jJHwsYbySD'
+                b'bgEUTcA4pNVCXifoEIR8v6jIKES53k7f4YbLxu5wwsyYwrdINwCIvTCnSPheXifo'
+                b'ELlm86xTVfzNz_mjEXUQf-nSBrGDDrlkY9xwmxro_AA4XifoEOyNAD3DawwUU0s-'
+                b'3bWgu9f_Rw0u_S3EHkbaVDyCnV4VXifoELS9H4ml1RDVVqGsIfzisvsv_r0ppkoj'
+                b'EJDW_oGQFaeFXifoEJOrJyvCIaVxNfs6NGNMKjHwEc8Kyd9DQDcFcGO7H-7TXifo'
+                b'EINFR5SxGx4EnH49rQpbIy-Sw0RoA0qtKkawFDqyELukXifoEPDTMRykeqLyYGgm'
+                b'e2QszkH99r1vjFB6hwek0dklq5ZOXifoEIWixCTrrg_h_p4H0_WY1_tcTQxPodw8'
+                b'PFhOZpN9ciu6XifoEKQbHlLL2KtRLM-QG_N3qo2atgj9idUzQLDFo9RPpFy7Xifo'
+                b'EGVPcqZseGzMz44SEnoIN-nMxqARrvCgLYposserOJIyXifoELdtCa4MEgk6FpPb'
+                b'IhdAnf9tSBvQyW8rKmTMOIi5WeHyXifoEOZd8hMub_RMxv4ADCa0sx8B1lJDjbaG'
+                b'N1GuLPJU6MX1XifoEOh2NGGeT6RHyGRlBhHnb5HRt1-8ijkInWgFmKtqt5jnXifo'
+                b'EJdB5fZzTLh4JX2aekcjoR2L6bA8vCwTe9pS_wOAImHzXifoEHfjClccRCZGHYD8'
+                b'K5Fjbd-_v4M6Ruej0FHD84PktB0IXifoEEWO3zbMzwGVF4RJuuVc7xVRhWDw3Hb-'
+                b'1f3DVOrFogiE')
+
+
+    # Create bulk issued create unsolicited reply message
+    # test over-the-wire to far side by deserializing and making new SIT
+    # get attachment from reply message using parser which creates TABs
+    # Privacy preserving reply msg. The SIT root is only disclosed in attached BAB
+    data = dict(rd=regid, d=masterBup1.said, sn=masterBup1.snh, tuid=tuid)
+    masterCreate = reply(pre=sue,
+                        route="/sedi/bulk/create",
+                        data=data,
+                        stamp=stamp1,
+                        kind=Kinds.json)
+    assert masterCreate.sad == \
+    {
+        'v': 'KERICAACAAJSONAAFj.',
+        't': 'rpy',
+        'd': 'EJaoxMCI5uKIivAxW6aHKD9FysTP48zIFLnSfvIh-QGl',
+        'i': 'EKBCU6u_xObNhFc9uuz1VdntNt99xmB2fA5qz7Li-Sl-',
+        'dt': '2026-09-01T09:00:00.000000+00:00',
+        'r': '/sedi/bulk/create',
+        'a':
+        {
+            'rd': 'EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZflTn',
+            'd': 'EIbQmLkK_n7aWSQn4rGsVNebjO50VOROzOokU-9AEcAs',
+            'sn': '1',
+            'tuid': '0AAdJ2yhwLRbvuCM9pp4cbd7'
+        }
+    }
+    # messagize masterCreate with attached tab that is set of leaves
+    bonds = [seal1, blinder.crew]
+    tabs = [structor.crew for structor in structors]
+
+    msg = messagize(masterCreate, bonds=bonds, tabs=tabs)  # need signatures
+    assert msg == (b'{"v":"KERICAACAAJSONAAFj.","t":"rpy","d":"EJaoxMCI5uKIivAxW6aHKD'
+          b'9FysTP48zIFLnSfvIh-QGl","i":"EKBCU6u_xObNhFc9uuz1VdntNt99xmB2fA5'
+          b'qz7Li-Sl-","dt":"2026-09-01T09:00:00.000000+00:00","r":"/sedi/bu'
+          b'lk/create","a":{"rd":"EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZfl'
+          b'Tn","d":"EIbQmLkK_n7aWSQn4rGsVNebjO50VOROzOokU-9AEcAs","sn":"1",'
+          b'"tuid":"0AAdJ2yhwLRbvuCM9pp4cbd7"}}-CHE-SAMMAABEIbQmLkK_n7aWSQn4'
+          b'rGsVNebjO50VOROzOokU-9AEcAs-aAjEDXjSV3Tx-44fGP_vVTRb2H2zRDQH-YoF'
+          b'hQXTTCsApEnaF1ajfd5vRVeP3gl3b0hpMHr7_gt5D6qwA8lSWc_b6Y6EIpdAGFYj'
+          b's1VQ8HRFW36wT4tIKhxGFJ-8J8zIpiYdzjwYcreated-dGSXtre0AAdJ2yhwLRbv'
+          b'uCM9pp4cbd7EIpdAGFYjs1VQ8HRFW36wT4tIKhxGFJ-8J8zIpiYdzjwXifoEJv5H'
+          b'Zo45iTHxlfDXzGubim62AjlPWNST11iCmfTG5LZXifoEFiRTnCtLIUpKItzniCeW'
+          b'q0Bpw7smsnEKvj98dd0fDSzXifoEMx7NkW6UUgS-RT0DyFcU_vR7ud_F2oz8x0lG'
+          b'wi2T4-sXifoED69oluOxaPx6sNYF6w2qklDrOu21WAOHv5NK25D4lUgXifoECqce'
+          b'dozTpApcu_2Fwdtn-xXiZcfP18SZhRE2YIiJJtOXifoEH7Rrg0KDFmADQ4BMWp-J'
+          b'XL-HM4trbphW8b7bsbFxVBiXifoEJ0LvbHq0Xe_7n6w3zMEw3jxkN69XgMvXdUNz'
+          b'5eRjXmaXifoEKhgqW3fX6xvPZ5NUhP2TnlIxUuo1patGml86xEdBRpCXifoEB5iw'
+          b'vxQGpUCn9QLC_AywkjTM2WlMzxRlY26UZDD7tesXifoEPrY_aWG7dikb1MKN9sfT'
+          b'1wL29ObAMnOlRxFOk5ruhSXXifoELpaIoKs6vfqS-Eb2heccI7UT5XxR6IiQOuV8'
+          b'jghA6FdXifoEC_lwrZuQW0mR-cSMRm72b_zezeWz4UO-V76qi14hFZbXifoEHv1U'
+          b'wEQmw0mx6_1KVn8VNqic4jZIZrGtQDqjo0t4_U6XifoEDDxk5e4hczqj6UG8LvuY'
+          b'sfBoScKrTtb8xhvhHIEnHGAXifoECTgOvZSiO21gf59uja-9tZhwLEeHPTZUgowy'
+          b'eIw2CqoXifoELAj6rctG6GHzc9MlRAs21jJHwsYbySDbgEUTcA4pNVCXifoEIR8v'
+          b'6jIKES53k7f4YbLxu5wwsyYwrdINwCIvTCnSPheXifoELlm86xTVfzNz_mjEXUQf'
+          b'-nSBrGDDrlkY9xwmxro_AA4XifoEOyNAD3DawwUU0s-3bWgu9f_Rw0u_S3EHkbaV'
+          b'DyCnV4VXifoELS9H4ml1RDVVqGsIfzisvsv_r0ppkojEJDW_oGQFaeFXifoEJOrJ'
+          b'yvCIaVxNfs6NGNMKjHwEc8Kyd9DQDcFcGO7H-7TXifoEINFR5SxGx4EnH49rQpbI'
+          b'y-Sw0RoA0qtKkawFDqyELukXifoEPDTMRykeqLyYGgme2QszkH99r1vjFB6hwek0'
+          b'dklq5ZOXifoEIWixCTrrg_h_p4H0_WY1_tcTQxPodw8PFhOZpN9ciu6XifoEKQbH'
+          b'lLL2KtRLM-QG_N3qo2atgj9idUzQLDFo9RPpFy7XifoEGVPcqZseGzMz44SEnoIN'
+          b'-nMxqARrvCgLYposserOJIyXifoELdtCa4MEgk6FpPbIhdAnf9tSBvQyW8rKmTMO'
+          b'Ii5WeHyXifoEOZd8hMub_RMxv4ADCa0sx8B1lJDjbaGN1GuLPJU6MX1XifoEOh2N'
+          b'GGeT6RHyGRlBhHnb5HRt1-8ijkInWgFmKtqt5jnXifoEJdB5fZzTLh4JX2aekcjo'
+          b'R2L6bA8vCwTe9pS_wOAImHzXifoEHfjClccRCZGHYD8K5Fjbd-_v4M6Ruej0FHD8'
+          b'4PktB0IXifoEEWO3zbMzwGVF4RJuuVc7xVRhWDw3Hb-1f3DVOrFogiE')
+
+
+    # Query Registrar API for master registry event for this bulk update
+    # get type of event created or updated.
+    # if created then get update root said == master root said from BAB and verify
+    # when created always insert
+
+
+    # extract bulk update on far side from attachment. In this case we fudge it
+    # by using Structor.extract to create stuctors not Tabs
+    fars = deque(Structor.extract(qb64=atc))
+    # test treeage
+    farTree = fars.popleft()
+    farTuid = farTree.data.tuid.qb64
+    farRoot = farTree.data.root.qb64
+    assert farTuid == tuid
+    assert farRoot == root
+    farCode = farTree.data.root.code
+    assert farCode == code
+
+    # create far side SIT
+    farSiter = Siter(tuid=tuid, code=code)
+    while fars:
+        farSiter.insert(info=fars.popleft().data.info)
+
+    assert farSiter.root.said.qb64 == farRoot == root  # success bulk update SIT tree has same root
+
+    # Query Registrar API for registries belonging to registry saids in bulk update
+
+    # Do bulk issued update to issue ACDCs
+    stamp2 = '2026-09-01T09:00:00.000000+00:00'
+
+    # creat fake ACDC saids to issue
+    fakes = [Noncer(ser=f"ACDCSaid{i:02x}".encode(), code=code) for i in range(16)]
+    fakeqb64s = [fake.qb64 for fake in fakes]
+    assert fakeqb64s == \
+    [
+        'EEzRHNOV-LJmEmLfvHznOwKXs6IzktuBpfgBKXIcUm1t',
+        'EBuVZlWKtx-u_wDaJL0Qu7bWqFLK3BZNlgDGpI-dNVJF',
+        'EKaf74AQ1yEcS4FnXVokTxm6ISZr_7qldEs1oXuZ1hWa',
+        'EDtHmZa8uq7KMp-8zAWdn5Ej5bQP8pLoVVJVoAA2yK2j',
+        'EJWJQYbhROtyjfS2SWvaqNiOO68RLGTdlzXmujcgnyt4',
+        'ELRmJeYK-hfAt1DVlrnhmhPYUC0aNLXlSrm_ptfgARZf',
+        'EHj5n-zqGAxF6lwIoXOVnCo-zjFJHKvwvkRvdGSv3Ws6',
+        'EPJhaUsCTLEVDg0A_cewvS9RszDWr5FngTdQSQqeHfPF',
+        'ENyBdJ3SvKERGZbN5cu5ilX9F-YkKxTvu3GP1TlAHD6L',
+        'EDHHOh2qOZCdmYZQ5f9CjEo4Cua8u5tRvcT_o90_mWnu',
+        'ELA45x8-r8-jy7q8-LfbHyAza85h5BrpgABOJDM6x0JH',
+        'EJ-VDsaSdKkXC6D-f58iFiZb2mmVkVSPUj6f2w01EHdS',
+        'EJryNHa4DvPorsPBMtd4Fobp8ZlhOpxYZKt45BHtaYuh',
+        'EHlDtS2vwf__U9Af_D7hZvHaZGHPvSgRBSJf3VxNoX82',
+        'ENLOz2PWXq0tSiIelB03Ce5Moka0Ra2WrBpohBZGJcjb',
+        'EDZrBFmfmN0AM-JEK4cZ5SLw9phtC80KexD60b60RQt0'
+    ]
+
+    # create BABs for fake issued ACDCs
+    blinders = [Blinder.blind(salt=sueRegUes[i],
+                                      sn=sueRips[i].sn + 1,  # 1
+                                      acdc=fakes[i-1].qb64,
+                                      state=BTStates.issued)
+                                                         for i in range(1, 17)]
+
+    assert blinders[0].crew == BlindState(d='EI6voBr7lfCG3lQyIGwl8L40pNSssQJZw89z97DEDB6d',
+                                          u='aJK6unyQnh_6eg5mxw7Mec5LxrkJJjhBpxQIGGsq4KOA',
+                                          td='EEzRHNOV-LJmEmLfvHznOwKXs6IzktuBpfgBKXIcUm1t',
+                                          ts='issued')
+    assert blinders[0].data.td.qb64 == fakes[0].qb64
+
+    # now create 'bup' events with BABs
+
+    sueBup1s = [blindate(regid=sueRips[i].said,
+                         prior=sueRips[i].said,
+                         blid=blinders[i-1].blid,
+                         stamp=stamp2) for i in range(1, 17)]
+
+    assert sueBup1s[0].sad == \
+    {
+        'v': 'ACDCCAACAAJSONAAEi.',
+        't': 'bup',
+        'd': 'EA7-gBDN9n7ZBhR-AIXnaVScHzeoKyoh5xoRAj2kmOE9',
+        'rd': 'EJv5HZo45iTHxlfDXzGubim62AjlPWNST11iCmfTG5LZ',
+        'n': '1',
+        'p': 'EJv5HZo45iTHxlfDXzGubim62AjlPWNST11iCmfTG5LZ',
+        'dt': '2026-09-01T09:00:00.000000+00:00',
+        'b': 'EI6voBr7lfCG3lQyIGwl8L40pNSssQJZw89z97DEDB6d'
+    }
+
+
+    sueInfoer1s = [Noncer(nonce=bup.said) for bup in sueBup1s]
+    assert len(sueInfoer1s) == 16
+    assert sueInfoer1s[0].qb64 == sueBup1s[0].said == 'EA7-gBDN9n7ZBhR-AIXnaVScHzeoKyoh5xoRAj2kmOE9'
+
+    # create vaccuous updates for the other registries 16-33
+    # create placeholder BABs
+    blinders = [Blinder.blind(salt=sueRegUes[i],
+                                      sn=sueRips[i].sn + 1,  # 1
+                                      acdc="",
+                                      state=BTStates.empty)
+                                                         for i in range(17, 33)]
+
+    assert blinders[0].crew == BlindState(d='EPQsPOFabSSFNiSDqGqodiXNwVDGLac9y9qYSqw6qH1L',
+                                          u='aKot17MwfQXxETqjgCeV9AXvXmqWeGZxbaKktWZS5FsC',
+                                          td='',
+                                          ts='')
+
+    # now create 'bup' events with placeholder BABs
+
+    sueBupEmpty1s = [blindate(regid=sueRips[i].said,
+                         prior=sueRips[i].said,
+                         blid=blinders[i-17].blid,
+                         stamp=stamp2) for i in range(17, 33)]
+
+    assert sueBupEmpty1s[0].sad == \
+    {
+        'v': 'ACDCCAACAAJSONAAEi.',
+        't': 'bup',
+        'd': 'ELPzT2u8Sg3Ob0NoeBel_dE4wbyRmNPIveJcaKfdIosK',
+        'rd': 'EIR8v6jIKES53k7f4YbLxu5wwsyYwrdINwCIvTCnSPhe',
+        'n': '1',
+        'p': 'EIR8v6jIKES53k7f4YbLxu5wwsyYwrdINwCIvTCnSPhe',
+        'dt': '2026-09-01T09:00:00.000000+00:00',
+        'b': 'EPQsPOFabSSFNiSDqGqodiXNwVDGLac9y9qYSqw6qH1L'
+    }
+
+    sueInfoerEmpty1s = [Noncer(nonce=bup.said) for bup in sueBupEmpty1s]
+    assert len(sueInfoerEmpty1s) == 16
+    assert sueInfoerEmpty1s[0].qb64 == sueBupEmpty1s[0].said == 'ELPzT2u8Sg3Ob0NoeBel_dE4wbyRmNPIveJcaKfdIosK'
+
+
+    # Update Master SIT and create bulk update increment SIT with these infoers
+    for infoer in sueInfoer1s:
+        masterSiter.insert(info=infoer)
+
+    for infoer in sueInfoerEmpty1s:
+        masterSiter.insert(info=infoer)
+
+    root = masterSiter.root.said.qb64  # new master root
+    assert len(masterSiter.leaves) == 64
+
+    # lets make increamental update siter with just the infoers from the update
+    siter = Siter(tuid=tuider, code=code)
+    for infoer in sueInfoer1s:
+        siter.insert(info=infoer)
+
+    for infoer in sueInfoerEmpty1s:
+        siter.insert(info=infoer)
+
+    updateRoot = siter.root.said.qb64
+    assert len(siter.leaves) == 32
+
+    # add this to the list of updates
+    updateSiters.append(siter)
+
+    # Now update master registry with bup event that updates SIT with tree of
+    # issued  and vaccuous events
+    # BAB of this master registry bup event is a bound state with new increment
+    # root and next master root
+
+    # create bup event in master registry with root said in BAB
+    sn = masterBup1.sn + 1  # BAB for update event at sn=2
+    blinder = Blinder.blind(salt=sueRegUes[0],
+                            sn=sn,
+                            acdc=updateRoot,  # bulk update root
+                            state=BTStates.updated,
+                            bsn=0,  # update is insert not delete
+                            bd=root,
+                            bound=True)  # master root after update
+    assert blinder.crew == BoundState(d='EPGb7HSDxJz_08JnW1YdD256gZk5Skk3hTWXL-jNStJB',
+                                      u='aCsQ-4eEMtARJ-HQIcWkZgsAFYhguonqeeE79rXEbvyF',
+                                      td='EE02a80Apl_55Tt-rXPspK4WaBQW_cLSf6Cz6h9kJKuI',
+                                      ts='updated',
+                                      bn='0',
+                                      bd='EA9TO89hFsmiFY3tNojrAwRXHqxT8Ph25rCl_4O6llwk')
+
+    # now create 'bup' event with blid
+    stamp3 = '2026-09-02T10:00:00.000000+00:00'
+    prior = masterBup1.said
+    blid = blinder.blid
+
+    masterBup2 = blindate(regid=regid, prior=prior, blid=blid, sn=sn, stamp=stamp3)
+    assert masterBup2.sad == \
+    {
+        'v': 'ACDCCAACAAJSONAAEi.',
+        't': 'bup',
+        'd': 'EGZy-UDOV-PGU-Qn3XqZ1Y6d8BKkwV6NUIU8-1HObG1m',
+        'rd': 'EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZflTn',
+        'n': '2',
+        'p': 'EIbQmLkK_n7aWSQn4rGsVNebjO50VOROzOokU-9AEcAs',
+        'dt': '2026-09-02T10:00:00.000000+00:00',
+        'b': 'EPGb7HSDxJz_08JnW1YdD256gZk5Skk3hTWXL-jNStJB'
+    }
+
+    # now anchor this serder's said in sue's KEL, this anchors all 32 updates
+    # events with one SIT root said
+
+    seal2 = SealSource(s=masterBup2.snh, d=masterBup2.said)
+    assert seal2 == SealSource(s='2', d='EGZy-UDOV-PGU-Qn3XqZ1Y6d8BKkwV6NUIU8-1HObG1m')
+
+
+    # serialize infoers for leaves to transmit bulk update to observers as
+    # attachment create reply message to transmit bulk update
+    treeage = Treeage(tab=Tabs.tree, tuid=tuid, root=updateRoot)  # root of update not master
+    structor=Structor(crew=treeage, clan=Treeage)
+    assert structor.crew == Treeage(tab='tre',
+                                    tuid='0AAdJ2yhwLRbvuCM9pp4cbd7',
+                                    root='EE02a80Apl_55Tt-rXPspK4WaBQW_cLSf6Cz6h9kJKuI')
+
+
+    # make unsolicited reply message to send over the wire to far side with messagize
+    # which will have TABs as attachement
+
+    # in this case we fudge it by creating structors and then using Sructor.enclose
+    # serialize as TABs in atc
+    structors = [structor]  # start with treeage structor
+    tabber = Tagger(tag=Tabs.info)
+
+    for infoer in sueInfoer1s:
+        structors.append(Structor(data=Infoage(tab=tabber,
+                                               info=infoer)))
+    for infoer in sueInfoerEmpty1s:
+        structors.append(Structor(data=Infoage(tab=tabber,
+                                               info=infoer)))
+
+    # create CESR serialized bulk update as attachment
+    atc = Structor.enclose(structors)
+    assert atc == (b'-dGSXtre0AAdJ2yhwLRbvuCM9pp4cbd7EE02a80Apl_55Tt-rXPspK4WaBQW_cLS'
+          b'f6Cz6h9kJKuIXifoEA7-gBDN9n7ZBhR-AIXnaVScHzeoKyoh5xoRAj2kmOE9Xifo'
+          b'EIlymxgWHFLVsGsc-QusqTqwpIotPEmMRJ_xTVFxprSxXifoEJMh54aZmyv82AmK'
+          b'nL7mNpcagIT2uzZbkfTY42Fp_izgXifoEC51eWmap-GS-7PjHw9hW8YzpLTql5jr'
+          b'TRElJhBkvd4GXifoEKfWm5OZ4c_mT1jqxNr8QJawKVwVenE8zuoab3tfoICIXifo'
+          b'EB-nXA2vlZd3RBRAeLkC-VCFBsNcaUZpSAAwtmaaRz8LXifoELgGWKz5VFKsPxqf'
+          b'7lIqZkWsb3CpOOUK3VsR9BZfzSsVXifoEGiu8ZKHMh6GEYFfdtmVfx3VS4q1c8PP'
+          b'Jpdqa0ZnehqPXifoED7yU715Frkc79GfSlY1e7H9iP7pBUwALOHPWzN0q1ZQXifo'
+          b'EFDsnSyjbSR016bpQu4ybGjJVn2TU42ihE3z0IpIukY4XifoEHUR_kRSXrltUaMe'
+          b'Rmfcv39Q7VjDopZjwy3svXpT__jgXifoEJbjsBkK6LKiB9TMjL52nfp5mi3kM9fm'
+          b'0zDTz1FgRC5fXifoEAAEUoQ_30FlcLOtB9SLUeYCijq2MGTPZ8u7W3afBqHSXifo'
+          b'EAhFGu2qmd-aLE8XOmKfTdvIB54sQUQl50ntBzm7RlFpXifoEO7diK-nN7Fe-UHC'
+          b'm-F2BNhsHqE1lB0kWIZ1Qb87B6KNXifoECyTET_HvYsw4rXzdgR3sYqWHq-TSLMS'
+          b'edrX9jqJQkjoXifoELPzT2u8Sg3Ob0NoeBel_dE4wbyRmNPIveJcaKfdIosKXifo'
+          b'EKzGgRrW48l2iVRs1z3w6tPgxZZd3b3fDZ0z8TOpnLh3XifoEO4aunNNGdcJUrBK'
+          b'47vxm2x0SSdGSeGXUNbqZK4GsVkyXifoEN-8fw2_8DJRsacrpFb1SmkvXCdoI5hf'
+          b'Dc2s_QSPdg0PXifoEJFCgYFEp0Yvw-HH5mekQgU6WoPdMz0REnPD7peC4qPWXifo'
+          b'EDHE7x0Tq_XuG0qAAMqEYhaOiDZVlZl8yQRWCygy5wn0XifoELjx9wKKBAhDcajt'
+          b'ehyW4Tu8AlUam5Hl9o6awsDSBC6bXifoEJq16zu05ksds29jGfRqXTlUlc9dp1kF'
+          b'LIFAWcxP0h0iXifoEOe2rapkJbaN0RywUCFDzAAOrKvmg6-qyMoH-gmMX9Y1Xifo'
+          b'EFXqO0SeCtJearBF2GaVtzSIiKQn_W5abmMT9LRqWPI0XifoENiNtqW_BEkGcBbt'
+          b'H2e6Z794LxGv3BLIK4tWkjbO5QgoXifoECLXufcJnwIPvMwNG5xrPxQ-7cIHkZew'
+          b'pGO8DN2ChcS3XifoECYIy7RJXPbRCW3lYbl-Tuh0hxt8KuquX4eogUfRommsXifo'
+          b'EKH0tp0-kzeAd2Cj2hjFHq1U_Zm1a1D2KNqMMOS7sxdIXifoEIQXbfMDk2x6wIsq'
+          b'qaHJjdG6-LZaIAUmjbLjEMBrLUNaXifoEIrb-tYv3bD90lzw4dAtIWady1_04zOw'
+          b'FS3wbcU2tlV_')
+
+
+    # test over-the-wire to far side by deserializing and making new SIT
+    # get attachment from reply message using parser which creates TABs
+    # Privacy preserving reply msg. The update root, the update kind, and the
+    # new master root are carried in the attached BAB.
+
+    data = dict(rd=regid,
+                d=masterBup2.said,
+                sn=masterBup2.snh,
+                tuid=tuid)
+
+    masterUpdate = reply(pre=sue,
+                         route="/sedi/bulk/create",
+                         data=data,
+                         stamp=stamp3,
+                         kind=Kinds.json)
+    assert masterUpdate.sad == \
+    {
+        'v': 'KERICAACAAJSONAAFj.',
+        't': 'rpy',
+        'd': 'EMXl2-4EW8E4eF6IAuKvP9HqrOKvzRlPFM2iW4OlbLzY',
+        'i': 'EKBCU6u_xObNhFc9uuz1VdntNt99xmB2fA5qz7Li-Sl-',
+        'dt': '2026-09-02T10:00:00.000000+00:00',
+        'r': '/sedi/bulk/create',
+        'a':
+        {
+            'rd': 'EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZflTn',
+            'd': 'EGZy-UDOV-PGU-Qn3XqZ1Y6d8BKkwV6NUIU8-1HObG1m',
+            'sn': '2',
+            'tuid': '0AAdJ2yhwLRbvuCM9pp4cbd7'
+        }
+    }
+
+    # messagize masterUpdate with attached tab that is set of leaves
+    bonds = [seal2, blinder.crew]
+    tabs = [structor.crew for structor in structors]
+
+    msg = messagize(masterUpdate, bonds=bonds, tabs=tabs)  # need signatures
+    assert msg == (b'{"v":"KERICAACAAJSONAAFj.","t":"rpy","d":"EMXl2-4EW8E4eF6IAuKvP9'
+          b'HqrOKvzRlPFM2iW4OlbLzY","i":"EKBCU6u_xObNhFc9uuz1VdntNt99xmB2fA5'
+          b'qz7Li-Sl-","dt":"2026-09-02T10:00:00.000000+00:00","r":"/sedi/bu'
+          b'lk/create","a":{"rd":"EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZfl'
+          b'Tn","d":"EGZy-UDOV-PGU-Qn3XqZ1Y6d8BKkwV6NUIU8-1HObG1m","sn":"2",'
+          b'"tuid":"0AAdJ2yhwLRbvuCM9pp4cbd7"}}-CHQ-SAMMAACEGZy-UDOV-PGU-Qn3'
+          b'XqZ1Y6d8BKkwV6NUIU8-1HObG1m-bAvEPGb7HSDxJz_08JnW1YdD256gZk5Skk3h'
+          b'TWXL-jNStJBaCsQ-4eEMtARJ-HQIcWkZgsAFYhguonqeeE79rXEbvyFEE02a80Ap'
+          b'l_55Tt-rXPspK4WaBQW_cLSf6Cz6h9kJKuIYupdatedMAAAEA9TO89hFsmiFY3tN'
+          b'ojrAwRXHqxT8Ph25rCl_4O6llwk-dGSXtre0AAdJ2yhwLRbvuCM9pp4cbd7EE02a'
+          b'80Apl_55Tt-rXPspK4WaBQW_cLSf6Cz6h9kJKuIXifoEA7-gBDN9n7ZBhR-AIXna'
+          b'VScHzeoKyoh5xoRAj2kmOE9XifoEIlymxgWHFLVsGsc-QusqTqwpIotPEmMRJ_xT'
+          b'VFxprSxXifoEJMh54aZmyv82AmKnL7mNpcagIT2uzZbkfTY42Fp_izgXifoEC51e'
+          b'Wmap-GS-7PjHw9hW8YzpLTql5jrTRElJhBkvd4GXifoEKfWm5OZ4c_mT1jqxNr8Q'
+          b'JawKVwVenE8zuoab3tfoICIXifoEB-nXA2vlZd3RBRAeLkC-VCFBsNcaUZpSAAwt'
+          b'maaRz8LXifoELgGWKz5VFKsPxqf7lIqZkWsb3CpOOUK3VsR9BZfzSsVXifoEGiu8'
+          b'ZKHMh6GEYFfdtmVfx3VS4q1c8PPJpdqa0ZnehqPXifoED7yU715Frkc79GfSlY1e'
+          b'7H9iP7pBUwALOHPWzN0q1ZQXifoEFDsnSyjbSR016bpQu4ybGjJVn2TU42ihE3z0'
+          b'IpIukY4XifoEHUR_kRSXrltUaMeRmfcv39Q7VjDopZjwy3svXpT__jgXifoEJbjs'
+          b'BkK6LKiB9TMjL52nfp5mi3kM9fm0zDTz1FgRC5fXifoEAAEUoQ_30FlcLOtB9SLU'
+          b'eYCijq2MGTPZ8u7W3afBqHSXifoEAhFGu2qmd-aLE8XOmKfTdvIB54sQUQl50ntB'
+          b'zm7RlFpXifoEO7diK-nN7Fe-UHCm-F2BNhsHqE1lB0kWIZ1Qb87B6KNXifoECyTE'
+          b'T_HvYsw4rXzdgR3sYqWHq-TSLMSedrX9jqJQkjoXifoELPzT2u8Sg3Ob0NoeBel_'
+          b'dE4wbyRmNPIveJcaKfdIosKXifoEKzGgRrW48l2iVRs1z3w6tPgxZZd3b3fDZ0z8'
+          b'TOpnLh3XifoEO4aunNNGdcJUrBK47vxm2x0SSdGSeGXUNbqZK4GsVkyXifoEN-8f'
+          b'w2_8DJRsacrpFb1SmkvXCdoI5hfDc2s_QSPdg0PXifoEJFCgYFEp0Yvw-HH5mekQ'
+          b'gU6WoPdMz0REnPD7peC4qPWXifoEDHE7x0Tq_XuG0qAAMqEYhaOiDZVlZl8yQRWC'
+          b'ygy5wn0XifoELjx9wKKBAhDcajtehyW4Tu8AlUam5Hl9o6awsDSBC6bXifoEJq16'
+          b'zu05ksds29jGfRqXTlUlc9dp1kFLIFAWcxP0h0iXifoEOe2rapkJbaN0RywUCFDz'
+          b'AAOrKvmg6-qyMoH-gmMX9Y1XifoEFXqO0SeCtJearBF2GaVtzSIiKQn_W5abmMT9'
+          b'LRqWPI0XifoENiNtqW_BEkGcBbtH2e6Z794LxGv3BLIK4tWkjbO5QgoXifoECLXu'
+          b'fcJnwIPvMwNG5xrPxQ-7cIHkZewpGO8DN2ChcS3XifoECYIy7RJXPbRCW3lYbl-T'
+          b'uh0hxt8KuquX4eogUfRommsXifoEKH0tp0-kzeAd2Cj2hjFHq1U_Zm1a1D2KNqMM'
+          b'OS7sxdIXifoEIQXbfMDk2x6wIsqqaHJjdG6-LZaIAUmjbLjEMBrLUNaXifoEIrb-'
+          b'tYv3bD90lzw4dAtIWady1_04zOwFS3wbcU2tlV_')
+
+    # Query Registrar API for master registry event for this bulk update
+    # get type of event created or updated.
+    # if updated then get  from bsn field in bup for attached leaves:
+    # if bsn == 0 insert, if bsn == 1 delete
+    # if get both update root said and master root said from BAB and verify
+
+
+    # extract bulk update on far side from attachment. In this case we fudge it
+    # by using Structor.extract to create stuctors not Tabs
+    fars = deque(Structor.extract(qb64=atc))
+    # test treeage
+    farTree = fars.popleft()
+    farTuid = farTree.data.tuid.qb64
+    farRoot = farTree.data.root.qb64
+    assert farTuid == tuid
+    assert farRoot == updateRoot
+    farCode = farTree.data.root.code
+    assert farCode == code
+
+    # update far side SIT
+    while fars:
+        farSiter.insert(info=fars.popleft().data.info)
+
+    assert farSiter.root.said.qb64 == root  # success bulk update SIT tree has same master root
+
+    # Query Registrar API for registries belonging to registry saids in bulk update
 
 
 
