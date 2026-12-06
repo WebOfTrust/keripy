@@ -8211,6 +8211,26 @@ def test_bulk_anchor_update():
 
     # Create interaction event in sue's KEL to anchor seal1
 
+    # make this the master SIT that gets continually updated
+    masterSiter = siter
+
+
+
+    # now lets make a copy of masterSiter as an incremental siter that we do
+    # not update later but keep # aroung as a member of set up updates
+
+    siter = Siter(tuid=tuider, code=code)
+    assert siter.tuider.qb64 == tuid
+    assert siter.code == code
+
+    # now add leaves
+    for infoer in sueInfoers:
+        siter.insert(info=infoer)
+
+    assert siter.root.said.qb64 == masterSiter.root.said.qb64
+
+    siterUpdates = [siter]  # make list of incremental updates
+
     # serialize infoers for leaves to transmit bulk update to observers as
     # attachment create reply message to transmit bulk update
     treeage = Treeage(tab=Tabs.tree, tuid=tuid, root=root)
@@ -8286,10 +8306,29 @@ def test_bulk_anchor_update():
 
     # Query Registrar API for registries belonging to registry saids in bulk update
 
-    # Now update master registry with bup event that updates SIT with issued
-    # events for all its registries
+
+    # creat fake ACDC saids to issue
 
 
+    # create blids for blind state for issued ACDCs
+    blinder = Blinder.blind(salt=salter.qb64,
+                            sn=sn,
+                            acdc=root,
+                            state=BTStates.created)
+
+    # now create 'bup' events with blids
+    stamp = '2026-09-01T09:00:00.000000+00:00'
+
+
+    sueBups = [blindate(regid=regid, prior=prior, blid=blid, stamp=stamp) for ue in sueRegUes[1:17]]
+
+    #sueInfoers = [Noncer(nonce=bup) for bup in sueBups[1:17]]
+    #assert len(sueInfoers) == 32
+
+
+    # Now update master registry with bup event that updates SIT with tree of
+    # issued events for some of its registries that now have issued ACDC bound to them
+    # blid of this is bound state with new  increment root and next master root
 
 
     """Done Test"""
