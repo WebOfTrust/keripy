@@ -64,7 +64,7 @@ from jsonschema.exceptions import ValidationError as SchemaValidationError
 import keri
 from keri import Vrsn_2_0, Versionage, Kinds, Protocols, Ilks
 from keri.core import (MtrDex, NonceDex, Noncer, Salter, Diger, Mapper, Compactor,
-                       Tagger, Structor, Aggor, incept, interact,
+                       Tagger, Structor, Aggor, incept, interact, reply,
                        SealKinds, SealEvent, SealDigest, SealNonce, SealSource,
                        Tabs, FullNode, FullLeaf, PartNode, PartLeaf,
                        Proofage, Treeage, Infoage, Nodage, Leafage,
@@ -8193,8 +8193,8 @@ def test_bulk_anchor_update():
     prior = regid = masterRip.said
     blid = blinder.blid
 
-    serder = blindate(regid=regid, prior=prior, blid=blid, stamp=stamp1)
-    assert serder.sad == \
+    masterBup1 = blindate(regid=regid, prior=prior, blid=blid, stamp=stamp1)
+    assert masterBup1.sad == \
     {
         'v': 'ACDCCAACAAJSONAAEi.',
         't': 'bup',
@@ -8208,15 +8208,13 @@ def test_bulk_anchor_update():
 
     # now anchor this serder's said in sue's KEL, this anchors all 32 registry
     # inception events with one SIT root said
-    seal1 = SealSource(s=serder.snh, d=serder.said)
+    seal1 = SealSource(s=masterBup1.snh, d=masterBup1.said)
     assert seal1 == SealSource(s='1', d='EIbQmLkK_n7aWSQn4rGsVNebjO50VOROzOokU-9AEcAs')
 
     # Create interaction event in sue's KEL to anchor seal1
 
     # make this the master SIT that gets continually updated
     masterSiter = siter
-
-
 
     # now lets make a copy of masterSiter as an incremental siter that we do
     # not update later but keep # aroung as a member of set up updates
@@ -8231,7 +8229,7 @@ def test_bulk_anchor_update():
 
     assert siter.root.said.qb64 == masterSiter.root.said.qb64
 
-    siterUpdates = [siter]  # make list of incremental updates
+    updateSiters = [siter]  # make list of incremental updates
 
     # serialize infoers for leaves to transmit bulk update to observers as
     # attachment create reply message to transmit bulk update
@@ -8283,8 +8281,40 @@ def test_bulk_anchor_update():
                 b'1f3DVOrFogiE')
 
 
+    # Create bulk issued create unsolicited reply message
     # test over-the-wire to far side by deserializing and making new SIT
     # get attachment from reply message using parser which creates TABs
+    data = dict(rd=regid, d=masterBup1.said, sn=masterBup1.snh, tuid=tuid, root=root)
+    masterCreate = reply(pre=sue,
+                        route="/sedi/bulk/create",
+                        data=data,
+                        stamp=stamp1)
+    assert masterCreate.sad == \
+    {
+        'v': 'KERICAACAACESRAAFo.',
+        't': 'rpy',
+        'd': 'ELFfRGsUgh5Xq4e1QxWtW0lrDoLIgPQKn7ADqqeZKmGE',
+        'i': 'EKBCU6u_xObNhFc9uuz1VdntNt99xmB2fA5qz7Li-Sl-',
+        'dt': '2026-09-01T09:00:00.000000+00:00',
+        'r': '/sedi/bulk/create',
+        'a':
+        {
+            'rd': 'EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZflTn',
+            'd': 'EIbQmLkK_n7aWSQn4rGsVNebjO50VOROzOokU-9AEcAs',
+            'sn': '1',
+            'tuid': '0AAdJ2yhwLRbvuCM9pp4cbd7',
+            'root': 'EIpdAGFYjs1VQ8HRFW36wT4tIKhxGFJ-8J8zIpiYdzjw'
+        }
+    }
+
+    # messagize masterCreate with attached tab that is set of leaves
+
+
+
+    # Query Registrar API for master registry event for this bulk update
+    # get type of event created or updated.
+    # if created then get update root said == master root said from BAB and verify
+    # when created always insert
 
 
     # extract bulk update on far side from attachment. In this case we fudge it
@@ -8304,7 +8334,7 @@ def test_bulk_anchor_update():
     while fars:
         farSiter.insert(info=fars.popleft().data.info)
 
-    assert farSiter.root.said.qb64 == farRoot  # success bulk update SIT tree has same root
+    assert farSiter.root.said.qb64 == farRoot == root  # success bulk update SIT tree has same root
 
     # Query Registrar API for registries belonging to registry saids in bulk update
 
@@ -8409,14 +8439,195 @@ def test_bulk_anchor_update():
 
 
     # Update Master SIT and create bulk update increment SIT with these infoers
+    for infoer in sueInfoer1s:
+        masterSiter.insert(info=infoer)
 
+    for infoer in sueInfoerEmpty1s:
+        masterSiter.insert(info=infoer)
 
+    root = masterSiter.root.said.qb64  # new master root
+    assert len(masterSiter.leaves) == 64
+
+    # lets make increamental update siter with just the infoers from the update
+    siter = Siter(tuid=tuider, code=code)
+    for infoer in sueInfoer1s:
+        siter.insert(info=infoer)
+
+    for infoer in sueInfoerEmpty1s:
+        siter.insert(info=infoer)
+
+    updateRoot = siter.root.said.qb64
+    assert len(siter.leaves) == 32
+
+    # add this to the list of updates
+    updateSiters.append(siter)
 
     # Now update master registry with bup event that updates SIT with tree of
     # issued  and vaccuous events
     # BAB of this master registry bup event is a bound state with new increment
     # root and next master root
 
+    # create bup event in master registry with root said in BAB
+    sn = masterBup1.sn + 1  # BAB for update event at sn=2
+    blinder = Blinder.blind(salt=sueRegUes[0],
+                            sn=sn,
+                            acdc=updateRoot,  # bulk update root
+                            state=BTStates.updated,
+                            bsn=0,  # update is insert not delete
+                            bd=root,
+                            bound=True)  # master root after update
+    assert blinder.crew == BoundState(d='EPGb7HSDxJz_08JnW1YdD256gZk5Skk3hTWXL-jNStJB',
+                                      u='aCsQ-4eEMtARJ-HQIcWkZgsAFYhguonqeeE79rXEbvyF',
+                                      td='EE02a80Apl_55Tt-rXPspK4WaBQW_cLSf6Cz6h9kJKuI',
+                                      ts='updated',
+                                      bn='0',
+                                      bd='EA9TO89hFsmiFY3tNojrAwRXHqxT8Ph25rCl_4O6llwk')
+
+    # now create 'bup' event with blid
+    stamp3 = '2026-09-02T10:00:00.000000+00:00'
+    prior = masterBup1.said
+    blid = blinder.blid
+
+    masterBup2 = blindate(regid=regid, prior=prior, blid=blid, sn=sn, stamp=stamp3)
+    assert masterBup2.sad == \
+    {
+        'v': 'ACDCCAACAAJSONAAEi.',
+        't': 'bup',
+        'd': 'EGZy-UDOV-PGU-Qn3XqZ1Y6d8BKkwV6NUIU8-1HObG1m',
+        'rd': 'EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZflTn',
+        'n': '2',
+        'p': 'EIbQmLkK_n7aWSQn4rGsVNebjO50VOROzOokU-9AEcAs',
+        'dt': '2026-09-02T10:00:00.000000+00:00',
+        'b': 'EPGb7HSDxJz_08JnW1YdD256gZk5Skk3hTWXL-jNStJB'
+    }
+
+    # now anchor this serder's said in sue's KEL, this anchors all 32 updates
+    # events with one SIT root said
+
+    seal2 = SealSource(s=masterBup2.snh, d=masterBup2.said)
+    assert seal2 == SealSource(s='2', d='EGZy-UDOV-PGU-Qn3XqZ1Y6d8BKkwV6NUIU8-1HObG1m')
+
+
+    # serialize infoers for leaves to transmit bulk update to observers as
+    # attachment create reply message to transmit bulk update
+    treeage = Treeage(tab=Tabs.tree, tuid=tuid, root=updateRoot)  # root of update not master
+    structor=Structor(crew=treeage, clan=Treeage)
+    assert structor.crew == Treeage(tab='tre',
+                                    tuid='0AAdJ2yhwLRbvuCM9pp4cbd7',
+                                    root='EE02a80Apl_55Tt-rXPspK4WaBQW_cLSf6Cz6h9kJKuI')
+
+
+    # make unsolicited reply message to send over the wire to far side with messagize
+    # which will have TABs as attachement
+
+    # in this case we fudge it by creating structors and then using Sructor.enclose
+    # serialize as TABs in atc
+    structors = [structor]  # start with treeage structor
+    tabber = Tagger(tag=Tabs.info)
+
+    for infoer in sueInfoer1s:
+        structors.append(Structor(data=Infoage(tab=tabber,
+                                               info=infoer)))
+    for infoer in sueInfoerEmpty1s:
+        structors.append(Structor(data=Infoage(tab=tabber,
+                                               info=infoer)))
+
+    # create CESR serialized bulk update as attachment
+    atc = Structor.enclose(structors)
+    assert atc == (b'-dGSXtre0AAdJ2yhwLRbvuCM9pp4cbd7EE02a80Apl_55Tt-rXPspK4WaBQW_cLS'
+          b'f6Cz6h9kJKuIXifoEA7-gBDN9n7ZBhR-AIXnaVScHzeoKyoh5xoRAj2kmOE9Xifo'
+          b'EIlymxgWHFLVsGsc-QusqTqwpIotPEmMRJ_xTVFxprSxXifoEJMh54aZmyv82AmK'
+          b'nL7mNpcagIT2uzZbkfTY42Fp_izgXifoEC51eWmap-GS-7PjHw9hW8YzpLTql5jr'
+          b'TRElJhBkvd4GXifoEKfWm5OZ4c_mT1jqxNr8QJawKVwVenE8zuoab3tfoICIXifo'
+          b'EB-nXA2vlZd3RBRAeLkC-VCFBsNcaUZpSAAwtmaaRz8LXifoELgGWKz5VFKsPxqf'
+          b'7lIqZkWsb3CpOOUK3VsR9BZfzSsVXifoEGiu8ZKHMh6GEYFfdtmVfx3VS4q1c8PP'
+          b'Jpdqa0ZnehqPXifoED7yU715Frkc79GfSlY1e7H9iP7pBUwALOHPWzN0q1ZQXifo'
+          b'EFDsnSyjbSR016bpQu4ybGjJVn2TU42ihE3z0IpIukY4XifoEHUR_kRSXrltUaMe'
+          b'Rmfcv39Q7VjDopZjwy3svXpT__jgXifoEJbjsBkK6LKiB9TMjL52nfp5mi3kM9fm'
+          b'0zDTz1FgRC5fXifoEAAEUoQ_30FlcLOtB9SLUeYCijq2MGTPZ8u7W3afBqHSXifo'
+          b'EAhFGu2qmd-aLE8XOmKfTdvIB54sQUQl50ntBzm7RlFpXifoEO7diK-nN7Fe-UHC'
+          b'm-F2BNhsHqE1lB0kWIZ1Qb87B6KNXifoECyTET_HvYsw4rXzdgR3sYqWHq-TSLMS'
+          b'edrX9jqJQkjoXifoELPzT2u8Sg3Ob0NoeBel_dE4wbyRmNPIveJcaKfdIosKXifo'
+          b'EKzGgRrW48l2iVRs1z3w6tPgxZZd3b3fDZ0z8TOpnLh3XifoEO4aunNNGdcJUrBK'
+          b'47vxm2x0SSdGSeGXUNbqZK4GsVkyXifoEN-8fw2_8DJRsacrpFb1SmkvXCdoI5hf'
+          b'Dc2s_QSPdg0PXifoEJFCgYFEp0Yvw-HH5mekQgU6WoPdMz0REnPD7peC4qPWXifo'
+          b'EDHE7x0Tq_XuG0qAAMqEYhaOiDZVlZl8yQRWCygy5wn0XifoELjx9wKKBAhDcajt'
+          b'ehyW4Tu8AlUam5Hl9o6awsDSBC6bXifoEJq16zu05ksds29jGfRqXTlUlc9dp1kF'
+          b'LIFAWcxP0h0iXifoEOe2rapkJbaN0RywUCFDzAAOrKvmg6-qyMoH-gmMX9Y1Xifo'
+          b'EFXqO0SeCtJearBF2GaVtzSIiKQn_W5abmMT9LRqWPI0XifoENiNtqW_BEkGcBbt'
+          b'H2e6Z794LxGv3BLIK4tWkjbO5QgoXifoECLXufcJnwIPvMwNG5xrPxQ-7cIHkZew'
+          b'pGO8DN2ChcS3XifoECYIy7RJXPbRCW3lYbl-Tuh0hxt8KuquX4eogUfRommsXifo'
+          b'EKH0tp0-kzeAd2Cj2hjFHq1U_Zm1a1D2KNqMMOS7sxdIXifoEIQXbfMDk2x6wIsq'
+          b'qaHJjdG6-LZaIAUmjbLjEMBrLUNaXifoEIrb-tYv3bD90lzw4dAtIWady1_04zOw'
+          b'FS3wbcU2tlV_')
+
+
+    # test over-the-wire to far side by deserializing and making new SIT
+    # get attachment from reply message using parser which creates TABs
+    data = dict(rd=regid,
+                d=masterBup2.said,
+                sn=masterBup2.snh,
+                tuid=tuid,
+                update=dict(root=updateRoot, kind=True),
+                root=root)
+    masterUpdate = reply(pre=sue,
+                         route="/sedi/bulk/create",
+                         data=data,
+                         stamp=stamp3)
+    assert masterUpdate.sad == \
+    {
+        'v': 'KERICAACAACESRAAG0.',
+        't': 'rpy',
+        'd': 'EKlVrFwzBbkdn4YrR4cpBiPR9bbq-b3MYxAwSv8mQ0OB',
+        'i': 'EKBCU6u_xObNhFc9uuz1VdntNt99xmB2fA5qz7Li-Sl-',
+        'dt': '2026-09-02T10:00:00.000000+00:00',
+        'r': '/sedi/bulk/create',
+        'a':
+        {
+            'rd': 'EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZflTn',
+            'd': 'EGZy-UDOV-PGU-Qn3XqZ1Y6d8BKkwV6NUIU8-1HObG1m',
+            'sn': '2',
+            'tuid': '0AAdJ2yhwLRbvuCM9pp4cbd7',
+            'update':
+            {
+                'root': 'EE02a80Apl_55Tt-rXPspK4WaBQW_cLSf6Cz6h9kJKuI',
+                'kind': True},
+            'root': 'EA9TO89hFsmiFY3tNojrAwRXHqxT8Ph25rCl_4O6llwk'
+        }
+    }
+
+
+    # messagize masterUpdate with attached tab that is set of leaves
+
+
+    # Query Registrar API for master registry event for this bulk update
+    # get type of event created or updated.
+    # if updated then get  from bsn field in bup for attached leaves:
+    # if bsn == 0 insert, if bsn == 1 delete
+    # if get both update root said and master root said from BAB and verify
+
+
+
+
+    # extract bulk update on far side from attachment. In this case we fudge it
+    # by using Structor.extract to create stuctors not Tabs
+    fars = deque(Structor.extract(qb64=atc))
+    # test treeage
+    farTree = fars.popleft()
+    farTuid = farTree.data.tuid.qb64
+    farRoot = farTree.data.root.qb64
+    assert farTuid == tuid
+    assert farRoot == updateRoot
+    farCode = farTree.data.root.code
+    assert farCode == code
+
+    # update far side SIT
+    while fars:
+        farSiter.insert(info=fars.popleft().data.info)
+
+    assert farSiter.root.said.qb64 == root  # success bulk update SIT tree has same master root
+
+    # Query Registrar API for registries belonging to registry saids in bulk update
 
 
 
