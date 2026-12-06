@@ -8099,24 +8099,34 @@ def test_bulk_anchor_update():
     assert keri.sit.Version == Versionage(major=0, minor=0)  # for master anchor
     assert SealKinds.sit == "SIT_"  # for master anchor
 
+    salttuid = b'suesbulktuidsalt'  # salt to generate tuid
+    salterTuid = Salter(raw=salttuid)
+    tuider = Noncer(raw=salterTuid.stretch(size=16, path=f'{0:x}', temp=True))
+    tuid = tuider.qb64
+    assert tuid == '0AAdJ2yhwLRbvuCM9pp4cbd7'
+
+
     # create datetime stamp
-    stamp = '2026-09-01T08:30:00.000000+00:00'
+    stamp0 = '2026-09-01T08:30:00.000000+00:00'
 
     sue = 'EKBCU6u_xObNhFc9uuz1VdntNt99xmB2fA5qz7Li-Sl-'  # Sues AID
 
     # Create Sues's UES for registry events
-    salt = b'suesregistrysalt'  # base salt for registry events
-    salter = Salter(raw=salt)
-    sueRegUes = [ Noncer(raw=salter.stretch(size=16, path=f'{i:x}', temp=True)).qb64
+    saltreg = b'suesregistrysalt'  # base salt for registry events
+    salterReg = Salter(raw=saltreg)
+    sueRegUes = [Noncer(raw=salterReg.stretch(size=16,
+                                           path=f'{i:x}',
+                                           temp=True)).qb64
                                                             for i in range(64)]
+
     # create registry serders for sue as Issuer
-    sueRips = [regcept(israid=sue, uuid=ue, stamp=stamp) for ue in sueRegUes]
+    sueRips = [regcept(israid=sue, uuid=ue, stamp=stamp0) for ue in sueRegUes]
     sueRids = [rss.said for rss in sueRips]
     assert sueRids[0] == sueRips[0].said == 'EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZflTn'
     assert sueRips[0].israid == sue
     assert sueRips[0].nonce == sueRegUes[0]
     assert sueRips[0].sner.num == 0
-    assert sueRips[0].stamp == stamp
+    assert sueRips[0].stamp == stamp0
     assert sueRips[0].sad == \
     {
         'v': 'ACDCCAACAAJSONAADa.',
@@ -8146,25 +8156,18 @@ def test_bulk_anchor_update():
 
     code = MtrDex.Blake3_256
 
-    sueInfoers = [Noncer(nonce=rid) for rid in sueRids[1:33]]
-    assert len(sueInfoers) == 32
+    sueInfoer0s = [Noncer(nonce=rip.said) for rip in sueRips[1:33]]
+    assert len(sueInfoer0s) == 32
 
-    sueLeafers = [Noncer(ser=infoer.qb64b, code=code) for infoer in sueInfoers]
+    sueLeafers = [Noncer(ser=infoer.qb64b, code=code) for infoer in sueInfoer0s]
     assert len(sueLeafers) == 32
-
-    salt = b'suesbulktuidsalt'  # salt to generate tuid
-    salter = Salter(raw=salt)
-    tuider = Noncer(raw=salter.stretch(size=16, path=f'{0:x}', temp=True))
-    tuid = tuider.qb64
-    assert tuid == '0AAdJ2yhwLRbvuCM9pp4cbd7'
-
 
     siter = Siter(tuid=tuider, code=code)
     assert siter.tuider.qb64 == tuid
     assert siter.code == code
 
     # now add leaves
-    for infoer in sueInfoers:
+    for infoer in sueInfoer0s:
         siter.insert(info=infoer)
 
     assert len(siter.leaves) == 32
@@ -8176,38 +8179,37 @@ def test_bulk_anchor_update():
 
     # create bup event in master registry with root said in BAB
     sn = masterRip.sn + 1  # BAB for update event at sn=1
-    blinder = Blinder.blind(salt=salter.qb64,
+    blinder = Blinder.blind(salt=sueRegUes[0],
                             sn=sn,
                             acdc=root,
                             state=BTStates.created)
-    assert blinder.crew == \
-    BlindState(d='ECfc3Oim62IM1Da5MV5zIP_YMjx0a6f6siKXg3pm-eli',
-               u='aP33aJGcup2tjNPykq5IuiPXz61z2_BCtE2Mg9W8ohc6',
-               td='EIpdAGFYjs1VQ8HRFW36wT4tIKhxGFJ-8J8zIpiYdzjw',
-               ts='created')
+    assert blinder.crew == BlindState(d='EDXjSV3Tx-44fGP_vVTRb2H2zRDQH-YoFhQXTTCsApEn',
+                                      u='aF1ajfd5vRVeP3gl3b0hpMHr7_gt5D6qwA8lSWc_b6Y6',
+                                      td='EIpdAGFYjs1VQ8HRFW36wT4tIKhxGFJ-8J8zIpiYdzjw',
+                                      ts='created')
 
     # now create 'bup' event with blid
-    stamp = '2026-09-01T09:00:00.000000+00:00'
+    stamp1 = '2026-09-01T09:00:00.000000+00:00'
     prior = regid = masterRip.said
     blid = blinder.blid
 
-    serder = blindate(regid=regid, prior=prior, blid=blid, stamp=stamp)
+    serder = blindate(regid=regid, prior=prior, blid=blid, stamp=stamp1)
     assert serder.sad == \
     {
         'v': 'ACDCCAACAAJSONAAEi.',
         't': 'bup',
-        'd': 'EN3-uRw3_n7NttdDowcCVzWpKWrvHD2113uHQOYLH8_g',
+        'd': 'EIbQmLkK_n7aWSQn4rGsVNebjO50VOROzOokU-9AEcAs',
         'rd': 'EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZflTn',
         'n': '1',
         'p': 'EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZflTn',
         'dt': '2026-09-01T09:00:00.000000+00:00',
-        'b': 'ECfc3Oim62IM1Da5MV5zIP_YMjx0a6f6siKXg3pm-eli'
+        'b': 'EDXjSV3Tx-44fGP_vVTRb2H2zRDQH-YoFhQXTTCsApEn'
     }
 
     # now anchor this serder's said in sue's KEL, this anchors all 32 registry
     # inception events with one SIT root said
     seal1 = SealSource(s=serder.snh, d=serder.said)
-    assert seal1 == SealSource(s='1', d='EN3-uRw3_n7NttdDowcCVzWpKWrvHD2113uHQOYLH8_g')
+    assert seal1 == SealSource(s='1', d='EIbQmLkK_n7aWSQn4rGsVNebjO50VOROzOokU-9AEcAs')
 
     # Create interaction event in sue's KEL to anchor seal1
 
@@ -8224,7 +8226,7 @@ def test_bulk_anchor_update():
     assert siter.code == code
 
     # now add leaves
-    for infoer in sueInfoers:
+    for infoer in sueInfoer0s:
         siter.insert(info=infoer)
 
     assert siter.root.said.qb64 == masterSiter.root.said.qb64
@@ -8247,7 +8249,7 @@ def test_bulk_anchor_update():
     # serialize as TABs in atc
     structors = [structor]
     tabber = Tagger(tag=Tabs.info)
-    for infoer in sueInfoers:
+    for infoer in sueInfoer0s:
         structors.append(Structor(data=Infoage(tab=tabber,
                                                info=infoer)))
 
@@ -8306,29 +8308,116 @@ def test_bulk_anchor_update():
 
     # Query Registrar API for registries belonging to registry saids in bulk update
 
+    # Do bulk issued update to issue ACDCs
+    stamp2 = '2026-09-01T09:00:00.000000+00:00'
 
     # creat fake ACDC saids to issue
+    fakes = [Noncer(ser=f"ACDCSaid{i:02x}".encode(), code=code) for i in range(16)]
+    fakeqb64s = [fake.qb64 for fake in fakes]
+    assert fakeqb64s == \
+    [
+        'EEzRHNOV-LJmEmLfvHznOwKXs6IzktuBpfgBKXIcUm1t',
+        'EBuVZlWKtx-u_wDaJL0Qu7bWqFLK3BZNlgDGpI-dNVJF',
+        'EKaf74AQ1yEcS4FnXVokTxm6ISZr_7qldEs1oXuZ1hWa',
+        'EDtHmZa8uq7KMp-8zAWdn5Ej5bQP8pLoVVJVoAA2yK2j',
+        'EJWJQYbhROtyjfS2SWvaqNiOO68RLGTdlzXmujcgnyt4',
+        'ELRmJeYK-hfAt1DVlrnhmhPYUC0aNLXlSrm_ptfgARZf',
+        'EHj5n-zqGAxF6lwIoXOVnCo-zjFJHKvwvkRvdGSv3Ws6',
+        'EPJhaUsCTLEVDg0A_cewvS9RszDWr5FngTdQSQqeHfPF',
+        'ENyBdJ3SvKERGZbN5cu5ilX9F-YkKxTvu3GP1TlAHD6L',
+        'EDHHOh2qOZCdmYZQ5f9CjEo4Cua8u5tRvcT_o90_mWnu',
+        'ELA45x8-r8-jy7q8-LfbHyAza85h5BrpgABOJDM6x0JH',
+        'EJ-VDsaSdKkXC6D-f58iFiZb2mmVkVSPUj6f2w01EHdS',
+        'EJryNHa4DvPorsPBMtd4Fobp8ZlhOpxYZKt45BHtaYuh',
+        'EHlDtS2vwf__U9Af_D7hZvHaZGHPvSgRBSJf3VxNoX82',
+        'ENLOz2PWXq0tSiIelB03Ce5Moka0Ra2WrBpohBZGJcjb',
+        'EDZrBFmfmN0AM-JEK4cZ5SLw9phtC80KexD60b60RQt0'
+    ]
+
+    # create BABs for fake issued ACDCs
+    blinders = [Blinder.blind(salt=sueRegUes[i],
+                                      sn=sueRips[i].sn + 1,  # 1
+                                      acdc=fakes[i-1].qb64,
+                                      state=BTStates.issued)
+                                                         for i in range(1, 17)]
+
+    assert blinders[0].crew == BlindState(d='EI6voBr7lfCG3lQyIGwl8L40pNSssQJZw89z97DEDB6d',
+                                          u='aJK6unyQnh_6eg5mxw7Mec5LxrkJJjhBpxQIGGsq4KOA',
+                                          td='EEzRHNOV-LJmEmLfvHznOwKXs6IzktuBpfgBKXIcUm1t',
+                                          ts='issued')
+    assert blinders[0].data.td.qb64 == fakes[0].qb64
+
+    # now create 'bup' events with BABs
+
+    sueBup1s = [blindate(regid=sueRips[i].said,
+                         prior=sueRips[i].said,
+                         blid=blinders[i-1].blid,
+                         stamp=stamp2) for i in range(1, 17)]
+
+    assert sueBup1s[0].sad == \
+    {
+        'v': 'ACDCCAACAAJSONAAEi.',
+        't': 'bup',
+        'd': 'EA7-gBDN9n7ZBhR-AIXnaVScHzeoKyoh5xoRAj2kmOE9',
+        'rd': 'EJv5HZo45iTHxlfDXzGubim62AjlPWNST11iCmfTG5LZ',
+        'n': '1',
+        'p': 'EJv5HZo45iTHxlfDXzGubim62AjlPWNST11iCmfTG5LZ',
+        'dt': '2026-09-01T09:00:00.000000+00:00',
+        'b': 'EI6voBr7lfCG3lQyIGwl8L40pNSssQJZw89z97DEDB6d'
+    }
 
 
-    # create blids for blind state for issued ACDCs
-    blinder = Blinder.blind(salt=salter.qb64,
-                            sn=sn,
-                            acdc=root,
-                            state=BTStates.created)
+    sueInfoer1s = [Noncer(nonce=bup.said) for bup in sueBup1s]
+    assert len(sueInfoer1s) == 16
+    assert sueInfoer1s[0].qb64 == sueBup1s[0].said == 'EA7-gBDN9n7ZBhR-AIXnaVScHzeoKyoh5xoRAj2kmOE9'
 
-    # now create 'bup' events with blids
-    stamp = '2026-09-01T09:00:00.000000+00:00'
+    # create vaccuous updates for the other registries 16-33
+    # create placeholder BABs
+    blinders = [Blinder.blind(salt=sueRegUes[i],
+                                      sn=sueRips[i].sn + 1,  # 1
+                                      acdc="",
+                                      state=BTStates.empty)
+                                                         for i in range(17, 33)]
+
+    assert blinders[0].crew == BlindState(d='EPQsPOFabSSFNiSDqGqodiXNwVDGLac9y9qYSqw6qH1L',
+                                          u='aKot17MwfQXxETqjgCeV9AXvXmqWeGZxbaKktWZS5FsC',
+                                          td='',
+                                          ts='')
+
+    # now create 'bup' events with placeholder BABs
+
+    sueBupEmpty1s = [blindate(regid=sueRips[i].said,
+                         prior=sueRips[i].said,
+                         blid=blinders[i-17].blid,
+                         stamp=stamp2) for i in range(17, 33)]
+
+    assert sueBupEmpty1s[0].sad == \
+    {
+        'v': 'ACDCCAACAAJSONAAEi.',
+        't': 'bup',
+        'd': 'ELPzT2u8Sg3Ob0NoeBel_dE4wbyRmNPIveJcaKfdIosK',
+        'rd': 'EIR8v6jIKES53k7f4YbLxu5wwsyYwrdINwCIvTCnSPhe',
+        'n': '1',
+        'p': 'EIR8v6jIKES53k7f4YbLxu5wwsyYwrdINwCIvTCnSPhe',
+        'dt': '2026-09-01T09:00:00.000000+00:00',
+        'b': 'EPQsPOFabSSFNiSDqGqodiXNwVDGLac9y9qYSqw6qH1L'
+    }
+
+    sueInfoerEmpty1s = [Noncer(nonce=bup.said) for bup in sueBupEmpty1s]
+    assert len(sueInfoerEmpty1s) == 16
+    assert sueInfoerEmpty1s[0].qb64 == sueBupEmpty1s[0].said == 'ELPzT2u8Sg3Ob0NoeBel_dE4wbyRmNPIveJcaKfdIosK'
 
 
-    sueBups = [blindate(regid=regid, prior=prior, blid=blid, stamp=stamp) for ue in sueRegUes[1:17]]
+    # Update Master SIT and create bulk update increment SIT with these infoers
 
-    #sueInfoers = [Noncer(nonce=bup) for bup in sueBups[1:17]]
-    #assert len(sueInfoers) == 32
 
 
     # Now update master registry with bup event that updates SIT with tree of
-    # issued events for some of its registries that now have issued ACDC bound to them
-    # blid of this is bound state with new  increment root and next master root
+    # issued  and vaccuous events
+    # BAB of this master registry bup event is a bound state with new increment
+    # root and next master root
+
+
 
 
     """Done Test"""
