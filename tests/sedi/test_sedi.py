@@ -64,7 +64,7 @@ from jsonschema.exceptions import ValidationError as SchemaValidationError
 import keri
 from keri import Vrsn_2_0, Versionage, Kinds, Protocols, Ilks
 from keri.core import (MtrDex, NonceDex, Noncer, Salter, Diger, Mapper, Compactor,
-                       Tagger, Structor, Aggor, incept, interact, reply,
+                       Tagger, Structor, Aggor, incept, interact, reply, messagize,
                        SealKinds, SealEvent, SealDigest, SealNonce, SealSource,
                        Tabs, FullNode, FullLeaf, PartNode, PartLeaf,
                        Proofage, Treeage, Infoage, Nodage, Leafage,
@@ -8284,16 +8284,18 @@ def test_bulk_anchor_update():
     # Create bulk issued create unsolicited reply message
     # test over-the-wire to far side by deserializing and making new SIT
     # get attachment from reply message using parser which creates TABs
-    data = dict(rd=regid, d=masterBup1.said, sn=masterBup1.snh, tuid=tuid, root=root)
+    # Privacy preserving reply msg. The SIT root is only disclosed in attached BAB
+    data = dict(rd=regid, d=masterBup1.said, sn=masterBup1.snh, tuid=tuid)
     masterCreate = reply(pre=sue,
                         route="/sedi/bulk/create",
                         data=data,
-                        stamp=stamp1)
+                        stamp=stamp1,
+                        kind=Kinds.json)
     assert masterCreate.sad == \
     {
-        'v': 'KERICAACAACESRAAFo.',
+        'v': 'KERICAACAAJSONAAFj.',
         't': 'rpy',
-        'd': 'ELFfRGsUgh5Xq4e1QxWtW0lrDoLIgPQKn7ADqqeZKmGE',
+        'd': 'EJaoxMCI5uKIivAxW6aHKD9FysTP48zIFLnSfvIh-QGl',
         'i': 'EKBCU6u_xObNhFc9uuz1VdntNt99xmB2fA5qz7Li-Sl-',
         'dt': '2026-09-01T09:00:00.000000+00:00',
         'r': '/sedi/bulk/create',
@@ -8302,13 +8304,48 @@ def test_bulk_anchor_update():
             'rd': 'EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZflTn',
             'd': 'EIbQmLkK_n7aWSQn4rGsVNebjO50VOROzOokU-9AEcAs',
             'sn': '1',
-            'tuid': '0AAdJ2yhwLRbvuCM9pp4cbd7',
-            'root': 'EIpdAGFYjs1VQ8HRFW36wT4tIKhxGFJ-8J8zIpiYdzjw'
+            'tuid': '0AAdJ2yhwLRbvuCM9pp4cbd7'
         }
     }
-
     # messagize masterCreate with attached tab that is set of leaves
+    bonds = [seal1, blinder.crew]
+    tabs = [structor.crew for structor in structors]
 
+    msg = messagize(masterCreate, bonds=bonds, tabs=tabs)  # need signatures
+    assert msg == (b'{"v":"KERICAACAAJSONAAFj.","t":"rpy","d":"EJaoxMCI5uKIivAxW6aHKD'
+          b'9FysTP48zIFLnSfvIh-QGl","i":"EKBCU6u_xObNhFc9uuz1VdntNt99xmB2fA5'
+          b'qz7Li-Sl-","dt":"2026-09-01T09:00:00.000000+00:00","r":"/sedi/bu'
+          b'lk/create","a":{"rd":"EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZfl'
+          b'Tn","d":"EIbQmLkK_n7aWSQn4rGsVNebjO50VOROzOokU-9AEcAs","sn":"1",'
+          b'"tuid":"0AAdJ2yhwLRbvuCM9pp4cbd7"}}-CHE-SAMMAABEIbQmLkK_n7aWSQn4'
+          b'rGsVNebjO50VOROzOokU-9AEcAs-aAjEDXjSV3Tx-44fGP_vVTRb2H2zRDQH-YoF'
+          b'hQXTTCsApEnaF1ajfd5vRVeP3gl3b0hpMHr7_gt5D6qwA8lSWc_b6Y6EIpdAGFYj'
+          b's1VQ8HRFW36wT4tIKhxGFJ-8J8zIpiYdzjwYcreated-dGSXtre0AAdJ2yhwLRbv'
+          b'uCM9pp4cbd7EIpdAGFYjs1VQ8HRFW36wT4tIKhxGFJ-8J8zIpiYdzjwXifoEJv5H'
+          b'Zo45iTHxlfDXzGubim62AjlPWNST11iCmfTG5LZXifoEFiRTnCtLIUpKItzniCeW'
+          b'q0Bpw7smsnEKvj98dd0fDSzXifoEMx7NkW6UUgS-RT0DyFcU_vR7ud_F2oz8x0lG'
+          b'wi2T4-sXifoED69oluOxaPx6sNYF6w2qklDrOu21WAOHv5NK25D4lUgXifoECqce'
+          b'dozTpApcu_2Fwdtn-xXiZcfP18SZhRE2YIiJJtOXifoEH7Rrg0KDFmADQ4BMWp-J'
+          b'XL-HM4trbphW8b7bsbFxVBiXifoEJ0LvbHq0Xe_7n6w3zMEw3jxkN69XgMvXdUNz'
+          b'5eRjXmaXifoEKhgqW3fX6xvPZ5NUhP2TnlIxUuo1patGml86xEdBRpCXifoEB5iw'
+          b'vxQGpUCn9QLC_AywkjTM2WlMzxRlY26UZDD7tesXifoEPrY_aWG7dikb1MKN9sfT'
+          b'1wL29ObAMnOlRxFOk5ruhSXXifoELpaIoKs6vfqS-Eb2heccI7UT5XxR6IiQOuV8'
+          b'jghA6FdXifoEC_lwrZuQW0mR-cSMRm72b_zezeWz4UO-V76qi14hFZbXifoEHv1U'
+          b'wEQmw0mx6_1KVn8VNqic4jZIZrGtQDqjo0t4_U6XifoEDDxk5e4hczqj6UG8LvuY'
+          b'sfBoScKrTtb8xhvhHIEnHGAXifoECTgOvZSiO21gf59uja-9tZhwLEeHPTZUgowy'
+          b'eIw2CqoXifoELAj6rctG6GHzc9MlRAs21jJHwsYbySDbgEUTcA4pNVCXifoEIR8v'
+          b'6jIKES53k7f4YbLxu5wwsyYwrdINwCIvTCnSPheXifoELlm86xTVfzNz_mjEXUQf'
+          b'-nSBrGDDrlkY9xwmxro_AA4XifoEOyNAD3DawwUU0s-3bWgu9f_Rw0u_S3EHkbaV'
+          b'DyCnV4VXifoELS9H4ml1RDVVqGsIfzisvsv_r0ppkojEJDW_oGQFaeFXifoEJOrJ'
+          b'yvCIaVxNfs6NGNMKjHwEc8Kyd9DQDcFcGO7H-7TXifoEINFR5SxGx4EnH49rQpbI'
+          b'y-Sw0RoA0qtKkawFDqyELukXifoEPDTMRykeqLyYGgme2QszkH99r1vjFB6hwek0'
+          b'dklq5ZOXifoEIWixCTrrg_h_p4H0_WY1_tcTQxPodw8PFhOZpN9ciu6XifoEKQbH'
+          b'lLL2KtRLM-QG_N3qo2atgj9idUzQLDFo9RPpFy7XifoEGVPcqZseGzMz44SEnoIN'
+          b'-nMxqARrvCgLYposserOJIyXifoELdtCa4MEgk6FpPbIhdAnf9tSBvQyW8rKmTMO'
+          b'Ii5WeHyXifoEOZd8hMub_RMxv4ADCa0sx8B1lJDjbaGN1GuLPJU6MX1XifoEOh2N'
+          b'GGeT6RHyGRlBhHnb5HRt1-8ijkInWgFmKtqt5jnXifoEJdB5fZzTLh4JX2aekcjo'
+          b'R2L6bA8vCwTe9pS_wOAImHzXifoEHfjClccRCZGHYD8K5Fjbd-_v4M6Ruej0FHD8'
+          b'4PktB0IXifoEEWO3zbMzwGVF4RJuuVc7xVRhWDw3Hb-1f3DVOrFogiE')
 
 
     # Query Registrar API for master registry event for this bulk update
@@ -8564,21 +8601,24 @@ def test_bulk_anchor_update():
 
     # test over-the-wire to far side by deserializing and making new SIT
     # get attachment from reply message using parser which creates TABs
+    # Privacy preserving reply msg. The update root, the update kind, and the
+    # new master root are carried in the attached BAB.
+
     data = dict(rd=regid,
                 d=masterBup2.said,
                 sn=masterBup2.snh,
-                tuid=tuid,
-                update=dict(root=updateRoot, kind=True),
-                root=root)
+                tuid=tuid)
+
     masterUpdate = reply(pre=sue,
                          route="/sedi/bulk/create",
                          data=data,
-                         stamp=stamp3)
+                         stamp=stamp3,
+                         kind=Kinds.json)
     assert masterUpdate.sad == \
     {
-        'v': 'KERICAACAACESRAAG0.',
+        'v': 'KERICAACAAJSONAAFj.',
         't': 'rpy',
-        'd': 'EKlVrFwzBbkdn4YrR4cpBiPR9bbq-b3MYxAwSv8mQ0OB',
+        'd': 'EMXl2-4EW8E4eF6IAuKvP9HqrOKvzRlPFM2iW4OlbLzY',
         'i': 'EKBCU6u_xObNhFc9uuz1VdntNt99xmB2fA5qz7Li-Sl-',
         'dt': '2026-09-02T10:00:00.000000+00:00',
         'r': '/sedi/bulk/create',
@@ -8587,26 +8627,56 @@ def test_bulk_anchor_update():
             'rd': 'EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZflTn',
             'd': 'EGZy-UDOV-PGU-Qn3XqZ1Y6d8BKkwV6NUIU8-1HObG1m',
             'sn': '2',
-            'tuid': '0AAdJ2yhwLRbvuCM9pp4cbd7',
-            'update':
-            {
-                'root': 'EE02a80Apl_55Tt-rXPspK4WaBQW_cLSf6Cz6h9kJKuI',
-                'kind': True},
-            'root': 'EA9TO89hFsmiFY3tNojrAwRXHqxT8Ph25rCl_4O6llwk'
+            'tuid': '0AAdJ2yhwLRbvuCM9pp4cbd7'
         }
     }
 
-
     # messagize masterUpdate with attached tab that is set of leaves
+    bonds = [seal2, blinder.crew]
+    tabs = [structor.crew for structor in structors]
 
+    msg = messagize(masterUpdate, bonds=bonds, tabs=tabs)  # need signatures
+    assert msg == (b'{"v":"KERICAACAAJSONAAFj.","t":"rpy","d":"EMXl2-4EW8E4eF6IAuKvP9'
+          b'HqrOKvzRlPFM2iW4OlbLzY","i":"EKBCU6u_xObNhFc9uuz1VdntNt99xmB2fA5'
+          b'qz7Li-Sl-","dt":"2026-09-02T10:00:00.000000+00:00","r":"/sedi/bu'
+          b'lk/create","a":{"rd":"EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZfl'
+          b'Tn","d":"EGZy-UDOV-PGU-Qn3XqZ1Y6d8BKkwV6NUIU8-1HObG1m","sn":"2",'
+          b'"tuid":"0AAdJ2yhwLRbvuCM9pp4cbd7"}}-CHQ-SAMMAACEGZy-UDOV-PGU-Qn3'
+          b'XqZ1Y6d8BKkwV6NUIU8-1HObG1m-bAvEPGb7HSDxJz_08JnW1YdD256gZk5Skk3h'
+          b'TWXL-jNStJBaCsQ-4eEMtARJ-HQIcWkZgsAFYhguonqeeE79rXEbvyFEE02a80Ap'
+          b'l_55Tt-rXPspK4WaBQW_cLSf6Cz6h9kJKuIYupdatedMAAAEA9TO89hFsmiFY3tN'
+          b'ojrAwRXHqxT8Ph25rCl_4O6llwk-dGSXtre0AAdJ2yhwLRbvuCM9pp4cbd7EE02a'
+          b'80Apl_55Tt-rXPspK4WaBQW_cLSf6Cz6h9kJKuIXifoEA7-gBDN9n7ZBhR-AIXna'
+          b'VScHzeoKyoh5xoRAj2kmOE9XifoEIlymxgWHFLVsGsc-QusqTqwpIotPEmMRJ_xT'
+          b'VFxprSxXifoEJMh54aZmyv82AmKnL7mNpcagIT2uzZbkfTY42Fp_izgXifoEC51e'
+          b'Wmap-GS-7PjHw9hW8YzpLTql5jrTRElJhBkvd4GXifoEKfWm5OZ4c_mT1jqxNr8Q'
+          b'JawKVwVenE8zuoab3tfoICIXifoEB-nXA2vlZd3RBRAeLkC-VCFBsNcaUZpSAAwt'
+          b'maaRz8LXifoELgGWKz5VFKsPxqf7lIqZkWsb3CpOOUK3VsR9BZfzSsVXifoEGiu8'
+          b'ZKHMh6GEYFfdtmVfx3VS4q1c8PPJpdqa0ZnehqPXifoED7yU715Frkc79GfSlY1e'
+          b'7H9iP7pBUwALOHPWzN0q1ZQXifoEFDsnSyjbSR016bpQu4ybGjJVn2TU42ihE3z0'
+          b'IpIukY4XifoEHUR_kRSXrltUaMeRmfcv39Q7VjDopZjwy3svXpT__jgXifoEJbjs'
+          b'BkK6LKiB9TMjL52nfp5mi3kM9fm0zDTz1FgRC5fXifoEAAEUoQ_30FlcLOtB9SLU'
+          b'eYCijq2MGTPZ8u7W3afBqHSXifoEAhFGu2qmd-aLE8XOmKfTdvIB54sQUQl50ntB'
+          b'zm7RlFpXifoEO7diK-nN7Fe-UHCm-F2BNhsHqE1lB0kWIZ1Qb87B6KNXifoECyTE'
+          b'T_HvYsw4rXzdgR3sYqWHq-TSLMSedrX9jqJQkjoXifoELPzT2u8Sg3Ob0NoeBel_'
+          b'dE4wbyRmNPIveJcaKfdIosKXifoEKzGgRrW48l2iVRs1z3w6tPgxZZd3b3fDZ0z8'
+          b'TOpnLh3XifoEO4aunNNGdcJUrBK47vxm2x0SSdGSeGXUNbqZK4GsVkyXifoEN-8f'
+          b'w2_8DJRsacrpFb1SmkvXCdoI5hfDc2s_QSPdg0PXifoEJFCgYFEp0Yvw-HH5mekQ'
+          b'gU6WoPdMz0REnPD7peC4qPWXifoEDHE7x0Tq_XuG0qAAMqEYhaOiDZVlZl8yQRWC'
+          b'ygy5wn0XifoELjx9wKKBAhDcajtehyW4Tu8AlUam5Hl9o6awsDSBC6bXifoEJq16'
+          b'zu05ksds29jGfRqXTlUlc9dp1kFLIFAWcxP0h0iXifoEOe2rapkJbaN0RywUCFDz'
+          b'AAOrKvmg6-qyMoH-gmMX9Y1XifoEFXqO0SeCtJearBF2GaVtzSIiKQn_W5abmMT9'
+          b'LRqWPI0XifoENiNtqW_BEkGcBbtH2e6Z794LxGv3BLIK4tWkjbO5QgoXifoECLXu'
+          b'fcJnwIPvMwNG5xrPxQ-7cIHkZewpGO8DN2ChcS3XifoECYIy7RJXPbRCW3lYbl-T'
+          b'uh0hxt8KuquX4eogUfRommsXifoEKH0tp0-kzeAd2Cj2hjFHq1U_Zm1a1D2KNqMM'
+          b'OS7sxdIXifoEIQXbfMDk2x6wIsqqaHJjdG6-LZaIAUmjbLjEMBrLUNaXifoEIrb-'
+          b'tYv3bD90lzw4dAtIWady1_04zOwFS3wbcU2tlV_')
 
     # Query Registrar API for master registry event for this bulk update
     # get type of event created or updated.
     # if updated then get  from bsn field in bup for attached leaves:
     # if bsn == 0 insert, if bsn == 1 delete
     # if get both update root said and master root said from BAB and verify
-
-
 
 
     # extract bulk update on far side from attachment. In this case we fudge it
