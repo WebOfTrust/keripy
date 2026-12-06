@@ -49,9 +49,9 @@ Despite chain break we need leaf registies to allow revoke and reissuance of
 leaf without revoking and reissuing core.
 
 """
-
-import json
 import os
+import json
+from collections import deque
 from base64 import urlsafe_b64encode as encodeB64
 from base64 import urlsafe_b64decode as decodeB64
 
@@ -64,10 +64,11 @@ from jsonschema.exceptions import ValidationError as SchemaValidationError
 import keri
 from keri import Vrsn_2_0, Versionage, Kinds, Protocols, Ilks
 from keri.core import (MtrDex, NonceDex, Noncer, Salter, Diger, Mapper, Compactor,
-                       Structor, Aggor, incept, interact,
-                       SealKinds, SealEvent, SealDigest, SealNonce,
-                       FullNode, FullLeaf, PartNode, PartLeaf,
-                       Proofage, Treeage, Infoage, Nodage, Leafage)
+                       Tagger, Structor, Aggor, incept, interact,
+                       SealKinds, SealEvent, SealDigest, SealNonce, SealSource,
+                       Tabs, FullNode, FullLeaf, PartNode, PartLeaf,
+                       Proofage, Treeage, Infoage, Nodage, Leafage,
+                       Blinder, BTStates, BlindState, BoundState)
 from keri.acdc import regcept, blindate, update, acdcmap,  acdcagg
 from keri.sit import (Siter, Partage)
 
@@ -8129,6 +8130,15 @@ def test_bulk_anchor_update():
 
     # now have 64 rip events in rips and 64 saids of those rip events in rids
     # lets usd rip[0] and rid[0] for the master registry
+    # inception events with one SIT root said
+    masterRip = sueRips[0]
+    masterRid = sueRids[0]
+
+    # anchor master inception in sues KEL
+    seal0 = SealSource(s=masterRip.snh, d=masterRip.said)
+    assert seal0 == SealSource(s='0', d='EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZflTn')
+
+    # Create interaction event in sue's KEL to anchor seal0
 
     # create a SIT where rids [1-32] rip event saids are the leaves as info said
     # Noncer instances i.e. infoers.
@@ -8165,11 +8175,120 @@ def test_bulk_anchor_update():
     assert root == 'EIpdAGFYjs1VQ8HRFW36wT4tIKhxGFJ-8J8zIpiYdzjw'
 
     # create bup event in master registry with root said in BAB
+    sn = masterRip.sn + 1  # BAB for update event at sn=1
+    blinder = Blinder.blind(salt=salter.qb64,
+                            sn=sn,
+                            acdc=root,
+                            state=BTStates.created)
+    assert blinder.crew == \
+    BlindState(d='ECfc3Oim62IM1Da5MV5zIP_YMjx0a6f6siKXg3pm-eli',
+               u='aP33aJGcup2tjNPykq5IuiPXz61z2_BCtE2Mg9W8ohc6',
+               td='EIpdAGFYjs1VQ8HRFW36wT4tIKhxGFJ-8J8zIpiYdzjw',
+               ts='created')
+
+    # now create 'bup' event with blid
+    stamp = '2026-09-01T09:00:00.000000+00:00'
+    prior = regid = masterRip.said
+    blid = blinder.blid
+
+    serder = blindate(regid=regid, prior=prior, blid=blid, stamp=stamp)
+    assert serder.sad == \
+    {
+        'v': 'ACDCCAACAAJSONAAEi.',
+        't': 'bup',
+        'd': 'EN3-uRw3_n7NttdDowcCVzWpKWrvHD2113uHQOYLH8_g',
+        'rd': 'EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZflTn',
+        'n': '1',
+        'p': 'EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZflTn',
+        'dt': '2026-09-01T09:00:00.000000+00:00',
+        'b': 'ECfc3Oim62IM1Da5MV5zIP_YMjx0a6f6siKXg3pm-eli'
+    }
+
+    # now anchor this serder's said in sue's KEL, this anchors all 32 registry
+    # inception events with one SIT root said
+    seal1 = SealSource(s=serder.snh, d=serder.said)
+    assert seal1 == SealSource(s='1', d='EN3-uRw3_n7NttdDowcCVzWpKWrvHD2113uHQOYLH8_g')
+
+    # Create interaction event in sue's KEL to anchor seal1
+
+    # serialize infoers for leaves to transmit bulk update to observers as
+    # attachment create reply message to transmit bulk update
+    treeage = Treeage(tab=Tabs.tree, tuid=tuid, root=root)
+    structor=Structor(crew=treeage, clan=Treeage)
+    assert structor.crew == Treeage(tab='tre',
+                                    tuid='0AAdJ2yhwLRbvuCM9pp4cbd7',
+                                    root='EIpdAGFYjs1VQ8HRFW36wT4tIKhxGFJ-8J8zIpiYdzjw')
 
 
+    # make unsolicited reply message to send over the wire to far side with messagize
+    # which will have TABs as attachement
 
-    # serialize leaves to transmit bulk update to observers as attachment
-    # create reply message to transmit bulk update
+    # in this case we fudge it by creating structors and then using Sructor.enclose
+    # serialize as TABs in atc
+    structors = [structor]
+    tabber = Tagger(tag=Tabs.info)
+    for infoer in sueInfoers:
+        structors.append(Structor(data=Infoage(tab=tabber,
+                                               info=infoer)))
+
+    # create CESR serialized bulk update as attachment
+    atc = Structor.enclose(structors)
+    assert atc == (b'-dGSXtre0AAdJ2yhwLRbvuCM9pp4cbd7EIpdAGFYjs1VQ8HRFW36wT4tIKhxGFJ-'
+                b'8J8zIpiYdzjwXifoEJv5HZo45iTHxlfDXzGubim62AjlPWNST11iCmfTG5LZXifo'
+                b'EFiRTnCtLIUpKItzniCeWq0Bpw7smsnEKvj98dd0fDSzXifoEMx7NkW6UUgS-RT0'
+                b'DyFcU_vR7ud_F2oz8x0lGwi2T4-sXifoED69oluOxaPx6sNYF6w2qklDrOu21WAO'
+                b'Hv5NK25D4lUgXifoECqcedozTpApcu_2Fwdtn-xXiZcfP18SZhRE2YIiJJtOXifo'
+                b'EH7Rrg0KDFmADQ4BMWp-JXL-HM4trbphW8b7bsbFxVBiXifoEJ0LvbHq0Xe_7n6w'
+                b'3zMEw3jxkN69XgMvXdUNz5eRjXmaXifoEKhgqW3fX6xvPZ5NUhP2TnlIxUuo1pat'
+                b'Gml86xEdBRpCXifoEB5iwvxQGpUCn9QLC_AywkjTM2WlMzxRlY26UZDD7tesXifo'
+                b'EPrY_aWG7dikb1MKN9sfT1wL29ObAMnOlRxFOk5ruhSXXifoELpaIoKs6vfqS-Eb'
+                b'2heccI7UT5XxR6IiQOuV8jghA6FdXifoEC_lwrZuQW0mR-cSMRm72b_zezeWz4UO'
+                b'-V76qi14hFZbXifoEHv1UwEQmw0mx6_1KVn8VNqic4jZIZrGtQDqjo0t4_U6Xifo'
+                b'EDDxk5e4hczqj6UG8LvuYsfBoScKrTtb8xhvhHIEnHGAXifoECTgOvZSiO21gf59'
+                b'uja-9tZhwLEeHPTZUgowyeIw2CqoXifoELAj6rctG6GHzc9MlRAs21jJHwsYbySD'
+                b'bgEUTcA4pNVCXifoEIR8v6jIKES53k7f4YbLxu5wwsyYwrdINwCIvTCnSPheXifo'
+                b'ELlm86xTVfzNz_mjEXUQf-nSBrGDDrlkY9xwmxro_AA4XifoEOyNAD3DawwUU0s-'
+                b'3bWgu9f_Rw0u_S3EHkbaVDyCnV4VXifoELS9H4ml1RDVVqGsIfzisvsv_r0ppkoj'
+                b'EJDW_oGQFaeFXifoEJOrJyvCIaVxNfs6NGNMKjHwEc8Kyd9DQDcFcGO7H-7TXifo'
+                b'EINFR5SxGx4EnH49rQpbIy-Sw0RoA0qtKkawFDqyELukXifoEPDTMRykeqLyYGgm'
+                b'e2QszkH99r1vjFB6hwek0dklq5ZOXifoEIWixCTrrg_h_p4H0_WY1_tcTQxPodw8'
+                b'PFhOZpN9ciu6XifoEKQbHlLL2KtRLM-QG_N3qo2atgj9idUzQLDFo9RPpFy7Xifo'
+                b'EGVPcqZseGzMz44SEnoIN-nMxqARrvCgLYposserOJIyXifoELdtCa4MEgk6FpPb'
+                b'IhdAnf9tSBvQyW8rKmTMOIi5WeHyXifoEOZd8hMub_RMxv4ADCa0sx8B1lJDjbaG'
+                b'N1GuLPJU6MX1XifoEOh2NGGeT6RHyGRlBhHnb5HRt1-8ijkInWgFmKtqt5jnXifo'
+                b'EJdB5fZzTLh4JX2aekcjoR2L6bA8vCwTe9pS_wOAImHzXifoEHfjClccRCZGHYD8'
+                b'K5Fjbd-_v4M6Ruej0FHD84PktB0IXifoEEWO3zbMzwGVF4RJuuVc7xVRhWDw3Hb-'
+                b'1f3DVOrFogiE')
+
+
+    # test over-the-wire to far side by deserializing and making new SIT
+    # get attachment from reply message using parser which creates TABs
+
+
+    # extract bulk update on far side from attachment. In this case we fudge it
+    # by using Structor.extract to create stuctors not Tabs
+    fars = deque(Structor.extract(qb64=atc))
+    # test treeage
+    farTree = fars.popleft()
+    farTuid = farTree.data.tuid.qb64
+    farRoot = farTree.data.root.qb64
+    assert farTuid == tuid
+    assert farRoot == root
+    farCode = farTree.data.root.code
+    assert farCode == code
+
+    # create far side SIT
+    farSiter = Siter(tuid=tuid, code=code)
+    while fars:
+        farSiter.insert(info=fars.popleft().data.info)
+
+    assert farSiter.root.said.qb64 == farRoot  # success bulk update SIT tree has same root
+
+    # Query Registrar API for registries belonging to registry saids in bulk update
+
+    # Now update master registry with bup event that updates SIT with issued
+    # events for all its registries
+
 
 
 

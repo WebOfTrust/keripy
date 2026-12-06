@@ -2460,7 +2460,7 @@ class Blinder(Structor):
         """blid property getter (alias of .said)
 
         Returns:
-            blid (str): blid of BlindState CESR .data.d 'd' field
+            blid (str): qb64 blid of BlindState CESR .data.d 'd' field
         """
         return self.said
 
