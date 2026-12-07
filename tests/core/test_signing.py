@@ -395,9 +395,7 @@ def test_salter():
     assert signer.verfer.code == MtrDex.Ed25519
     assert len(signer.verfer.raw) == Matter._rawSize(signer.verfer.code)
     assert signer.qb64 == 'AMPsqBZxWdtYpBhrWnKYitwFa77s902Q-nX3sPTzqs0R'
-    #'Aw-yoFnFZ21ikGGtacpiK3AVrvuz3TZD6dfew9POqzRE'
     assert signer.verfer.qb64 == 'DFYFwZJOMNy3FknECL8tUaQZRBUyQ9xCv6F8ckG-UCrC'  #
-    # 'DVgXBkk4w3LcWScQIvy1RpBlEFTJD3EK_oXxyQb5QKsI'
 
     signer = salter.signer(path="01")  # defaults to Ed25519 temp = False level="low"
     assert signer.code == MtrDex.Ed25519_Seed
@@ -405,9 +403,7 @@ def test_salter():
     assert signer.verfer.code == MtrDex.Ed25519
     assert len(signer.verfer.raw) == Matter._rawSize(signer.verfer.code)
     assert signer.qb64 == 'AEkqQiNTexWB9fTLpgJp_lXW63tFlT-Y0_mgQww4o-dC'
-    # 'ASSpCI1N7FYH19MumAmn-Vdbre0WVP5jT-aBDDDij50I'
     assert signer.verfer.qb64 == 'DPJGyH9H1M_SUSf18RzX8OqdyhxEyZJpKm5Em0PnpsWd'
-    #'D8kbIf0fUz9JRJ_XxHNfw6p3KHETJkmkqbkSbQ-emxZ0'
 
     salter = Salter(qb64='0AAwMTIzNDU2Nzg5YWJjZGVm')
     assert salter.raw == raw
@@ -421,6 +417,89 @@ def test_salter():
     assert salter.stretch(tier=Tiers.low) == b'\xf8e\x80\xbaX\x08\xb9\xba\xc6\x1e\x84\r\x1d\xac\xa7\\\x82Wc@`\x13\xfd\x024t\x8ct\xd3\x01\x19\xe9'
     assert salter.stretch(tier=Tiers.med) == b',\xf3\x8c\xbb\xe9)\nSQ\xec\xad\x8c9?\xaf\xb8\xb0\xb3\xcdB\xda\xd8\xb6\xf7\r\xf6D}Z\xb9Y\x16'
     assert salter.stretch(tier=Tiers.high) == b'(\xcd\xc4\xb85\xcd\xe8:\xfc\x00\x8b\xfd\xa6\tj.y\x98\x0b\x04\x1c\xe3hBc!I\xe49K\x16-'
+
+    # test using slow=False for Blake3's KDF mode
+    # slow does not affect salt only seeds from .stretch
+    salter = Salter(slow=False)  # defaults to CryTwoDex.Salt_128
+    assert salter.code == MtrDex.Salt_128
+    assert len(salter.raw) == Matter._rawSize(salter.code) == 16
+    assert salter.slow == False
+
+    raw = b'0123456789abcdef'
+    salter = Salter(raw=raw, slow=False)
+    assert salter.raw == raw
+    assert salter.qb64 == '0AAwMTIzNDU2Nzg5YWJjZGVm'  #'0ACDEyMzQ1Njc4OWFiY2RlZg'
+    assert salter.slow == False
+
+    seed0 = salter.stretch(path="/1/0")  # slow defaults to attribute .slow
+    assert len(seed0) == 32
+
+    seed1 = salter.stretch(size=16, path="/1/0")  # slow defaults to attribute .slow
+    assert len(seed1) == 16
+    assert seed1 == seed0[:16]  # same seed only truncated due to size
+
+    seed2 = salter.stretch(size=64, path="/1/0")  # slow defaults to attribute .slow
+    assert len(seed2) == 64
+    assert seed2[:32] == seed0  # same seed only truncated due to size
+    assert seed2[:16] == seed1  # same seed only truncated due to size
+
+    signer = salter.signer(path="01")  # defaults to Ed25519
+    assert signer.code == MtrDex.Ed25519_Seed
+    assert len(signer.raw) == Matter._rawSize(signer.code)
+    assert signer.verfer.code == MtrDex.Ed25519
+    assert len(signer.verfer.raw) == Matter._rawSize(signer.verfer.code)
+    assert signer.qb64 == 'AMyZHII65Xw_FxCRWYhLA8H8DNj1mLQ7nliaJbLCkZFb'
+    assert signer.verfer.qb64 == 'DHJWIabPP8Lh7Av5tRlxKfBYAUHfBUij-4JjqX8Uwex_'
+
+    signers = salter.signers(count=2, path="01")  # defaults to Ed25519
+    for signer in signers:
+        assert signer.code == MtrDex.Ed25519_Seed
+        assert len(signer.raw) == Matter._rawSize(signer.code)
+        assert signer.verfer.code == MtrDex.Ed25519
+        assert len(signer.verfer.raw) == Matter._rawSize(signer.verfer.code)
+
+    assert signers[0].qb64 == 'APTou7RgpLcDjpRXBGWwSiOptJ-ZovTfFzVfuJitrjlq'
+    assert signers[0].verfer.qb64 == 'DNp3Kf0RxJKb7JmTv_tvaN_Gdbmi_g3OuDNDDZsK3TYS'
+    assert signers[1].qb64 == 'AHRxy4PEExmfPnEOc5xvU8DJwTmMXCiJTxZ9D7z8R_p5'
+    assert signers[1].verfer.qb64 == 'DELcjhpgbuU_K22av8DT6wrvMIQUA3htTi3bjKN01KvQ'
+
+    raw = b'0123456789abcdef'
+    salter = Salter(raw=raw)
+    assert salter.raw == raw
+    assert salter.qb64 == '0AAwMTIzNDU2Nzg5YWJjZGVm'  #'0ACDEyMzQ1Njc4OWFiY2RlZg'
+    assert salter.slow == True
+
+    seed0 = salter.stretch(path="/1/0", slow=False)  # slow defaults to attribute .slow
+    assert len(seed0) == 32
+
+    seed1 = salter.stretch(size=16, path="/1/0", slow=False)  # slow defaults to attribute .slow
+    assert len(seed1) == 16
+    assert seed1 == seed0[:16]  # same seed only truncated due to size
+
+    seed2 = salter.stretch(size=64, path="/1/0", slow=False)  # slow defaults to attribute .slow
+    assert len(seed2) == 64
+    assert seed2[:32] == seed0  # same seed only truncated due to size
+    assert seed2[:16] == seed1  # same seed only truncated due to size
+
+    signer = salter.signer(path="01", slow=False)  # defaults to Ed25519
+    assert signer.code == MtrDex.Ed25519_Seed
+    assert len(signer.raw) == Matter._rawSize(signer.code)
+    assert signer.verfer.code == MtrDex.Ed25519
+    assert len(signer.verfer.raw) == Matter._rawSize(signer.verfer.code)
+    assert signer.qb64 == 'AMyZHII65Xw_FxCRWYhLA8H8DNj1mLQ7nliaJbLCkZFb'
+    assert signer.verfer.qb64 == 'DHJWIabPP8Lh7Av5tRlxKfBYAUHfBUij-4JjqX8Uwex_'
+
+    signers = salter.signers(count=2, path="01", slow=False)  # defaults to Ed25519
+    for signer in signers:
+        assert signer.code == MtrDex.Ed25519_Seed
+        assert len(signer.raw) == Matter._rawSize(signer.code)
+        assert signer.verfer.code == MtrDex.Ed25519
+        assert len(signer.verfer.raw) == Matter._rawSize(signer.verfer.code)
+
+    assert signers[0].qb64 == 'APTou7RgpLcDjpRXBGWwSiOptJ-ZovTfFzVfuJitrjlq'
+    assert signers[0].verfer.qb64 == 'DNp3Kf0RxJKb7JmTv_tvaN_Gdbmi_g3OuDNDDZsK3TYS'
+    assert signers[1].qb64 == 'AHRxy4PEExmfPnEOc5xvU8DJwTmMXCiJTxZ9D7z8R_p5'
+    assert signers[1].verfer.qb64 == 'DELcjhpgbuU_K22av8DT6wrvMIQUA3htTi3bjKN01KvQ'
 
     """ Done Test """
 
@@ -1362,19 +1441,6 @@ def test_streamer():
     """End Test"""
 
 
-if __name__ == "__main__":
-    test_signer()
-    test_salter()
-    test_gensignerswithsalter()
-    test_cipher_closs()
-    test_cipher()
-    test_encrypter()
-    test_decrypter()
-    test_roundtrip()
-    test_streamer()
-
-
-
 def test_encrypter_wraps_every_seed_algorithm_signer_supports():
     """An encrypted key store must be able to hold any key Signer can make.
 
@@ -1402,3 +1468,20 @@ def test_encrypter_wraps_every_seed_algorithm_signer_supports():
         assert recovered.code == seed_code, "the algorithm must survive the round trip"
         assert recovered.qb64 == signer.qb64
         assert recovered.verfer.qb64 == signer.verfer.qb64
+
+
+
+
+if __name__ == "__main__":
+    test_signer()
+    test_salter()
+    test_gensignerswithsalter()
+    test_cipher_closs()
+    test_cipher()
+    test_encrypter()
+    test_decrypter()
+    test_roundtrip()
+    test_streamer()
+    test_encrypter_wraps_every_seed_algorithm_signer_supports()
+
+
