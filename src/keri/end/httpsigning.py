@@ -8,8 +8,9 @@ of keri.end.ending so a server can accept both while clients upgrade.
 
 The profile itself (covered components, parameters, keyid resolution, mode
 selection and the refusal codes) is specified in the "KERI profile of RFC 9421
-HTTP Message Signatures", version 1.2, published at
-https://github.com/bakobo/fiki/blob/keri-profile-v1.2/docs/keri-profile.md
+HTTP Message Signatures", version 1.2, published at the commit tagged
+keri-profile-v1.2:
+https://github.com/bakobo/fiki/blob/63821f7ac4fd6e4062b3932e77e325a7227b4f6d/docs/keri-profile.md
 Section numbers in comments below refer to it where they say "profile", and to
 RFC 9421 otherwise.
 
@@ -795,8 +796,14 @@ def signResponse(*, status, request, headers=None, body=None, signer=None,
 #   params (dict): signature parameters in wire order
 #   covered (tuple): serialized covered component identifiers
 #   verfer (Verfer): key that verified the signature
-#   bodyOwed (bool): True when the body was Deferred and checkBody has not yet
-#       run. A Verified with bodyOwed True is NOT a completed verification.
+#   bodyOwed (bool): True when the body was Deferred in canonical mode and
+#       checkBody has not yet run. A Verified with bodyOwed True is NOT a
+#       completed verification. False does not mean the body is
+#       authenticated: legacy mode covers no body, so there bodyOwed is
+#       always False. Only mode 'canonical' with bodyOwed False authenticates
+#       the query and the body. Legacy mode authenticates method, path,
+#       Signify-Resource and Signify-Timestamp, with no freshness check, so a
+#       caller that relies on the query or body must check mode.
 #   request (Requestage): the verified request, from verifyRequest; None from
 #       verifyResponse and verifyLegacy. Only when mode is 'canonical' is it
 #       ready to pass to signResponse. A legacy request is answered in legacy
@@ -825,8 +832,9 @@ class _DeferredType:
 
 
 # Pass as body to verifyRequest or verifyResponse to verify the headers before
-# the body is read. The result then has bodyOwed True, and the caller MUST
-# call checkBody with the body before the message reaches application code.
+# the body is read. A canonical result then has bodyOwed True, and the caller
+# MUST call checkBody with the body before the message reaches application
+# code. A legacy result has bodyOwed False, because legacy mode covers no body.
 Deferred = _DeferredType()
 
 
@@ -1310,11 +1318,14 @@ def verifyRequest(*, method, path, query=None, authority=None, headers,
     The body check may be deferred, but never forgotten. Pass the body as
     bytes and the returned Verified is complete (bodyOwed False). Pass
     body=Deferred to verify on headers alone, before reading the body, which
-    rejects forgeries cheaply; the returned Verified then has bodyOwed True
+    rejects forgeries cheaply; a canonical Verified then has bodyOwed True
     and is NOT a completed verification: read the body, call
     checkBody(verified, headers, body), and use the Verified it returns. A
     request must not reach application code while bodyOwed is True
-    (profile section 5). Either way the body stage, steps 22 to 24 of profile
+    (profile section 5). A legacy Verified has bodyOwed False whatever the
+    body argument, because legacy mode covers no body: bodyOwed False does
+    not mean the body is authenticated, and only mode 'canonical' covers the
+    query and the body. Either way the body stage, steps 22 to 24 of profile
     section 9, runs after the signature and freshness checks, so a verifier
     that holds the body and one that reads it later report the same code.
 
@@ -1456,10 +1467,10 @@ def verifyResponse(*, status, headers, body, request, keyid, resolver=None,
         body (bytes | Deferred): response content as received, b'' for none.
             A client holds a response's content before it verifies it, and
             profile section 9 judges it at the covered list (step 12), so
-            pass it. Deferred checks the headers first; the result then has
-            bodyOwed True and checkBody must follow, as for verifyRequest, and
-            refuses uncovered content there with the same code,
-            insufficient-coverage. Only a response with that defect and a
+            pass it. Deferred checks the headers first; a canonical result
+            then has bodyOwed True and checkBody must follow, as for
+            verifyRequest, and refuses uncovered content there with the same
+            code, insufficient-coverage. Only a response with that defect and a
             later one too, such as an altered status, is reported differently
             when deferred, by the later defect's code.
         request (Requestage): the request as sent, with body the bytes sent
