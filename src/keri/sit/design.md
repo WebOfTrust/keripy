@@ -348,10 +348,11 @@ logically SIT builds the tree by stetching a shrunk tree from the top down
 instead of shrinking a full size tree from the bottom up. They both arrive at the
 same place its just simpler to do it the SIT way. SIT borrows from Nervos the concept
 of including a key space prefix in each node but Nervos logic for applying that
-concept is way more convoluted. Nervos my iterate up to 256 times to merge up the
+concept is more convoluted. Nervos may iterate up to 256 times to merge up the
 virtual ghost (empty) nodes. Whereas SIT only iterates the number of real nodes
-it actually encounters on the way down. The number of real nodes encounted on
-average is always `O(log2(L))` where `L` is the number of real leaves.
+it actually encounters on the way down. On average, the number of real nodes
+encounted on the way down with SIT is always `O(log2(L))` where `L` is the
+number of real leaves.
 
 As mentioned above,  the security of SIT is stronger than Nervos because in SIT
 the key prefix (limb in SIT) of each real node (i.e. two non-empty children) is
@@ -372,23 +373,38 @@ Conceptually, SIT starts with a fully shrunken real node space and stretches it 
 insert a leaf while the Nervos starts with an expanded virtual node space and
 re-shrinks it to insert a leaf.
 
-Because SIT (and Nervos) never expand ancestor nodes of nodes with
-two non-empty childen the number of nodes is minimized to the theoretical minimum
-for a binary tree of `L` leaves. The number of nodes `N` is always 1 less than
-the number of leaves `L`, `N = L-1` for trees with at least two real leaves.
-In the SIT case there is one exception and that is when the the root has one
-or two empty leaves).
-This minimized node count enables the average depth of leaves in SIT
-to approach the minimum  of `O(log2(L))` where `L` is the number
-of real leaves.
+Because SIT (and Nervos) never expand the ancestor nodes of nodes with
+two non-empty childen the total number of nodes attains the theoretical
+minimum for a binary tree of `L` leaves. The theoretical minimum number of nodes
+`N` is always 1 less than the number of leaves `L`, `N = L-1` for trees whose
+root has two real children, each a real leaf or node.
+To clarify, the exception to this rule in SIT only occurs when the the root
+has one or two empty leaves as children.
+In comparison to all other sparse Merkle tree algorithms, this hard minimization
+of node count enables the average depth of leaves in SIT/Nervos to more closely
+approach the minimum  of `log2(L)` where `L` is the number of real leaves.
+In other words, for a given set of leaves, the averge depth is always optimum
+for SIT/Nervos.
 
-Whereas because Jellyfish and other similar algorithms
-expand all nodes above nodes with two non-empty children, the average
-depth is always greater. And sequential keys that lay at bottom
-elevations exponentially explode the average depth. This creates
-a worst case for dense key spaces. Thus the radix compression in
-Jellyfish solves a problem of its own making.
-A problem that SIT does not have.
+To elaborate, because Jellyfish and other similar algorithms
+expand all ancestor nodes above nodes with two non-empty children, any leaf
+set that results in any ancestor nodes forces the average depth to be greater
+than SIT. While there are leaf sets whose keys may result in no exanded ancestor
+nodes, there is no way for the other algorithms to guarantee such a leaf set.
+Whereas SIT always ensures the minimum for any given leaf set. To restate, SIT's
+tree space stretching/shrinking using prefixed nodes guarantees no ancestor
+expansion for any leaf set. Moverover some key spaces are pathological in that
+they create worst case scenarios for the number of expanded ancestor nodes.
+These include dense sets of sequential keys that  lie at the bottom elevations
+of key space as is the case for key spaces based on account IDs not content
+addresses. Such pathalogical key spaces  exponentially explode
+the average depth. This creates a worst case scenario for algorithms that expand
+ancestor nodes. Thus the radix compression in Jellyfish solves a problem of its
+own making when used for account ID based keys (which is the designed use case).
+A problem that SIT does not have. SIT's adaptive key space shrink/stretch
+using prefixed nodes shrinks the space above dense sub spaces that lie at lower
+elevations and optimally stretches the space within those dense sub spaces
+thereby minimizing impact on averge depth even for pathological key spaces.
 
 To clarify, because SIT shinks the node space to fit the leaf key space,
 even dense leaf key spaces at the botoom elevations do not significantly
@@ -399,12 +415,13 @@ expand ancestors, the overall average depth is exploded by the
 distance from the top of the tree to the top of the dense sub tree
 at the bottom elevations.
 
-The shrinking of node key space by SIT (not expanding ancestors)
+To summarize, the shrinking of node key space by SIT (not expanding ancestors)
 minimizes the number of reads and hashes needed for all of
 insertion/deletion and inclusion/exclusion proofing
 because the average number of reads and hashes for insertion/deletion and
 inclusion/exclusion proofing is a function of the average depth of leaves which
-approaches log2(L) where L is the number of real leaves.
+more closely approaches `log2(L) where `L` is the number of real leaves for
+SIT than other classes of SMT algorithms.
 
 
 One can still do radix storage optimization grouping of real subtrees with
