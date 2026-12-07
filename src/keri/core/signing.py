@@ -8,6 +8,7 @@ from dataclasses import dataclass, astuple, asdict
 from collections import namedtuple
 
 import pysodium
+from blake3 import blake3
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
@@ -342,7 +343,17 @@ class Signer(Matter):
 
 
 class Salter(Matter):
-    """Salter is Matter subclass to maintain random salt for secrets (private keys)
+    """Salter is Matter subclass to maintain a salt as its (.raw, .code), for
+    other secrets (private keys) derived from its salt via its .stretch method.
+    The default derivation used by .stretch is the Argo2 slow hash. Using a slow
+    hash makes a brute force attack on a derived secret from a low entropy salt
+    more difficult by increasing the computation requirements for each guess.
+    Argon2 has different levels of difficulty (memory hardness) indicated by the
+    tier. When the .salt is high enough entropy then Blake3's KDF mode can be
+    used to derive  secrets via .stretch. Blake3's KDF mode is much more
+    performant than Argon2 and maintains collision domain separation from Blake3's
+    other modes (Default, HDKey)
+
     Its .raw is random salt, .code as cipher suite for salt
 
     To initialize with deterministic salt pass in 16 bytes for raw:
@@ -368,8 +379,21 @@ class Salter(Matter):
                                  tier=None,
                                  temp=False)
 
+    Class Attributes:
+        Tier (str): Tiers namedtuple field value from Tierage, indicates Argon2
+                    hardness. Higher tiers are harder (i.e. slower). Default is
+                    Tiers.low
+        Slow (bool): True means use Argon2 slow hash derivation at tier
+                     False means use Blake3 KDF mode. Default is True
+
     Attributes:
-        .level is str security level code. Provides default level
+        tier (str):  Tiers namedtuple field value, indicates Argon2 hardness.
+                            Higher tiers are harder (i.e. slower). Default is
+                            Tiers.low. Only applies when using slow mode (Argon2)
+                    Provides default value for stretch.
+        slow (bool): True means use Argon2 slow hash derivation at tier
+                     False means use Blake3 KDF mode
+                     Provides default value for stretch
 
     Inherited Properties
         .pad  is int number of pad chars given raw
@@ -391,20 +415,35 @@ class Salter(Matter):
         ._raw is bytes value for .raw property
         ._index is int value for .index property
         ._infil is method to compute fully qualified Base64 from .raw and .code
-        ._exfil is method to extract .code and .raw from fully qualified Base64"""
+        ._exfil is method to extract .code and .raw from fully qualified Base64
+    """
     Tier = Tiers.low
+    Slow = True
 
-    def __init__(self, raw=None, code=MtrDex.Salt_128, tier=None, **kwa):
+    def __init__(self, raw=None, code=MtrDex.Salt_128, tier=None, slow=None, **kwa):
         """
         Initialize salter's raw and code
 
-        Inherited Parameters:
+        Inherited Parameters::
             raw: bytes of unqualified crypto material usable for crypto operations
             qb64b: bytes of fully qualified crypto material
             qb64: str or bytes  of fully qualified crypto material
             qb2: bytes of fully qualified crypto material
             code: str of derivation code
-            index: int of count of attached receipts for CryCntDex codes"""
+            index: int of count of attached receipts for CryCntDex codes
+
+        Parameters::
+            tier (str|None): Tiers namedtuple field value from Tierage, indicates
+                            Argon2 hardness. Higher tiers are harder (i.e. slower).
+                            When None then uses class var .Tier which defaults
+                            to Tiers.low
+            slow (bool|None): True means use Argon2 slow hash derivation at tier
+                              False means use Blake3 KDF mode where key is .raw
+                              and context is path.
+                              When None then use class var .Slow, which defaults
+                              to True
+
+        """
         try:
             super(Salter, self).__init__(raw=raw, code=code, **kwa)
         except EmptyMaterialError as ex:
@@ -418,76 +457,124 @@ class Salter(Matter):
             raise ValueError("Unsupported salter code = {}.".format(self.code))
 
         self.tier = tier if tier is not None else self.Tier
+        self.slow = slow if slow is not None else self.Slow
 
-    def stretch(self, *, size=32, path="", tier=None, temp=False):
+
+    def stretch(self, *, size=32, path="", tier=None, slow=None, temp=False):
         """Generates raw (bytes) seed
 
         Returns:
-            seed (bytes): raw binary seed (secret) derived from path and .raw
-                          and stretched to size given by code using argon2d
-                          stretching algorithm.
+            seed (bytes): raw binary seed (secret) of size derived from path
+                          and salt given by .raw. Seed is derived and stretched
+                          from .raw (salt) to size using stretching/key derivation
+                          algorithm indicated by slow.
+                          If slow: Argon2d at tier/temp
+                          Else: Blake3 KDF mode
+
 
         Parameters:
             size (int): number of bytes in stretched seed
-            path (str): unique chars used in derivation of seed (secret)
-            tier (str): value from Tierage for security level of stretch
-            temp: Boolean, True means use quick method to stretch salt
-                for testing only, Otherwise use time set by tier to stretch"""
+            path (str|bytes): unique chars used in derivation of seed (secret)
+            tier (str|None): Tiers namedtuple field value from Tierage, indicates
+                            Argon2 hardness. Higher tiers are harder (i.e. slower).
+                            When None then uses class var .Tier whose default
+                            is Tiers.low
+            slow (bool|None): True means use Argon2 slow hash derivation at tier
+                              False means use Blake3 KDF mode with key as .raw and
+                                context is path
+            temp: Boolean, True means use quick method to stretch salt even when
+                           slow for testing only, Otherwise use tier to stretch
+                           when slow.
+        """
         tier = tier if tier is not None else self.tier
+        slow = slow if slow is not None else self.slow
 
-        if temp:
-            opslimit = 1  # pysodium.crypto_pwhash_OPSLIMIT_MIN
-            memlimit = 8192  # pysodium.crypto_pwhash_MEMLIMIT_MIN
-        else:
-            if tier == Tiers.low:
-                opslimit = 2  # pysodium.crypto_pwhash_OPSLIMIT_INTERACTIVE
-                memlimit = 67108864  # pysodium.crypto_pwhash_MEMLIMIT_INTERACTIVE
-            elif tier == Tiers.med:
-                opslimit = 3  # pysodium.crypto_pwhash_OPSLIMIT_MODERATE
-                memlimit = 268435456  # pysodium.crypto_pwhash_MEMLIMIT_MODERATE
-            elif tier == Tiers.high:
-                opslimit = 4  # pysodium.crypto_pwhash_OPSLIMIT_SENSITIVE
-                memlimit = 1073741824  # pysodium.crypto_pwhash_MEMLIMIT_SENSITIVE
+        if slow:  # use Argo2 slow hash
+            if temp:
+                opslimit = 1  # pysodium.crypto_pwhash_OPSLIMIT_MIN
+                memlimit = 8192  # pysodium.crypto_pwhash_MEMLIMIT_MIN
             else:
-                raise ValueError("Unsupported security tier = {}.".format(tier))
+                if tier == Tiers.low:
+                    opslimit = 2  # pysodium.crypto_pwhash_OPSLIMIT_INTERACTIVE
+                    memlimit = 67108864  # pysodium.crypto_pwhash_MEMLIMIT_INTERACTIVE
+                elif tier == Tiers.med:
+                    opslimit = 3  # pysodium.crypto_pwhash_OPSLIMIT_MODERATE
+                    memlimit = 268435456  # pysodium.crypto_pwhash_MEMLIMIT_MODERATE
+                elif tier == Tiers.high:
+                    opslimit = 4  # pysodium.crypto_pwhash_OPSLIMIT_SENSITIVE
+                    memlimit = 1073741824  # pysodium.crypto_pwhash_MEMLIMIT_SENSITIVE
+                else:
+                    raise ValueError("Unsupported security tier = {}.".format(tier))
 
-        # stretch algorithm is argon2id
-        seed = pysodium.crypto_pwhash(outlen=size,
-                                      passwd=path,
-                                      salt=self.raw,
-                                      opslimit=opslimit,
-                                      memlimit=memlimit,
-                                      alg=pysodium.crypto_pwhash_ALG_ARGON2ID13)
+            # stretch algorithm is argon2id
+            seed = pysodium.crypto_pwhash(outlen=size,
+                                          passwd=path,
+                                          salt=self.raw,
+                                          opslimit=opslimit,
+                                          memlimit=memlimit,
+                                          alg=pysodium.crypto_pwhash_ALG_ARGON2ID13)
+        else:  # use Blake3 KDF mode
+            if hasattr(path, "decode"):
+                path = path.decode()
+            seed = blake3(self.raw, derive_key_context=path).digest(length=size)
+
         return (seed)
 
     def signer(self, *, code=MtrDex.Ed25519_Seed, transferable=True, path="",
-               tier=None, temp=False):
-        """
-        Returns Signer instance whose .raw secret is derived from path and
+               tier=None, slow=None, temp=False):
+        """Returns Signer instance whose .raw secret is derived from path and
         salter's .raw and stretched to size given by code. The signers public key
         for its .verfer is derived from code and transferable.
 
         Parameters:
             code: str code of secret crypto suite
             transferable: Boolean, True means use transferace code for public key
-            path: str of unique chars used in derivation of secret seed for signer
-            tier: str Tierage security level
-            temp: Boolean, True means use quick method to stretch salt
-                for testing only, Otherwise use more time to stretch"""
+            path (str|bytes): unique chars used in derivation of seed (private key)
+                              for signer
+            tier (str|None): Tiers namedtuple field value from Tierage, indicates
+                            Argon2 hardness. Higher tiers are harder (i.e. slower).
+                            When None then uses class var .Tier whose default
+                            is Tiers.low
+            slow (bool|None): True means use Argon2 slow hash derivation at tier
+                              False means use Blake3 KDF mode with key as .raw
+                                and context is path
+            temp: Boolean, True means use quick method to stretch salt even when
+                           slow for testing only, Otherwise use tier to stretch
+                           when slow.
+        """
         seed = self.stretch(size=Matter._rawSize(code), path=path, tier=tier,
-                            temp=temp)
+                            slow=slow, temp=temp)
 
         return (Signer(raw=seed, code=code, transferable=transferable))
 
 
     def signers(self, count=1, start=0, path="",  **kwa):
-        """
-        Returns list of count number of Signer instances with unique derivation
+        """Returns list of count number of Signer instances with unique derivation
         path made from path prefix and suffix of start plus offset for each count
         value from 0 to count - 1.
 
-        See .signer for parameters used to create each signer."""
-        return [self.signer(path=f"{path}{i + start:x}", **kwa) for i in range(count)]
+        Parameters:
+            count (int): number of signers to generate
+            start (int): where to start creating signers with same path, start
+                         is used to comput base path as an offset
+            path (str|bytes): base path, unique chars used in derivation of
+                              seed (private key) for signer.
+                              full path == f"{path}{(i+start):x}"
+            code: str code of secret crypto suite
+            transferable: Boolean, True means use transferace code for public key
+
+            tier (str|None): Tiers namedtuple field value from Tierage, indicates
+                            Argon2 hardness. Higher tiers are harder (i.e. slower).
+                            When None then uses class var .Tier whose default
+                            is Tiers.low
+            slow (bool|None): True means use Argon2 slow hash derivation at tier
+                              False means use Blake3 KDF mode with key as .raw
+                                and context is path
+            temp: Boolean, True means use quick method to stretch salt even when
+                           slow for testing only, Otherwise use tier to stretch
+                           when slow.
+        """
+        return [self.signer(path=f"{path}{(i+start):x}", **kwa) for i in range(count)]
 
 
 # Codes for for ciphers of variable sized sniffable QB2 or QB64 plain text

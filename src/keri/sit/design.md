@@ -49,13 +49,14 @@ Tree metadata associated with each tree
 
 Tree metadata stored once per tree but digested with each part includes:
 - The type of part either a leaf or a node. This partitions the hash input space
-  to improve collison resistance between node hashes and leaf hashes.
+  to provide domain separation which improves collison resistance between node
+  hashes and leaf hashes.
 
 - A high entropy (cryptographic strenth) universally unique tree identifier TUID.
   The TUID can embed name spacing components in addition a salty-nonce component.
-  The TUID partitions the digest input space per tree this improves collision
-  resistance of all hashes in the tree vis a vis hashes for other trees with a
-  different TUID.
+  The TUID partitions the digest input space per tree this provides domain separation
+  that improves collision resistance of all hashes in the tree vis a vis hashes
+  for other trees with a different TUID.
 
 Data stored with each node part includes:
 - SAID of node as key to its storage
@@ -69,8 +70,16 @@ Data stored with each leaf part includes:
 - span of limb of leaf (to enable different sized trees)
 - limb of leaf
 
-Note the SAID of the leaf is computed over the SAID of its info so there is
-not need to store with the leaf. However a separate conventional database
+The SAID of each node is computed over its span and limb (prefix). This provides
+domain separation to improve collision resistance between nodes in different
+locations (i.e. different prefix) in the tree.
+
+The SAID of each leaf is computed over its span and limb. This provides
+domain separation to improve collision resistance between leaves no matter what
+node they are attached to.
+
+Note the SAID of the leaf is also computed over the SAID of its info so there is
+no need to store with the leaf. However a separate conventional database
 key value store is used to store the mapping between leaf SAID and its info SAID
 and another to store the actual infor indexed by its info SAID.
 
@@ -167,14 +176,16 @@ An empty child of a root node does not introduce ambiguity
 (tree hash space collision) because a given node or leaf can only be attached
 to the root child that corresponds to the most significant path bit (left or right)
 of the limb of that child. Moreover because the SAID of a node or leaf is computed
-over its span and limb, the hash input space is partitioned between left children
-and right children thus providing collison resistance between root hashes.
+over its span and limb, which in turn determines whether a leaf is attached to the
+left or right child of a given node, left children abd right children
+inherit this domain separation for better collison resistance between root hashes.
 
 To restate, there is no ambiguity (collision) between two different roots,
 one with an empty left child and another with an empty right child.
 
-Suppose we have a root node with an empty left child and a non empty right child
-and we were to only hash a concatenation of the raw data for each element.
+To elaborate, suppose we have a root node with an empty left child and a
+non-empty right child and we were to only hash a concatenation of the raw data
+for each element.
 
 The hashed data for that root node is as follows:
 `partType + tuid + span + limb + rightChildSAID`
@@ -200,6 +211,10 @@ becasue now the order matters (left or right) in the concatenation.
 `partType + tuid + span + limb + CESREmpty + rightChildSAID`
 
 `partType + tuid + span + limb + leftChildSAID + CESREmmpty`
+
+In general, the SIT algorthm partitions the digest input space to provide domain
+separation to improve collision resistance. This domain separation includes,
+intra tree via leaf, node, and limb, inter tree via tuid, and inter algorithm via code.
 
 
 ### Depth
@@ -359,11 +374,12 @@ the key prefix (limb in SIT) of each real node (i.e. two non-empty children) is
 also hashed for the node, not just for the leaves. Nervos only hashes a leaf's
 key with the leaf. It does not hash the node prefix with the node. Hashing the
 node prefix with the node better partitions the hash input space as per the
-approach to security outlined in
+domain separation approach to security outlined in
 [Efficient Sparse Merkle Trees](https://eprint.iacr.org/2016/683.pdf).
-Partitioning the hash input space increases the collision resistance that must
-be overcome to perfom a successful malleability attack on an SMT used as a
-verifiable map.
+Partitioning the hash input space provides hash domain separaton which increases
+the collision resistance that must be overcome to perfom a successful malleability
+attack on an SMT used as a verifiable map. With domain separation the birthday
+bound of `2^N/2` operations applies where `N` is the digest size.
 
 To elaborate: both SIT (and Nervos) stretch the nodes space by filling in or
 filling out nodes as needed. The fill in/out is both above and below existing nodes

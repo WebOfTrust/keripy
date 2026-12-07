@@ -399,7 +399,7 @@ def test_blake3_modes():
     assert keydig != vmdig
     assert keydig != msgdig
 
-    # HDKeychain mode,  uses context as hdkey path and and data as salt
+    # KDF mode, HDKeyChain mode, high entropy salt goes into data and hdkey path goes into context
     context = '0_0'
     hierdig = blake(verkey, derive_key_context=context).digest()
     assert hierdig == (b'XU\xe7\\\x96\x12\xe2\xaej.q\x199Ok\xd2W\xdf\xfb\x03\xc5w\x07M.\x9d\xefX'
