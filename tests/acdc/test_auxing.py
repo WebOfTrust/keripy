@@ -16,7 +16,7 @@ from keri.acdc import (IpexHandler, Regery, acdcmap, admit as ipexAdmit,
                        vetAuxiliary)
 from keri.acdc.auxing import loadAuxiliaryHandlers
 from keri.app import MailboxDirector, openHby
-from keri.core import (Blinder, Diger, Encrypter, Parser, Saider, Salter, Signer,
+from keri.core import (Blinder, Diger, Encrypter, Number, Parser, Saider, Salter, Signer,
                        messagize, query)
 from keri.core.kraming import Kramer
 from keri.help import helping
@@ -876,8 +876,8 @@ def test_unblind_auxiliary_query_and_reply(monkeypatch):
         # Registry zero needs only the head proof. Registry one's vacuous head
         # also needs the preceding issued-state proof.
         returned = {
-            regids[0]: [reg0Event2],
-            regids[1]: [reg1Event1, reg1Event2],
+            regids[0]: [reg0Event2.said],
+            regids[1]: [reg1Event1.said, reg1Event2.said],
         }
         proofs = [reg0Updated, reg1Issued, reg1Vacuous]
         response, responseAtc = unblindReply(
@@ -1023,6 +1023,16 @@ def test_auxiliary_validation_rejects_wrong_context():
         with pytest.raises(ValidationError, match="outside the Grant"):
             unblindQuery(issuee, grant, {foreign: [foreignEvent]})
 
+        # Queries must attach bup event bodies, not SAIDs or other objects.
+        with pytest.raises(ValidationError, match="requires bup serders"):
+            unblindQuery(issuee, grant, {regids[0]: [foreignEvent.said]})
+        with pytest.raises(ValidationError, match="requires bup serders"):
+            unblindQuery(issuee, grant, {regids[0]: [foreignEvent.diger]})
+        credential = acdcmap(israid=issuer.pre, regid=regids[0],
+                             attribute=dict(d="", role="member"))
+        with pytest.raises(ValidationError, match="requires bup serders"):
+            unblindQuery(issuee, grant, {regids[0]: [credential]})
+
         # Keep the keys and registries valid but point the query at a different exchange.
         malformedPublicKeys = _publicKeys(7)
         malformed = query(pre=issuer.pre,
@@ -1122,8 +1132,44 @@ def test_auxiliary_runtime_authenticates_query_sender(enableKram):
             issueeHby.kvy.kramer = Kramer(db=db, cf=issueeHby.cf, cues=issueeHby.kvy.cues)
             assert issueeHby.kvy.kramer.enabled
 
-        # The query cues the issuee to fetch the missing rotation at sn=1
+        # A copied signature with a forged distant KEL reference can request
+        # only the next event beyond the verifier's accepted inception.
         stream = bytes(request.raw) + requestAtc
+        parsed = issueeHby.psr.parseOneBare(
+            ims=bytearray(stream), framed=False, processive=False)
+        prefixer, _, diger, sigers = parsed.tsgs[0]
+        futureGroup = (prefixer, Number(num=0x10000), diger, sigers)
+        futureStream = messagize(request, tsgs=[futureGroup], gvrsn=Vrsn_2_0)
+        with pytest.raises(MissingSenderKeyStateError):
+            issueeHby.psr.parseOneBare(ims=futureStream, framed=False)
+        assert issueeHby.kvy.cues[-1] == dict(kin="keystate", aid=issuer.pre, sn=1)
+        assert not issueeAux.requests
+
+        # A known but invalid signature group cannot use the future group to
+        # force another fetch.
+        known = issueeHby.db.kevers[issuer.pre].lastEst
+        knownGroup = (prefixer, Number(num=known.s), Diger(qb64=known.d), sigers)
+        invalidStream = messagize(request, tsgs=[knownGroup, futureGroup], gvrsn=Vrsn_2_0)
+        cueCount = len(issueeHby.kvy.cues)
+        if enableKram:
+            issueeHby.psr.parseOneBare(ims=invalidStream, framed=False)
+        else:
+            with pytest.raises(MissingSignatureError, match="invalid sender signature"):
+                issueeHby.psr.parseOneBare(ims=invalidStream, framed=False)
+        assert len(issueeHby.kvy.cues) == cueCount
+        assert not issueeAux.requests
+
+        if enableKram:
+            # KRAM drops an expired message before its unverified KEL hint.
+            stale = query(pre=issuer.pre, route="/ipex/dhke",
+                          replyRoute="/ipex/dhke", query=request.ked["q"],
+                          stamp="2020-01-01T00:00:00.000000+00:00",
+                          pvrsn=Vrsn_2_0, gvrsn=Vrsn_2_0, kind=request.kind)
+            staleStream = messagize(stale, tsgs=[futureGroup], gvrsn=Vrsn_2_0)
+            issueeHby.psr.parseOneBare(ims=staleStream, framed=False)
+            assert len(issueeHby.kvy.cues) == cueCount
+
+        # The query cues the issuee to fetch the missing rotation at sn=1
         with pytest.raises(MissingSenderKeyStateError):
             issueeHby.psr.parseOneBare(ims=bytearray(stream), framed=False)
         

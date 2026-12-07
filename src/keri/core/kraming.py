@@ -1236,29 +1236,27 @@ class Kramer:
                 cacheTypeRecord = self._fetchCacheType(msgType, route)
 
                 kever = self.db.kevers.get(senderId)
+                rdt = helping.fromIso8601(
+                    helping.nowIso8601()).timestamp() * 1000  # ms
                 if not persist:
-                    # Check the sender's KEL for the latest event number 
-                    # to determine if it is a newer KEL than the one we have
-                    number = max((number for prefixer, number, _, _ in kwa.get('tsgs', [])
-                                  if prefixer.qb64 == senderId and
-                                  (kever is None or number.sn > kever.sn)),
-                                 key=lambda number: number.sn, default=None)
-                    if number is not None:
-                        error = MissingSenderKeyStateError(
-                            f"Sender KEL unavailable for {senderId} at sn={number.sn}")
-                        self._cueMissingSenderKeyState(senderId, number.sn, error)
-                        raise error
+                    # Reject stale messages before an unverified attachment can
+                    # request more KEL. The long lag is the permissive bound;
+                    # the selected authentication type is checked below.
+                    if not (rdt - cacheTypeRecord.d - cacheTypeRecord.ll
+                            <= mdt <= rdt + cacheTypeRecord.d):
+                        return None
                 if kever is None:
                     # Append the cue for the keystate retrieval notification including the senderID
+                    sn = 0 if not persist else None
                     self.cues.append({
                         "kin": "keystate",
                         "aid": senderId,
-                        "sn": None,
+                        "sn": sn,
                     })
                     logger.info(
                         "Cueing keystate retrieval: missing KEL for sender=%s, current_sn=%s, error=%s",
                         senderId,
-                        None,
+                        sn,
                         None,
                     )
                     raise MissingSenderKeyStateError(
@@ -1282,13 +1280,31 @@ class Kramer:
                     pml = cacheTypeRecord.psl
 
                 # Timeliness check (millisecond units)
-                rdt = helping.fromIso8601(
-                    helping.nowIso8601()).timestamp() * 1000  # ms
-
                 # We can check timeliness here because we perform this for all auth types and the only difference is
                 # the value of ml based on the auth type.
                 if not (rdt - d - ml) <= mdt <= (rdt + d):
                     return None  # outside timeliness window
+
+                if not persist and authType != AuthTypes.AttachedSealReference:
+                    # A future signature group cannot be verified until its
+                    # establishment event arrives. Cue only the next missing
+                    # KEL event, and only when no locally checkable sender
+                    # signature is available for normal verification.
+                    future = any(prefixer.qb64 == senderId and sigers and
+                                 number.sn > kever.sn
+                                 for prefixer, number, _, sigers in kwa.get('tsgs', []))
+                    checkable = (bool(kwa['sigers']) or
+                                 any(cigar.verfer.qb64 == senderId
+                                     for cigar in kwa.get('cigars', [])) or
+                                 any(prefixer.qb64 == senderId and sigers and
+                                     number.sn <= kever.sn
+                                     for prefixer, number, _, sigers in kwa.get('tsgs', [])))
+                    if future and not checkable:
+                        sn = kever.sn + 1
+                        error = MissingSenderKeyStateError(
+                            f"Sender KEL unavailable for {senderId} at sn={sn}")
+                        self._cueMissingSenderKeyState(senderId, sn, error)
+                        raise error
 
                 # Validate/verify by auth type
                 if authType == AuthTypes.AttachedSealReference:

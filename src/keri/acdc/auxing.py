@@ -21,7 +21,7 @@ from collections import namedtuple
 from collections.abc import Mapping
 
 from .. import Kinds, Protocols, Vrsn_2_0
-from ..core import Blinder, Matter, MtrDex, Number, Saider, query, reply
+from ..core import Blinder, Matter, MtrDex, Number, Saider, SerderACDC, query, reply
 from ..help import helping
 from ..kering import (ConfigurationError, Ilks, MissingChainError, MissingSenderKeyStateError,
                       MissingSignatureError, ValidationError)
@@ -197,7 +197,8 @@ def _registryEvents(events, *, nests=None):
 
     Parameters:
         events (Mapping): Registry SAIDs mapped to non-empty iterables of bup
-            serders, digest objects, or qb64 event SAID strings.
+            serders when ``nests`` is supplied; otherwise bup serders, digest
+            objects, or qb64 event SAID strings.
         nests (list | None): When supplied, collect the bup serders as nested
             query records.
 
@@ -206,7 +207,8 @@ def _registryEvents(events, *, nests=None):
 
     Raises:
         ValidationError: If the map, registry identifiers, event collections,
-            or event SAIDs are invalid or contain duplicates.
+            or event SAIDs are invalid or contain duplicates, or a query event
+            is not a bup serder.
     """
     if not isinstance(events, Mapping) or not events:
         raise ValidationError("re must be a non-empty field map")
@@ -227,6 +229,9 @@ def _registryEvents(events, *, nests=None):
 
         saids = []
         for value in values:
+            if nests is not None and (not isinstance(value, SerderACDC)
+                                      or value.ilk != Ilks.bup):
+                raise ValidationError("unblind query requires bup serders")
             said = value.said if hasattr(value, "said") else getattr(value, "qb64", value)
             _vetSaid(said, f"invalid registry event SAID {said!r}")
             saids.append(said)
@@ -739,8 +744,8 @@ class AuxiliaryHandler:
             tsgs (list | None): Transferable signature groups with establishment
                 event references.
             cigars (list[Cigar] | None): Non-transferable sender signatures.
-            cues (Deck): Queue for a key-state cue naming the sender and the
-                highest missing establishment sequence number.
+            cues (Deck): Queue for a key-state cue naming the sender and a
+                locally missing KEL event sequence number.
 
         Raises:
             MissingSignatureError: If the signatures are invalid, belong to a
@@ -766,9 +771,11 @@ class AuxiliaryHandler:
             raise MissingSignatureError("auxiliary message uses a stale establishment event")
         
         if missing:
-            number = max((number for _, number in missing), key=lambda number: number.sn)
-            cues.append(dict(kin="keystate", aid=sender, sn=number.sn))
-            raise MissingSenderKeyStateError(f"Sender KEL unavailable for {sender} at sn={number.sn}")
+            # Fetch the earliest missing event without trusting a distant claim.
+            sn = min(number.sn for _, number in missing)
+            sn = min(sn, kever.sn + 1) if kever is not None else 0
+            cues.append(dict(kin="keystate", aid=sender, sn=sn))
+            raise MissingSenderKeyStateError(f"Sender KEL unavailable for {sender} at sn={sn}")
 
     def processQuery(self, *, serder, route, tsgs=None,
                      cigars=None, nests=None, bsqs=None, bsss=None, cues=None, **kwa):
