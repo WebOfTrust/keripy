@@ -567,6 +567,7 @@ class MailboxDirector(doing.DoDoer):
         else:
             self.tvy = None
 
+        self._registerAuxiliaryRoutes()
         parser_version = self.version if self.version is not None else Version
         self.parser = parsing.Parser(ims=self.ims,
                                      framed=True,
@@ -578,6 +579,14 @@ class MailboxDirector(doing.DoDoer):
                                      version=parser_version)
 
         super(MailboxDirector, self).__init__(doers=doers, **kwa)
+
+    def _registerAuxiliaryRoutes(self):
+        """Use the Habery's IPEX handler with the mailbox's own processors."""
+        auxiliary = getattr(self.hby.kvy.queryHandler, "__self__", None)
+        if auxiliary is not None:
+            from ..acdc.auxing import AuxiliaryHandler
+            if isinstance(auxiliary, AuxiliaryHandler):
+                auxiliary.registerRoutes(self.kvy, self.rvy.rtr)
 
     def wind(self, tymth):
         """
@@ -683,6 +692,7 @@ class MailboxDirector(doing.DoDoer):
         self.tock = tock
         _ = (yield self.tock)
 
+        self._registerAuxiliaryRoutes()
         done = yield from self.parser.parsator(local=True)  # process messages continuously
         return done  # should nover get here except forced close
 
