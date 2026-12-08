@@ -1100,7 +1100,10 @@ class ReceiptEnd(doing.DoDoer):
 
         self.psr.parseOne(ims=msg, local=True)
 
-        if pre in self.hab.kevers:
+        sdig = self.hab.db.getKeLast(key=dbing.snKey(pre=pre.encode("utf-8"), sn=serder.sn))
+        if (pre in self.hab.kevers and sdig is not None and bytes(sdig).decode("utf-8") == serder.said
+                # events superseded by a recovery stay in kels above the current sn
+                and serder.sn <= self.hab.kevers[pre].sn):
             kever = self.hab.kevers[pre]
             wits = kever.wits
 
@@ -1114,7 +1117,7 @@ class ReceiptEnd(doing.DoDoer):
 
             rep.set_header('Content-Type', "application/json+cesr")
             rep.status = falcon.HTTP_200
-            rep.data = rct
+            rep.data = bytes(rct)
         else:
             rep.status = falcon.HTTP_202
 
