@@ -4,7 +4,7 @@ tests.core.test_indexing module
 
 """
 from base64 import urlsafe_b64decode as decodeB64
-
+import blake3
 import pysodium
 import pytest
 
@@ -370,10 +370,35 @@ def test_signer():
     assert cigar.qb64 == cigarqb64
 
 
+    # test ed448
+    seed = blake3.blake3(b"fakesalt", derive_key_context="test").digest(length=57)
+    assert len(seed) == 57  # 24 bit aligned so no pad characters when B64
+    ser = b'abc'
+    signer = Signer(raw=seed, code=MtrDex.Ed448_Seed)
+    assert signer.code == MtrDex.Ed448_Seed
+    assert len(signer.raw) == Matter._rawSize(signer.code)
+    assert signer.raw == seed
+    assert signer.verfer.code == MtrDex.Ed448
+    assert len(signer.verfer.raw) == Matter._rawSize(signer.verfer.code)
+
+    cigar = signer.sign(ser)
+    assert cigar.code == MtrDex.Ed448_Sig
+    assert len(cigar.raw) == Matter._rawSize(cigar.code)
+    assert signer.verfer.verify(cigar.raw, ser)
+    assert not signer.verfer.verify(cigar.raw, ser + b'1234')
+
+    index = 1
+    siger = signer.sign(ser, index=index, code=MtrDex.Ed448_Seed)
+    assert siger.code == IdrDex.Ed448_Sig
+    assert len(siger.raw) == Indexer._rawSize(siger.code)
+    assert siger.index == index
+    assert siger.ondex == index
+    assert signer.verfer.verify(siger.raw, ser)
+    assert not signer.verfer.verify(siger.raw, ser + b'ABCDEFG')
+
     # test with only and ondex parameters
 
     """ Done Test """
-
 
 
 def test_salter():
@@ -500,6 +525,29 @@ def test_salter():
     assert signers[0].verfer.qb64 == 'DNp3Kf0RxJKb7JmTv_tvaN_Gdbmi_g3OuDNDDZsK3TYS'
     assert signers[1].qb64 == 'AHRxy4PEExmfPnEOc5xvU8DJwTmMXCiJTxZ9D7z8R_p5'
     assert signers[1].verfer.qb64 == 'DELcjhpgbuU_K22av8DT6wrvMIQUA3htTi3bjKN01KvQ'
+
+    # Test ed448 for signers
+    signer = salter.signer(path="01", slow=False, code=MtrDex.Ed448_Seed)
+    assert signer.code == MtrDex.Ed448_Seed
+    assert len(signer.raw) == Matter._rawSize(signer.code)
+    assert signer.verfer.code == MtrDex.Ed448
+    assert len(signer.verfer.raw) == Matter._rawSize(signer.verfer.code)
+    assert signer.qb64 == '1AAQzJkcgjrlfD8XEJFZiEsDwfwM2PWYtDueWJolssKRkVu2kgM6fbGK6cr7TIKRUiBGr2MtPqLzUD1Q'
+    assert signer.verfer.qb64 == '1AADYTKwY6r0GOkZfSoLB_h73IrydLPMPrrwdtoquCRnig69RdxbvawePQW5JPHjFkrR1T53ZQ_S3bKA'
+
+    signers = salter.signers(count=2, path="01", slow=False,
+                             code=MtrDex.Ed448_Seed, transferable=False)
+    for signer in signers:
+        assert signer.code == MtrDex.Ed448_Seed
+        assert len(signer.raw) == Matter._rawSize(signer.code)
+        assert signer.verfer.code == MtrDex.Ed448N
+        assert len(signer.verfer.raw) == Matter._rawSize(signer.verfer.code)
+
+    assert signers[0].qb64 == '1AAQ9Oi7tGCktwOOlFcEZbBKI6m0n5mi9N8XNV-4mK2uOWqvz90YXmiWTrAWqAOGM0O35Hzr6kQPNMlH'
+    assert signers[0].verfer.qb64 == '1AACM2tQAu-MR6HXKmMGi--7qgceHKHpmniw8K_vbMf0oa7qGy-3Nf9qKb8rKxHqj9M20N2MAT-sTJ8A'
+    assert signers[1].qb64 == '1AAQdHHLg8QTGZ8-cQ5znG9TwMnBOYxcKIlPFn0PvPxH-nkgUhuF0MGHRKJArPbS1Y8N_K5i_DKZDWVo'
+    assert signers[1].verfer.qb64 == '1AACmsJgle066-JvYaNLLbue9lKpqopsBL6TAgW4F-HAHm9dFLtfWyvKHWRCYNSKfCUvm_Pv_8bPOBCA'
+
 
     """ Done Test """
 
