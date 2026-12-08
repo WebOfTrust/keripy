@@ -13,6 +13,7 @@ from blake3 import blake3
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from cryptography.hazmat.primitives.asymmetric import ec, utils
+from cryptography.hazmat.primitives.asymmetric import ed448
 
 from ..kering import (EmptyMaterialError, InvalidCodeError, InvalidSizeError,
                       InvalidValueError, InvalidTypeError)
@@ -121,7 +122,7 @@ class Signer(Matter):
                 raw = pysodium.randombytes(ECDSA_256k1_SEEDBYTES)
                 super(Signer, self).__init__(raw=bytes(raw), code=code, **kwa)
             elif code == MtrDex.Ed448_Seed:
-                raw = pysodium.randombytes(ECDSA_256k1_SEEDBYTES)
+                raw =  ed448.Ed448PrivateKey.generate().private_bytes_raw()
                 super(Signer, self).__init__(raw=bytes(raw), code=code, **kwa)
             else:
                 raise ValueError("Unsupported signer code = {}.".format(code))
@@ -150,6 +151,14 @@ class Signer(Matter):
             verfer = Verfer(raw=verkey,
                             code=MtrDex.ECDSA_256k1 if transferable
                             else MtrDex.ECDSA_256k1N)
+        elif self.code == MtrDex.Ed448_Seed:
+            self._sign = self._ed448
+            d = int.from_bytes(self.raw, byteorder="big")
+            sigkey = ed448.Ed448PrivateKey.from_private_bytes(d)  # instance of Ed448PrivateKey
+            verkey = sigkey.public_key().public_bytes_raw()
+            verfer = Verfer(raw=verkey,
+                            code=MtrDex.Ed448 if transferable
+                            else MtrDex.Ed448N)
         else:
             raise ValueError("Unsupported signer code = {}.".format(self.code))
 
@@ -212,7 +221,8 @@ class Signer(Matter):
                     from index, conly, and ondex values
             only (bool): True means main index only list, ondex ignored
                 False means both index lists (default), ondex used
-            ondex (int | None): other index offset into list such as prior next"""
+            ondex (int | None): other index offset into list such as prior next
+        """
         # compute raw signature sig using seed on serialization ser
         sig = pysodium.crypto_sign_detached(ser, seed + verfer.raw)
 
@@ -260,7 +270,8 @@ class Signer(Matter):
                     from index, conly, and ondex values
             only (bool): True means main index only list, ondex ignored
                 False means both index lists (default), ondex used
-            ondex (int | None): other index offset into list such as prior next"""
+            ondex (int | None): other index offset into list such as prior next
+        """
         # compute raw signature sig using seed on serialization ser
         d = int.from_bytes(seed, byteorder="big")
         sigkey = ec.derive_private_key(d, ec.SECP256R1())
@@ -291,8 +302,7 @@ class Signer(Matter):
 
     @staticmethod
     def _secp256k1(ser, seed, verfer, index, only=False, ondex=None, **kwa):
-        """
-        Returns signature as either Cigar or Siger instance as appropriate for
+        """Returns signature as either Cigar or Siger instance as appropriate for
         secp256k1 digital signatures given index and ondex values
 
         The seed's code determins the crypto key-pair algorithm and signing suite
@@ -314,7 +324,62 @@ class Signer(Matter):
                     from index, conly, and ondex values
             only (bool): True means main index only list, ondex ignored
                 False means both index lists (default), ondex used
-            ondex (int | None): other index offset into list such as prior next"""
+            ondex (int | None): other index offset into list such as prior next
+        """
+        # compute raw signature sig using seed on serialization ser
+        d = int.from_bytes(seed, byteorder="big")
+        sigkey = ec.derive_private_key(d, ec.SECP256K1())
+        der = sigkey.sign(ser, ec.ECDSA(hashes.SHA256()))
+        (r, s) = utils.decode_dss_signature(der)
+        sig = bytearray(r.to_bytes(32, "big"))
+        sig.extend(s.to_bytes(32, "big"))
+
+        if index is None:  # Must be Cigar i.e. non-indexed signature
+            return Cigar(raw=sig, code=MtrDex.ECDSA_256k1_Sig, verfer=verfer)
+        else:  # Must be Siger i.e. indexed signature
+            # should add Indexer class method to get ms main index size for given code
+            if only:  # only main index ondex not used
+                ondex = None
+                if index <= 63: # (64 ** ms - 1) where ms is main index size
+                    code = IdrDex.ECDSA_256k1_Crt_Sig  # use small current only
+                else:
+                    code = IdrDex.ECDSA_256k1_Big_Crt_Sig  # use big current only
+            else:  # both
+                if ondex == None:
+                    ondex = index  # enable default to be same
+                if ondex == index and index <= 63:  # both same and small
+                    code = IdrDex.ECDSA_256k1_Sig  # use  small both same
+                else:  # otherwise big or both not same so use big both
+                    code = IdrDex.ECDSA_256k1_Big_Sig  # use use big both
+
+            return Siger(raw=sig, code=code, index=index, ondex=ondex, verfer=verfer,)
+
+    @staticmethod
+    def _ed448(ser, seed, verfer, index, only=False, ondex=None, **kwa):
+        """Returns signature as either Cigar or Siger instance as appropriate for
+        secp256k1 digital signatures given index and ondex values
+
+        The seed's code determins the crypto key-pair algorithm and signing suite
+        The signature type, Cigar or Siger, and when indexed the Siger code
+        may be completely determined by the seed and index values (index, ondex)
+        by assuming that the index values are intentional.
+        Without the seed code its more difficult for Siger to
+        determine when for the Indexer code value should be changed from the
+        than the provided value with respect to provided but incompatible index
+        values versus error conditions.
+
+        Parameters:
+            ser (bytes): serialization to be signed
+            seed (bytes):  raw binary seed (private key)
+            verfer (Verfer): instance. verfer.raw is public key
+            index (int |None): main index offset into list such as current signing
+                None means return non-indexed Cigar
+                Not None means return indexed Siger with Indexer code derived
+                    from index, conly, and ondex values
+            only (bool): True means main index only list, ondex ignored
+                False means both index lists (default), ondex used
+            ondex (int | None): other index offset into list such as prior next
+        """
         # compute raw signature sig using seed on serialization ser
         d = int.from_bytes(seed, byteorder="big")
         sigkey = ec.derive_private_key(d, ec.SECP256K1())

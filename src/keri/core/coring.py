@@ -3496,6 +3496,8 @@ class Verfer(Matter):
             self._verify = self._secp256r1
         elif self.code in [MtrDex.ECDSA_256k1N, MtrDex.ECDSA_256k1]:
             self._verify = self._secp256k1
+        elif self.code in [MtrDex.Ed448N, MtrDex.Ed448]:
+            self._verify = self._ed448
         else:
             raise ValueError("Unsupported code = {} for verifier.".format(self.code))
 
@@ -3555,6 +3557,27 @@ class Verfer(Matter):
 
     @staticmethod
     def _secp256k1(sig, ser, key):
+        """
+        Returns True if verified False otherwise
+        Verify secp256k1 sig on ser using key
+
+        Parameters:
+            sig: bytes signature
+            ser: bytes serialization
+            key: bytes public key"""
+        verkey = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256K1(), key)
+        r = int.from_bytes(sig[:32], "big")
+        s = int.from_bytes(sig[32:], "big")
+        der = utils.encode_dss_signature(r, s)
+        try:
+            verkey.verify(der, ser, ec.ECDSA(hashes.SHA256()))
+            return True
+        except exceptions.InvalidSignature:
+            return False
+
+
+    @staticmethod
+    def _ed448(sig, ser, key):
         """
         Returns True if verified False otherwise
         Verify secp256k1 sig on ser using key
