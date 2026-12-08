@@ -153,8 +153,7 @@ class Signer(Matter):
                             else MtrDex.ECDSA_256k1N)
         elif self.code == MtrDex.Ed448_Seed:
             self._sign = self._ed448
-            d = int.from_bytes(self.raw, byteorder="big")
-            sigkey = ed448.Ed448PrivateKey.from_private_bytes(d)  # instance of Ed448PrivateKey
+            sigkey = ed448.Ed448PrivateKey.from_private_bytes(self.raw)  # instance of Ed448PrivateKey
             verkey = sigkey.public_key().public_bytes_raw()
             verfer = Verfer(raw=verkey,
                             code=MtrDex.Ed448 if transferable
@@ -380,33 +379,28 @@ class Signer(Matter):
                 False means both index lists (default), ondex used
             ondex (int | None): other index offset into list such as prior next
         """
-        # compute raw signature sig using seed on serialization ser
-        d = int.from_bytes(seed, byteorder="big")
-        sigkey = ec.derive_private_key(d, ec.SECP256K1())
-        der = sigkey.sign(ser, ec.ECDSA(hashes.SHA256()))
-        (r, s) = utils.decode_dss_signature(der)
-        sig = bytearray(r.to_bytes(32, "big"))
-        sig.extend(s.to_bytes(32, "big"))
+        sigkey = ed448.Ed448PrivateKey.from_private_bytes(seed)
+        sig = sigkey.sign(ser)  # compute sig raw using seed on ser
 
         if index is None:  # Must be Cigar i.e. non-indexed signature
-            return Cigar(raw=sig, code=MtrDex.ECDSA_256k1_Sig, verfer=verfer)
+            return Cigar(raw=sig, code=MtrDex.Ed448_Sig, verfer=verfer)
         else:  # Must be Siger i.e. indexed signature
             # should add Indexer class method to get ms main index size for given code
             if only:  # only main index ondex not used
                 ondex = None
                 if index <= 63: # (64 ** ms - 1) where ms is main index size
-                    code = IdrDex.ECDSA_256k1_Crt_Sig  # use small current only
+                    code = IdrDex.Ed448_Crt_Sig  # use small current only
                 else:
-                    code = IdrDex.ECDSA_256k1_Big_Crt_Sig  # use big current only
+                    code = IdrDex.Ed25519_Big_Crt_Sig  # use big current only
             else:  # both
                 if ondex == None:
                     ondex = index  # enable default to be same
                 if ondex == index and index <= 63:  # both same and small
-                    code = IdrDex.ECDSA_256k1_Sig  # use  small both same
+                    code = IdrDex.Ed448_Sig  # use  small both same
                 else:  # otherwise big or both not same so use big both
-                    code = IdrDex.ECDSA_256k1_Big_Sig  # use use big both
+                    code = IdrDex.Ed25519_Big_Sig  # use use big both
 
-            return Siger(raw=sig, code=code, index=index, ondex=ondex, verfer=verfer,)
+            return Siger(raw=sig, code=code, index=index, ondex=ondex, verfer=verfer)
 
 
 class Salter(Matter):

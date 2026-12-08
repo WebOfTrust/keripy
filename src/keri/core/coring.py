@@ -20,6 +20,7 @@ import hashlib
 from cryptography import exceptions
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec, utils
+from cryptography.hazmat.primitives.asymmetric import ed448
 
 from ..kering import (EmptyMaterialError, RawMaterialError, SoftMaterialError,
                       InvalidCodeError, InvalidSoftError, InvalidCodeSizeError,
@@ -605,9 +606,9 @@ class PreCodex:
     ECDSA_256k1:   str = '1AAB'  # ECDSA public verification or encryption key, basic derivation
     Ed448N:        str = '1AAC'  # Ed448 verification key non-transferable, basic derivation.
     Ed448:         str = '1AAD'  # Ed448 verification key, basic derivation.
-    Ed448_Sig:     str = '1AAE'  # Ed448 signature. Self-signing derivation.
     ECDSA_256r1N:  str = "1AAI"  # ECDSA secp256r1 verification key non-transferable, basic derivation.
     ECDSA_256r1:   str = "1AAJ"  # ECDSA secp256r1 verification or encryption key, basic derivation
+
 
     def __iter__(self):
         return iter(astuple(self))
@@ -621,10 +622,11 @@ class NonTransCodex:
     NonTransCodex is codex all non-transferable derivation codes
     Only provide defined codes.
     Undefined are left out so that inclusion(exclusion) via 'in' operator works."""
-    Ed25519N: str = 'B'  # Ed25519 verification key non-transferable, basic derivation.
+    Ed25519N:     str = 'B'  # Ed25519 verification key non-transferable, basic derivation.
     ECDSA_256k1N: str = '1AAA'  # ECDSA secp256k1 verification key non-transferable, basic derivation.
-    Ed448N: str = '1AAC'  # Ed448 verification key non-transferable, basic derivation.
+    Ed448N:       str = '1AAC'  # Ed448 verification key non-transferable, basic derivation.
     ECDSA_256r1N: str = "1AAI"  # ECDSA secp256r1 verification key non-transferable, basic derivation.
+
 
     def __iter__(self):
         return iter(astuple(self))
@@ -3483,7 +3485,8 @@ class Verfer(Matter):
     Properties:
 
     Methods:
-        verify: verifies signature"""
+        verify: verifies signature
+    """
 
     def __init__(self, **kwa):
         """
@@ -3512,7 +3515,8 @@ class Verfer(Matter):
 
         Parameters:
             sig: bytes signature
-            ser: bytes serialization"""
+            ser: bytes serialization
+        """
         return (self._verify(sig=sig, ser=ser, key=self.raw))
 
 
@@ -3525,7 +3529,8 @@ class Verfer(Matter):
         Parameters:
             sig: bytes signature
             ser: bytes serialization
-            key: bytes public key"""
+            key: bytes public key
+        """
         try:  # verify returns None if valid else raises ValueError
             pysodium.crypto_sign_verify_detached(sig, ser, key)
         except Exception as ex:
@@ -3543,7 +3548,8 @@ class Verfer(Matter):
         Parameters:
             sig: bytes signature
             ser: bytes serialization
-            key: bytes public key"""
+            key: bytes public key
+        """
         verkey = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), key)
         r = int.from_bytes(sig[:32], "big")
         s = int.from_bytes(sig[32:], "big")
@@ -3585,16 +3591,16 @@ class Verfer(Matter):
         Parameters:
             sig: bytes signature
             ser: bytes serialization
-            key: bytes public key"""
-        verkey = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256K1(), key)
-        r = int.from_bytes(sig[:32], "big")
-        s = int.from_bytes(sig[32:], "big")
-        der = utils.encode_dss_signature(r, s)
-        try:
-            verkey.verify(der, ser, ec.ECDSA(hashes.SHA256()))
-            return True
-        except exceptions.InvalidSignature:
+            key: bytes public key
+        """
+        try:  # verify returns None if valid else raises ValueError
+            verkey = ed448.Ed448PublicKey.from_public_bytes(key)
+            verkey.verify(sig, ser)
+        except Exception as ex:
             return False
+
+        return True
+
 
 
 class Cigar(Matter):

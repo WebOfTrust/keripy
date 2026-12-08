@@ -6550,7 +6550,6 @@ def test_prefixer():
         'ECDSA_256k1': '1AAB',
         'Ed448N': '1AAC',
         'Ed448': '1AAD',
-        'Ed448_Sig': '1AAE',
         'ECDSA_256r1N': '1AAI',
         'ECDSA_256r1': '1AAJ'
     }

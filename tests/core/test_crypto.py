@@ -3,15 +3,22 @@
 tests.core.test_coring module
 
 """
+from base64 import urlsafe_b64encode as encodeB64
+from base64 import urlsafe_b64decode as decodeB64
+
 import pytest
 import pysodium
 import blake3
 import hashlib
 
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from cryptography.hazmat.primitives.asymmetric import ec, utils
+from cryptography.hazmat.primitives.asymmetric import ed448
 from cryptography.hazmat.primitives import hashes
 from cryptography import exceptions
+
+from keri.core import MtrDex
 
 
 def test_pysodium():
@@ -513,52 +520,6 @@ def test_blake3_modes():
     """Done Test"""
 
 
-def test_bext_b3():
-    """BEXT-B3 key exchange protocol from
-    https://www.researchgate.net/publication/394046262_Boolean_semiring_key-exchange_with_BLAKE3_security_BKEX-B3
-    https://github.com/BLAKE3-team/BLAKE3/
-
-    """
-     # python code for BEXT-B3
-    from blake3 import blake3
-
-    p = 2**256 - 2**32 - 2**9 - 2**8 - 2**7 - 2**6 - 2**4 - 1
-    xA = 1234567890123456789123456789012345678901234567890123456789012345
-    yA = 9876543210987654321098765432109876543210987654321098765432109876
-
-    xB = 2234567890123456789223456789012345678922345678901234567890123456
-    yB = 8876543210987654321988765432109876543210988765432109876543210987
-
-    def enbool(x, y, p):
-        a = ((x ^ y) & (x | y)) ^ ( ~x & ~y)
-        b = ((x & y) | (x ^ ~y))
-        g = (a * b) ^ ((x << 3) | ( y << 2))
-        return g % p
-
-    kA = enbool(xA, yA, p)
-    kB = enbool(xB, yB, p)
-
-    kAb = kA.to_bytes(32)
-    kBb = kB.to_bytes(32)
-
-    HkAb = blake3(kAb).digest()
-    HkBb = blake3(kBb).digest()
-
-    HkA = int.from_bytes(HkAb)
-    HkB = int.from_bytes(HkBb)
-
-    c1 = (kA ^ HkB) % p
-    c1b = c1.to_bytes(32)
-    sA = blake3(c1b).digest()
-
-    c2 = (kB ^ HkA) % p
-    c2b = c2.to_bytes(32)
-    sB = blake3(c2b).digest()
-
-    assert sA != sB  # why is this not == ?
-
-    """Done Test"""
-
 
 def test_blake2b():
     """
@@ -592,9 +553,7 @@ def test_blake2b():
     assert len(digbig) == 64
     assert digbig == digestbig
 
-    """
-    Done Test
-    """
+    """Done Test"""
 
 def test_blake2s():
     """
@@ -612,9 +571,7 @@ def test_blake2s():
     assert dig ==  (b'E(\x89\xec\xfc\xe4\x02\xba\x05\xcc\xf35=\xfa\xfa\xb1\x87\t\x99\xd0Q:\t\x80f^\xe4J\x17\xe9\x9d\x1a')
     assert len(dig) == 32
 
-    """
-    Done Test
-    """
+    """Done Test"""
 
 
 def test_sha2():
@@ -647,16 +604,11 @@ def test_sha2():
     assert len(digbig) == 64
     assert digbig == digestbig
 
+    """Done Test"""
 
-    """
-    Done Test
-    """
 
 def test_sha3():
-    """
-    Used pysoidium.crypto_hash_sha256(message)
-
-    """
+    """Test Sha3  uses hashlib"""
     # create keypair without seed
     verkey,  sigkey = pysodium.crypto_sign_keypair()
     assert len(verkey) == 32 == pysodium.crypto_sign_PUBLICKEYBYTES
@@ -676,14 +628,11 @@ def test_sha3():
 
     # assert digbig[:32] == dig  # not true for sha256 sha512
 
-    """
-    Done Test
-    """
+    """Done Test"""
 
 
 def test_secp256r1():
-    """
-    test secp256r1
+    """test secp256r1
 
     https://cryptography.io/en/latest/hazmat/primitives/asymmetric/ec/
     """
@@ -735,14 +684,11 @@ def test_secp256r1():
     with pytest.raises(exceptions.InvalidSignature):
         public_key.verify(b'XYZ', ser, ec.ECDSA(hashes.SHA256()))
 
-    """
-    Done Test
-    """
+    """Done Test"""
 
 
 def test_secp256k1():
-    """
-    test secp256k1
+    """test secp256k1
 
     https://cryptography.io/en/latest/hazmat/primitives/asymmetric/ec/
     """
@@ -794,9 +740,140 @@ def test_secp256k1():
     with pytest.raises(exceptions.InvalidSignature):
         public_key.verify(b'XYZ', ser, ec.ECDSA(hashes.SHA256()))
 
+    """Done Test"""
+
+
+def test_ed448():
+    """test ed448 using cryptography library
+
+    https://cryptography.io/en/latest/hazmat/primitives/asymmetric/ed448
     """
-    Done Test
+    MtrDex.Ed448_Seed
+    MtrDex.Ed448
+    MtrDex.Ed448N
+    MtrDex.Ed448_Sig
+
+    # create keypair without seed
+    sigkey = ed448.Ed448PrivateKey.generate()
+    sigkeyraw =  sigkey.private_bytes_raw()
+    assert len(sigkeyraw) == 57
+    verkey = sigkey.public_key()
+    verkeyraw = verkey.public_bytes_raw()
+    assert len(verkeyraw) == 57
+
+    # for testing manually assign raw
+    # 57 bytes is 24 bit aligned so no pad characters
+    sigkeyb64 = b'SFxDCFFm9w2R7gZjO1oBcDmOJL8q_IaX5_tyRyzAdQafRfdznv3FecQa1QQnN2h98OwT46_HHVMr'
+    sigkeyraw = decodeB64(sigkeyb64)
+    assert sigkeyraw == (b'H\\C\x08Qf\xf7\r\x91\xee\x06c;Z\x01p9\x8e$\xbf*\xfc\x86\x97\xe7\xfbrG'
+                         b",\xc0u\x06\x9fE\xf7s\x9e\xfd\xc5y\xc4\x1a\xd5\x04'7h}\xf0\xec\x13\xe3"
+                         b'\xaf\xc7\x1dS+')
+    sigkey = ed448.Ed448PrivateKey.from_private_bytes(sigkeyraw)
+    assert encodeB64(sigkey.private_bytes_raw()) == sigkeyb64  # round trips
+
+    # test roudtrip sigkey generate using random salt derivation HDK
+    seed = blake3.blake3(b"fakesalt", derive_key_context="test").digest(length=57)
+    assert len(seed) == 57  # 24 bit aligned so no pad characters
+    seedb64 = encodeB64(seed)
+    assert seedb64 == b'7cKwNMF4Mh-VclwfLst23_g_xOjqI1b00Hgbe1720LXBel45d54nwpyDZTNdjmJMRzpgK3B5PWsP'
+    sigkey = ed448.Ed448PrivateKey.from_private_bytes(seed)
+    sigkeyraw =  sigkey.private_bytes_raw()
+    assert sigkeyraw == seed
+    assert encodeB64(sigkeyraw) == seedb64
+
+    # test roundtrip verkey from HDK generated sigkey
+    verkey = sigkey.public_key()
+    verkeyraw = verkey.public_bytes_raw()
+    assert len(verkeyraw) == 57  # aligned on 24 bit boundary
+    verkeyb64 = encodeB64(verkeyraw)  # no pad chars
+    assert verkeyb64 == b'StDVrH3462Np8T4Fohu9moCo6VRps80FGjnwt6KWbnYKGuPAu-upLRxAwvFYztqQE0tYdxdAQtsA'
+    verkey = ed448.Ed448PublicKey.from_public_bytes(verkeyraw)
+    assert verkey.public_bytes_raw() == verkeyraw
+    assert encodeB64(verkey.public_bytes_raw()) == verkeyb64
+
+    # test sign and verify
+    ser = b'abcdefghijklmnopqrstuvwxyz0123456789'
+    sig = sigkey.sign(ser)
+    assert len(sig) == 114  # 114 is aligned on 24 bit boundaries
+    sigb64 = encodeB64(sig)
+    assert sigb64 == (b'-jPQzlgKuNgmEltgisvU1K-1ijfprCdLd0fN2ne-2vwVxg2WbngQ1VH38FyluuUzNFmhnDVPnfCA'
+                      b'YJSdl935XqppB-lCsxN3POgwR_xjSXb_HsGlSj7e1CtXf-_j_bUFUMJqGDew0EoUBOn7D7nT1wMA')
+
+    result = True
+    try:
+        verkey.verify(sig, ser)
+    except InvalidSignature:
+        result = False
+    assert result
+
+    badser = b'0123456789abcdefghijklmnopqrstuvwxyz'
+    result = True
+    try:
+        verkey.verify(sig, badser)
+    except InvalidSignature:
+        result = False
+    assert not result
+
+    badsigb64 = (b'-jPQzlgKuNgmEltgisvU1K-1ijfprCdLd0fN2ne-2vwVxg2WbngQ1VH38FyluuUzNFmhnDVPnfCA'
+                b'qGDew0EoUBOn7D7nT1wMAYJSdl935XqppB-lCsxN3POgwR_xjSXb_HsGlSj7e1CtXf-_j_bUFUMJ')
+    badsig = decodeB64(badsigb64)
+    assert len(badsig) == 114
+    result = True
+    try:
+        verkey.verify(badsig, ser)
+    except InvalidSignature:
+        result = False
+    assert not result
+
+    #verfer = Verfer(raw=verkeyraw, code=MtrDex.Ed448)
+    """Done Test"""
+
+
+def test_bext_b3():
+    """BEXT-B3 key exchange protocol from
+    https://www.researchgate.net/publication/394046262_Boolean_semiring_key-exchange_with_BLAKE3_security_BKEX-B3
+    https://github.com/BLAKE3-team/BLAKE3/
+
     """
+     # python code for BEXT-B3
+    from blake3 import blake3
+
+    p = 2**256 - 2**32 - 2**9 - 2**8 - 2**7 - 2**6 - 2**4 - 1
+    xA = 1234567890123456789123456789012345678901234567890123456789012345
+    yA = 9876543210987654321098765432109876543210987654321098765432109876
+
+    xB = 2234567890123456789223456789012345678922345678901234567890123456
+    yB = 8876543210987654321988765432109876543210988765432109876543210987
+
+    def enbool(x, y, p):
+        a = ((x ^ y) & (x | y)) ^ ( ~x & ~y)
+        b = ((x & y) | (x ^ ~y))
+        g = (a * b) ^ ((x << 3) | ( y << 2))
+        return g % p
+
+    kA = enbool(xA, yA, p)
+    kB = enbool(xB, yB, p)
+
+    kAb = kA.to_bytes(32)
+    kBb = kB.to_bytes(32)
+
+    HkAb = blake3(kAb).digest()
+    HkBb = blake3(kBb).digest()
+
+    HkA = int.from_bytes(HkAb)
+    HkB = int.from_bytes(HkBb)
+
+    c1 = (kA ^ HkB) % p
+    c1b = c1.to_bytes(32)
+    sA = blake3(c1b).digest()
+
+    c2 = (kB ^ HkA) % p
+    c2b = c2.to_bytes(32)
+    sB = blake3(c2b).digest()
+
+    assert sA != sB  # why is this not == ?
+
+    """Done Test"""
 
 
 
@@ -804,4 +881,11 @@ if __name__ == "__main__":
     test_pysodium()
     test_blake3()
     test_blake3_modes()
+    test_blake2b()
+    test_blake2s()
+    test_sha2()
+    test_sha3()
+    test_secp256r1()
+    test_secp256k1()
+    test_ed448()
     test_bext_b3()
