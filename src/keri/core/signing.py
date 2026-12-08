@@ -55,8 +55,7 @@ SeedCodes = frozenset(SeedCodeByVerferCode.values())
 
 
 class Signer(Matter):
-    """
-    Signer is Matter subclass with method to create signature of serialization
+    """Signer is Matter subclass with method to create signature of serialization
     using:
 
     - .raw as signing (private) key seed,
@@ -95,7 +94,8 @@ class Signer(Matter):
 
     Methods:
 
-        - sign: create signature"""
+        - sign: create signature
+    """
 
     def __init__(self, raw=None, code=MtrDex.Ed25519_Seed, transferable=True, **kwa):
         """Assign signing cipher suite function to ._sign
@@ -120,7 +120,9 @@ class Signer(Matter):
             elif code == MtrDex.ECDSA_256k1_Seed:
                 raw = pysodium.randombytes(ECDSA_256k1_SEEDBYTES)
                 super(Signer, self).__init__(raw=bytes(raw), code=code, **kwa)
-
+            elif code == MtrDex.Ed448_Seed:
+                raw = pysodium.randombytes(ECDSA_256k1_SEEDBYTES)
+                super(Signer, self).__init__(raw=bytes(raw), code=code, **kwa)
             else:
                 raise ValueError("Unsupported signer code = {}.".format(code))
 
