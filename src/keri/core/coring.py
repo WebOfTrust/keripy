@@ -3531,7 +3531,7 @@ class Verfer(Matter):
         elif self.code in [MtrDex.ECDSA_521r1N, MtrDex.ECDSA_521r1]:
             self._verify = self._secp521r1
         else:
-            raise ValueError(f"Unsupported {code=} for verifier")
+            raise ValueError(f"Unsupported code={self.code} for verifier")
 
 
     def verify(self, sig, ser):
