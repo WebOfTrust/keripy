@@ -17,7 +17,8 @@ from hio.help import decking
 
 from keri import kering
 from keri import core
-from keri.app import indirecting, storing, habbing, agenting
+from keri.app import indirecting, storing, habbing, agenting, httping
+from keri.core import serdering
 from keri.metric import EscrowEnd
 from keri.vdr import viring
 
@@ -491,6 +492,70 @@ def test_metrics_end():
             assert line.endswith(' 0'), f"Expected count 0, got: {line}"
 
         reger.close()
+
+
+def test_receipt_end_receipts_only_events_in_its_kel():
+    with habbing.openHby(name="wit", salt=core.Salter(raw=b"0123456789abcdwt").qb64, temp=True) as witHby, \
+            habbing.openHby(name="ctl", salt=core.Salter(raw=b"0123456789abcdct").qb64, temp=True) as ctlHby:
+        witHab = witHby.makeHab(name="wit", transferable=False)
+        ctlHab = ctlHby.makeHab(name="ctl", wits=[witHab.pre], toad=1)
+        ctlHab.interact()
+        ctlHab.interact()
+
+        app = falcon.App()
+        app.add_route("/receipts", indirecting.ReceiptEnd(hab=witHab))
+        client = testing.TestClient(app)
+
+        def post(sn):
+            msg = ctlHab.makeOwnEvent(sn=sn)
+            serder = serdering.SerderKERI(raw=msg)
+            return client.simulate_post("/receipts", body=bytes(serder.raw), headers={
+                "Content-Type": httping.CESR_CONTENT_TYPE,
+                httping.CESR_ATTACHMENT_HEADER: bytes(msg[serder.size:]).decode("utf-8")})
+
+        assert post(0).status_code == 200
+        assert post(2).status_code == 202  # missing 1
+        assert post(1).status_code == 200
+        assert post(0).status_code == 200  # idempotent
+
+
+def test_receipt_end_refuses_events_not_in_current_kel():
+    salt = core.Salter(raw=b"0123456789abcdct").qb64
+    with habbing.openHby(name="wit", salt=core.Salter(raw=b"0123456789abcdwt").qb64, temp=True) as witHby, \
+            habbing.openHby(name="ctl", salt=salt, temp=True) as ctlHby, \
+            habbing.openHby(name="ctl", salt=salt, temp=True) as dupHby, \
+            habbing.openHby(name="ctl", salt=salt, temp=True) as recHby:
+        witHab = witHby.makeHab(name="wit", transferable=False)
+        # same keys on three devices, so each signs its own fork of one KEL
+        ctlHab, dupHab, recHab = [hby.makeHab(name="ctl", wits=[witHab.pre], toad=1)
+                                  for hby in (ctlHby, dupHby, recHby)]
+        for hab in (ctlHab, dupHab, recHab):
+            hab.interact()
+        ctlHab.interact()
+        dupHab.interact(data=[dict(dup=True)])
+        recHab.rotate()
+
+        app = falcon.App()
+        app.add_route("/receipts", indirecting.ReceiptEnd(hab=witHab))
+        client = testing.TestClient(app)
+
+        def post(hab, sn):
+            msg = hab.makeOwnEvent(sn=sn)
+            serder = serdering.SerderKERI(raw=msg)
+            return client.simulate_post("/receipts", body=bytes(serder.raw), headers={
+                "Content-Type": httping.CESR_CONTENT_TYPE,
+                httping.CESR_ATTACHMENT_HEADER: bytes(msg[serder.size:]).decode("utf-8")})
+
+        for sn in range(3):
+            assert post(ctlHab, sn).status_code == 200
+        assert post(dupHab, 2).status_code == 202
+
+        ctlHab.interact()
+        assert post(ctlHab, 3).status_code == 200
+        assert post(recHab, 2).status_code == 200
+        assert witHab.kevers[ctlHab.pre].sn == 2
+        assert post(ctlHab, 2).status_code == 202
+        assert post(ctlHab, 3).status_code == 202
 
 
 if __name__ == "__main__":
