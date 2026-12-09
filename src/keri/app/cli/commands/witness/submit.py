@@ -28,6 +28,8 @@ parser.add_argument('--passcode', '-p', help='21 character encryption passcode f
                     dest="bran", default=None)  # passcode => bran
 parser.add_argument('--aeid', help='qualified base64 of non-transferable identifier prefix for  authentication '
                                    'and encryption of secrets in keystore', default=None)
+parser.add_argument('--sn', '-s', help='Print the decimal value of the sequence number of the event in question',
+                    action="store_true", default=None)
 parser.add_argument('--force', action="store_true", required=False,
                     help='True means to send witnesses all receipts even if we have a full compliment of receipts for '
                          'the current event')
@@ -49,10 +51,11 @@ def handler(args):
     base = args.base
     bran = args.bran
     alias = args.alias
+    sn = args.sn
     force = args.force
 
-    subDoer = SubmitDoer(name=name, base=base, alias=alias, bran=bran, force=force, authenticate=args.authenticate,
-                         endpoint=args.endpoint)
+    subDoer = SubmitDoer(name=name, base=base, alias=alias, bran=bran, force=force, sn=sn,
+                         authenticate=args.authenticate, endpoint=args.endpoint)
 
     doers = [subDoer]
     return doers
@@ -62,7 +65,7 @@ class SubmitDoer(doing.DoDoer):
     """ DoDoer for creating a new identifier prefix and Hab with an alias.
     """
 
-    def __init__(self, name, base, alias, bran, force, endpoint=False, authenticate=False):
+    def __init__(self, name, base, alias, bran, force, sn=None, endpoint=False, authenticate=False):
 
         hby = existing.setupHby(name=name, base=base, bran=bran)
         self.hbyDoer = habbing.HaberyDoer(habery=hby)  # setup doer
@@ -70,6 +73,7 @@ class SubmitDoer(doing.DoDoer):
         self.alias = alias
         self.hby = hby
         self.force = force
+        self.sn = sn
         self.endpoint = endpoint
         self.authenticate = authenticate
 
@@ -98,11 +102,13 @@ class SubmitDoer(doing.DoDoer):
                 code = input(f"Entire code for {wit}: ")
                 auths[wit] = f"{code}#{helping.nowIso8601()}"
 
+        sn = self.sn if self.sn is not None else hab.kever.sn
+
         if self.endpoint:
             receiptor = agenting.Receiptor(hby=self.hby)
             self.extend([receiptor])
 
-            yield from receiptor.receipt(hab.pre, sn=hab.kever.sn, auths=auths)
+            yield from receiptor.receipt(hab.pre, sn=sn, auths=auths)
             self.remove([receiptor])
 
         else:
@@ -111,7 +117,7 @@ class SubmitDoer(doing.DoDoer):
 
             if hab.kever.wits:
                 print("Waiting for witness receipts...")
-                witDoer.msgs.append(dict(pre=hab.pre))
+                witDoer.msgs.append(dict(pre=hab.pre, sn=sn))
                 while not witDoer.cues:
                     _ = yield self.tock
 
