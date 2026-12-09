@@ -55,6 +55,10 @@ Tiers = Tierage(low='low', med='med', high='high')
 #   MtrDex.ECDSA_521r1N: MtrDex.ECDSA_384r1_Seed
 #   MtrDex.MLDSA_44: MtrDex.MLDSA_44_Seed
 #   MtrDex.ECDSA_44N: MtrDex.ECDSA_44_Seed
+#   MtrDex.MLDSA_65: MtrDex.MLDSA_65_Seed
+#   MtrDex.ECDSA_65N: MtrDex.ECDSA_65_Seed
+#   MtrDex.MLDSA_87: MtrDex.MLDSA_87_Seed
+#   MtrDex.ECDSA_87N: MtrDex.ECDSA_87_Seed
 
 SeedCodeByVerferCode = \
 {
@@ -155,6 +159,12 @@ class Signer(Matter):
             elif code == MtrDex.MLDSA_44_Seed:
                 raw = pysodium.randombytes(MLDSA_44_SEEDBYTES)
                 super(Signer, self).__init__(raw=bytes(raw), code=code, **kwa)
+            elif code == MtrDex.MLDSA_65_Seed:
+                raw = pysodium.randombytes(MLDSA_65_SEEDBYTES)
+                super(Signer, self).__init__(raw=bytes(raw), code=code, **kwa)
+            elif code == MtrDex.MLDSA_87_Seed:
+                raw = pysodium.randombytes(MLDSA_87_SEEDBYTES)
+                super(Signer, self).__init__(raw=bytes(raw), code=code, **kwa)
             else:
                 raise ValueError(f"Unsupported signer {code=}")
 
@@ -214,6 +224,20 @@ class Signer(Matter):
             verfer = Verfer(raw=verkey,
                             code=MtrDex.MLDSA_44 if transferable
                             else MtrDex.MLDSA_44N)
+        elif self.code == MtrDex.MLDSA_65_Seed:
+            self._sign = self._mldsa65
+            sigkey = mldsa.MLDSA65PrivateKey.from_seed_bytes(self.raw)  # instance of MLDSA65PrivateKey
+            verkey = sigkey.public_key().public_bytes_raw()
+            verfer = Verfer(raw=verkey,
+                            code=MtrDex.MLDSA_65 if transferable
+                            else MtrDex.MLDSA_65N)
+        elif self.code == MtrDex.MLDSA_87_Seed:
+            self._sign = self._mldsa87
+            sigkey = mldsa.MLDSA87PrivateKey.from_seed_bytes(self.raw)  # instance of MLDSA=87PrivateKey
+            verkey = sigkey.public_key().public_bytes_raw()
+            verfer = Verfer(raw=verkey,
+                            code=MtrDex.MLDSA_87 if transferable
+                            else MtrDex.MLDSA_87N)
         else:
             raise ValueError(f"Unsupported signer {code=}")
 
@@ -518,6 +542,7 @@ class Signer(Matter):
 
             return Siger(raw=sig, code=code, index=index, ondex=ondex, verfer=verfer,)
 
+
     @staticmethod
     def _secp521r1(ser, seed, verfer, index, only=False, ondex=None, **kwa):
         """Returns signature as either Cigar or Siger instance as appropriate for
@@ -574,6 +599,7 @@ class Signer(Matter):
 
             return Siger(raw=sig, code=code, index=index, ondex=ondex, verfer=verfer,)
 
+
     @staticmethod
     def _mldsa44(ser, seed, verfer, index, only=False, ondex=None, **kwa):
         """Returns signature as either Cigar or Siger instance as appropriate for
@@ -620,6 +646,105 @@ class Signer(Matter):
                     code = IdrDex.MLDSA_44_Sig  # use  small both same
                 else:  # otherwise big or both not same so use big both
                     code = IdrDex.MLDSA_44_Big_Sig  # use use big both
+
+            return Siger(raw=sig, code=code, index=index, ondex=ondex, verfer=verfer)
+
+
+    @staticmethod
+    def _mldsa65(ser, seed, verfer, index, only=False, ondex=None, **kwa):
+        """Returns signature as either Cigar or Siger instance as appropriate for
+        MLDSA_65 digital signatures given index and ondex values
+
+        The seed's code determins the crypto key-pair algorithm and signing suite
+        The signature type, Cigar or Siger, and when indexed the Siger code
+        may be completely determined by the seed and index values (index, ondex)
+        by assuming that the index values are intentional.
+        Without the seed code its more difficult for Siger to
+        determine when for the Indexer code value should be changed from the
+        than the provided value with respect to provided but incompatible index
+        values versus error conditions.
+
+        Parameters:
+            ser (bytes): serialization to be signed
+            seed (bytes):  raw binary seed (private key)
+            verfer (Verfer): instance. verfer.raw is public key
+            index (int |None): main index offset into list such as current signing
+                None means return non-indexed Cigar
+                Not None means return indexed Siger with Indexer code derived
+                    from index, conly, and ondex values
+            only (bool): True means main index only list, ondex ignored
+                False means both index lists (default), ondex used
+            ondex (int | None): other index offset into list such as prior next
+        """
+        sigkey = mldsa.MLDSA65PrivateKey.from_seed_bytes(seed)
+        sig = sigkey.sign(ser)  # compute sig raw using seed on ser
+
+        if index is None:  # Must be Cigar i.e. non-indexed signature
+            return Cigar(raw=sig, code=MtrDex.MLDSA_65_Sig, verfer=verfer)
+        else:  # Must be Siger i.e. indexed signature
+            # should add Indexer class method to get ms main index size for given code
+            if only:  # only main index ondex not used
+                ondex = None
+                if index <= 63: # (64 ** ms - 1) where ms is main index size
+                    code = IdrDex.MLDSA_65_Crt_Sig  # use small current only
+                else:
+                    code = IdrDex.MLDSA_65_Big_Crt_Sig  # use big current only
+            else:  # both
+                if ondex == None:
+                    ondex = index  # enable default to be same
+                if ondex == index and index <= 63:  # both same and small
+                    code = IdrDex.MLDSA_65_Sig  # use  small both same
+                else:  # otherwise big or both not same so use big both
+                    code = IdrDex.MLDSA_65_Big_Sig  # use use big both
+
+            return Siger(raw=sig, code=code, index=index, ondex=ondex, verfer=verfer)
+
+    @staticmethod
+    def _mldsa87(ser, seed, verfer, index, only=False, ondex=None, **kwa):
+        """Returns signature as either Cigar or Siger instance as appropriate for
+        MLDSA_87 digital signatures given index and ondex values
+
+        The seed's code determins the crypto key-pair algorithm and signing suite
+        The signature type, Cigar or Siger, and when indexed the Siger code
+        may be completely determined by the seed and index values (index, ondex)
+        by assuming that the index values are intentional.
+        Without the seed code its more difficult for Siger to
+        determine when for the Indexer code value should be changed from the
+        than the provided value with respect to provided but incompatible index
+        values versus error conditions.
+
+        Parameters:
+            ser (bytes): serialization to be signed
+            seed (bytes):  raw binary seed (private key)
+            verfer (Verfer): instance. verfer.raw is public key
+            index (int |None): main index offset into list such as current signing
+                None means return non-indexed Cigar
+                Not None means return indexed Siger with Indexer code derived
+                    from index, conly, and ondex values
+            only (bool): True means main index only list, ondex ignored
+                False means both index lists (default), ondex used
+            ondex (int | None): other index offset into list such as prior next
+        """
+        sigkey = mldsa.MLDSA87PrivateKey.from_seed_bytes(seed)
+        sig = sigkey.sign(ser)  # compute sig raw using seed on ser
+
+        if index is None:  # Must be Cigar i.e. non-indexed signature
+            return Cigar(raw=sig, code=MtrDex.MLDSA_87_Sig, verfer=verfer)
+        else:  # Must be Siger i.e. indexed signature
+            # should add Indexer class method to get ms main index size for given code
+            if only:  # only main index ondex not used
+                ondex = None
+                if index <= 63: # (64 ** ms - 1) where ms is main index size
+                    code = IdrDex.MLDSA_87_Crt_Sig  # use small current only
+                else:
+                    code = IdrDex.MLDSA_87_Big_Crt_Sig  # use big current only
+            else:  # both
+                if ondex == None:
+                    ondex = index  # enable default to be same
+                if ondex == index and index <= 63:  # both same and small
+                    code = IdrDex.MLDSA_87_Sig  # use  small both same
+                else:  # otherwise big or both not same so use big both
+                    code = IdrDex.MLDSA_87_Big_Sig  # use use big both
 
             return Siger(raw=sig, code=code, index=index, ondex=ondex, verfer=verfer)
 

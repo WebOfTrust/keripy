@@ -48,12 +48,16 @@ class IndexerCodex:
     ECDSA_256k1_Crt_Sig: str = 'D'  # ECDSA secp256k1 sig appears in current list (64 bytes).
     ECDSA_256r1_Sig: str = "E"  # ECDSA secp256r1 sig appears same in both lists if any (64 bytes).
     ECDSA_256r1_Crt_Sig: str = "F"  # ECDSA secp256r1 sig appears in current list (64 bytes).
+    MLDSA_87_Sig: str = "G"  # MLDSA_87 sig appears same in both lists if any (4627 bytes).
+    MLDSA_87_Crt_Sig: str = "H"  # ECDSA secp256r1 sig appears in current list (4627 bytes).
     Ed448_Sig: str = '0A'  # Ed448 signature appears in both lists (114 bytes).
     Ed448_Crt_Sig: str = '0B'  # Ed448 signature appears in current list only (114 bytes).
     ECDSA_384r1_Sig: str = '0C'  # ECDSA secp384r1 appears in both lists (96 bytes).
     ECDSA_384r1_Crt_Sig: str = '0D'  # ECDSA secp384r1 appears in current list only (96 bytes).
     ECDSA_521r1_Sig: str = '0E'  # ECDSA secp521r1 appears in both lists (132 bytes).
     ECDSA_521r1_Crt_Sig: str = '0F'  # ECDSA secp521r1 appears in current list only (132 bytes).
+    MLDSA_65_Sig: str = '0G'  # MLDSA_65 appears in both lists (3309 bytes).
+    MLDSA_65_Crt_Sig: str = '0H'  # MLDSA_65 appears in current list only (3309 bytes).
     MLDSA_44_Sig: str = '1A'  # MLDSA_44 sig appears same in both lists if any (2420 bytes).
     MLDSA_44_Crt_Sig: str = '1B'  # MLDSA_44 sig appears in current list (2420 bytes).
     Ed25519_Big_Sig: str = '2A'  # Ed25519 sig appears in both lists (64 bytes).
@@ -62,12 +66,16 @@ class IndexerCodex:
     ECDSA_256k1_Big_Crt_Sig: str = '2D'  # ECDSA secp256k1 sig appears in current list only (64 bytes).
     ECDSA_256r1_Big_Sig: str = "2E"  # ECDSA secp256r1 sig appears in both lists (64 bytes.
     ECDSA_256r1_Big_Crt_Sig: str = "2F"  # ECDSA secp256r1 sig appears in current list only (64 bytes).
+    MLDSA_87_Big_Sig: str = "2G"  # MLDSA_87 sig appears same in both lists if any (4627 bytes).
+    MLDSA_87_Big_Crt_Sig: str = "2H"  # ECDSA secp256r1 sig appears in current list (4627 bytes)
     Ed448_Big_Sig: str = '3A'  # Ed448 signature appears in both lists (114 bytes).
     Ed448_Big_Crt_Sig: str = '3B'  # Ed448 signature appears in current list only (114 bytes).
     ECDSA_384r1_Big_Sig: str = '3C'  # ECDSA secp384r1 appears in both lists (96 bytes).
     ECDSA_384r1_Big_Crt_Sig: str = '3D'  # ECDSA secp384r1 appears in current list only (96 bytes).
     ECDSA_521r1_Big_Sig: str = '3E'  # ECDSA secp521r1 appears in both lists (132 bytes).
     ECDSA_521r1_Big_Crt_Sig: str = '3F'  # ECDSA secp521r1 appears in current list only (132 bytes).
+    MLDSA_65_Big_Sig: str = '3G'  # MLDSA_65 appears in both lists (3309 bytes).
+    MLDSA_65_Big_Crt_Sig: str = '3H'  # MLDSA_65 appears in current list only (3309 bytes).
     MLDSA_44_Big_Sig: str = '4A'  # MLDSA_44 sig appears same in both lists if any (2420 bytes).
     MLDSA_44_Big_Crt_Sig: str = '4B'  # MLDSA_44 sig appears in current list (2420 bytes).
     TBD0: str = '0z'  # Test of Var len label L=N*4 <= 4095 char quadlets includes code
@@ -93,12 +101,16 @@ class IndexedSigCodex:
     ECDSA_256k1_Crt_Sig: str = 'D'  # ECDSA secp256k1 sig appears in current list.
     ECDSA_256r1_Sig: str = "E"  # ECDSA secp256r1 sig appears same in both lists if any.
     ECDSA_256r1_Crt_Sig: str = "F"  # ECDSA secp256r1 sig appears in current list.
+    MLDSA_87_Sig: str = "G"  # MLDSA_87 sig appears same in both lists if any (4627 bytes).
+    MLDSA_87_Crt_Sig: str = "H"  # ECDSA secp256r1 sig appears in current list (4627 bytes).
     Ed448_Sig: str = '0A'  # Ed448 signature appears in both lists.
     Ed448_Crt_Sig: str = '0B'  # Ed448 signature appears in current list only.
     ECDSA_384r1_Sig: str = '0C'  # ECDSA secp384r1 appears in both lists (96 bytes).
     ECDSA_384r1_Crt_Sig: str = '0D'  # ECDSA secp384r1 appears in current list only (96 bytes).
     ECDSA_521r1_Sig: str = '0E'  # ECDSA secp521r1 appears in both lists (132 bytes).
     ECDSA_521r1_Crt_Sig: str = '0F'  # ECDSA secp521r1 appears in current list only (132 bytes).
+    MLDSA_65_Sig: str = '0G'  # MLDSA_65 appears in both lists (3309 bytes).
+    MLDSA_65_Crt_Sig: str = '0H'  # MLDSA_65 appears in current list only (3309 bytes).
     MLDSA_44_Sig: str = '1A'  # MLDSA_44 sig appears same in both lists if any (2420 bytes).
     MLDSA_44_Crt_Sig: str = '1B'  # MLDSA_44 sig appears in current list (2420 bytes).
     Ed25519_Big_Sig: str = '2A'  # Ed25519 sig appears in both lists.
@@ -107,12 +119,16 @@ class IndexedSigCodex:
     ECDSA_256k1_Big_Crt_Sig: str = '2D'  # ECDSA secp256k1 sig appears in current list only.
     ECDSA_256r1_Big_Sig: str = "2E"  # ECDSA secp256r1 sig appears in both lists.
     ECDSA_256r1_Big_Crt_Sig: str = "2F"  # ECDSA secp256r1 sig appears in current list only.
+    MLDSA_87_Big_Sig: str = "2G"  # MLDSA_87 sig appears same in both lists if any (4627 bytes).
+    MLDSA_87_Big_Crt_Sig: str = "2H"  # ECDSA secp256r1 sig appears in current list (4627 bytes)
     Ed448_Big_Sig: str = '3A'  # Ed448 signature appears in both lists.
     Ed448_Big_Crt_Sig: str = '3B'  # Ed448 signature appears in current list only.
     ECDSA_384r1_Big_Sig: str = '3C'  # ECDSA secp384r1 appears in both lists (96 bytes).
     ECDSA_384r1_Big_Crt_Sig: str = '3D'  # ECDSA secp384r1 appears in current list only (96 bytes).
     ECDSA_521r1_Big_Sig: str = '3E'  # ECDSA secp521r1 appears in both lists (132 bytes).
     ECDSA_521r1_Big_Crt_Sig: str = '3F'  # ECDSA secp521r1 appears in current list only (132 bytes).
+    MLDSA_65_Big_Sig: str = '3G'  # MLDSA_65 appears in both lists (3309 bytes).
+    MLDSA_65_Big_Crt_Sig: str = '3H'  # MLDSA_65 appears in current list only (3309 bytes).
     MLDSA_44_Big_Sig: str = '4A'  # MLDSA_44 sig appears same in both lists if any (2420 bytes).
     MLDSA_44_Big_Crt_Sig: str = '4B'  # MLDSA_44 sig appears in current list (2420 bytes).
 
@@ -132,16 +148,20 @@ class IndexedCurrentSigCodex:
     Ed25519_Crt_Sig: str = 'B'  # Ed25519 sig appears in current list only.
     ECDSA_256k1_Crt_Sig: str = 'D'  # ECDSA secp256k1 sig appears in current list only.
     ECDSA_256r1_Crt_Sig: str = "F"  # ECDSA secp256r1 sig appears in current list.
+    MLDSA_87_Crt_Sig: str = "H"  # ECDSA secp256r1 sig appears in current list (4627 bytes).
     Ed448_Crt_Sig: str = '0B'  # Ed448 signature appears in current list only.
     ECDSA_384r1_Crt_Sig: str = '0D'  # ECDSA secp384r1 appears in current list only (96 bytes).
     ECDSA_521r1_Crt_Sig: str = '0F'  # ECDSA secp521r1 appears in current list only (132 bytes).
+    MLDSA_65_Crt_Sig: str = '0H'  # MLDSA_65 appears in current list only (3309 bytes).
     MLDSA_44_Crt_Sig: str = '1B'  # MLDSA_44 sig appears in current list (2420 bytes).
     Ed25519_Big_Crt_Sig: str = '2B'  # Ed25519 sig appears in current list only.
     ECDSA_256k1_Big_Crt_Sig: str = '2D'  # ECDSA secp256k1 sig appears in current list only.
     ECDSA_256r1_Big_Crt_Sig: str = "2F"  # ECDSA secp256r1 sig appears in current list only.
+    MLDSA_87_Big_Crt_Sig: str = "2H"  # ECDSA secp256r1 sig appears in current list (4627 bytes)
     Ed448_Big_Crt_Sig: str = '3B'  # Ed448 signature appears in current list only.
     ECDSA_384r1_Big_Crt_Sig: str = '3D'  # ECDSA secp384r1 appears in current list only (96 bytes).
     ECDSA_521r1_Big_Crt_Sig: str = '3F'  # ECDSA secp521r1 appears in current list only (132 bytes).
+    MLDSA_65_Big_Crt_Sig: str = '3H'  # MLDSA_65 appears in current list only (3309 bytes).
     MLDSA_44_Big_Crt_Sig: str = '4B'  # MLDSA_44 sig appears in current list (2420 bytes).
 
     def __iter__(self):
@@ -161,16 +181,20 @@ class IndexedBothSigCodex:
     Ed25519_Sig: str = 'A'  # Ed25519 sig appears same in both lists if any.
     ECDSA_256k1_Sig: str = 'C'  # ECDSA secp256k1 sig appears same in both lists if any.
     ECDSA_256r1_Sig: str = "E"  # ECDSA secp256r1 sig appears same in both lists if any.
+    MLDSA_87_Sig: str = "G"  # MLDSA_87 sig appears same in both lists if any (4627 bytes).
     Ed448_Sig: str = '0A'  # Ed448 signature appears in both lists.
     ECDSA_384r1_Sig: str = '0C'  # ECDSA secp384r1 appears in both lists (96 bytes).
     ECDSA_521r1_Sig: str = '0E'  # ECDSA secp521r1 appears in both lists (132 bytes).
+    MLDSA_65_Sig: str = '0G'  # MLDSA_65 appears in both lists (3309 bytes).
     MLDSA_44_Sig: str = '1A'  # MLDSA_44 sig appears same in both lists if any (2420 bytes).
     Ed25519_Big_Sig: str = '2A'  # Ed25519 sig appears in both listsy.
     ECDSA_256k1_Big_Sig: str = '2C'  # ECDSA secp256k1 sig appears in both lists.
     ECDSA_256r1_Big_Sig: str = "2E"  # ECDSA secp256r1 sig appears in both lists.
+    MLDSA_87_Big_Sig: str = "2G"  # MLDSA_87 sig appears same in both lists if any (4627 bytes).
     Ed448_Big_Sig: str = '3A'  # Ed448 signature appears in both lists.
     ECDSA_384r1_Big_Sig: str = '3C'  # ECDSA secp384r1 appears in both lists (96 bytes).
     ECDSA_521r1_Big_Sig: str = '3E'  # ECDSA secp521r1 appears in both lists (132 bytes).
+    MLDSA_65_Big_Sig: str = '3G'  # MLDSA_65 appears in both lists (3309 bytes).
     MLDSA_44_Big_Sig: str = '4A'  # MLDSA_44 sig appears same in both lists if any (2420 bytes).
 
     def __iter__(self):
@@ -236,12 +260,16 @@ class Indexer:
         'D': Xizage(hs=1, ss=1, os=0, fs=88, ls=0),
         'E': Xizage(hs=1, ss=1, os=0, fs=88, ls=0),
         'F': Xizage(hs=1, ss=1, os=0, fs=88, ls=0),
+        'G': Xizage(hs=1, ss=1, os=0, fs=6172, ls=0),
+        'H': Xizage(hs=1, ss=1, os=0, fs=6172, ls=0),
         '0A': Xizage(hs=2, ss=2, os=1, fs=156, ls=0),
         '0B': Xizage(hs=2, ss=2, os=1, fs=156, ls=0),
         '0C': Xizage(hs=2, ss=2, os=1, fs=132, ls=0),
         '0D': Xizage(hs=2, ss=2, os=1, fs=132, ls=0),
         '0E': Xizage(hs=2, ss=2, os=1, fs=180, ls=0),
         '0F': Xizage(hs=2, ss=2, os=1, fs=180, ls=0),
+        '0G': Xizage(hs=2, ss=2, os=1, fs=4416, ls=0),
+        '0H': Xizage(hs=2, ss=2, os=1, fs=4416, ls=0),
         '1A': Xizage(hs=2, ss=2, os=1, fs=3232, ls=1),
         '1B': Xizage(hs=2, ss=2, os=1, fs=3232, ls=1),
         '2A': Xizage(hs=2, ss=4, os=2, fs=92, ls=0),
@@ -250,12 +278,16 @@ class Indexer:
         '2D': Xizage(hs=2, ss=4, os=2, fs=92, ls=0),
         '2E': Xizage(hs=2, ss=4, os=2, fs=92, ls=0),
         '2F': Xizage(hs=2, ss=4, os=2, fs=92, ls=0),
+        '2G': Xizage(hs=2, ss=4, os=2, fs=6176, ls=0),
+        '2H': Xizage(hs=2, ss=4, os=2, fs=6176, ls=0),
         '3A': Xizage(hs=2, ss=6, os=3, fs=160, ls=0),
         '3B': Xizage(hs=2, ss=6, os=3, fs=160, ls=0),
         '3C': Xizage(hs=2, ss=6, os=3, fs=136, ls=0),
         '3D': Xizage(hs=2, ss=6, os=3, fs=136, ls=0),
         '3E': Xizage(hs=2, ss=6, os=3, fs=184, ls=0),
         '3F': Xizage(hs=2, ss=6, os=3, fs=184, ls=0),
+        '3G': Xizage(hs=2, ss=6, os=3, fs=4420, ls=0),
+        '3H': Xizage(hs=2, ss=6, os=3, fs=4420, ls=0),
         '4A': Xizage(hs=2, ss=6, os=3, fs=3236, ls=1),
         '4B': Xizage(hs=2, ss=6, os=3, fs=3236, ls=1),
         '0z': Xizage(hs=2, ss=2, os=0, fs=None, ls=0),

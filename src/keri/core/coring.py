@@ -304,14 +304,22 @@ class MatterCodex:
     ECDSA_384r1_Sig:      str = '1AAS'  # ECDSA secp384r1 96 byte signature.
     ECDSA_521r1_Seed:     str = '1AAT'  # ECDSA secp521r1 521 bit 66 byte random Seed for private key
     ECDSA_521r1_Sig:      str = '1AAU'  # ECDSA secp521r1 132 byte signature.
+    MLDSA_65_Sig:         str = '1AAV'  # MLDSA_65 3309 byte signature.
+    MLDSA_87N:            str = '1AAW'  # MLDSA_87 2592 Byte public key non-transferable.
+    MLDSA_87:             str = '1AAX'  # MLDSA_87 3309 2592 Byte public key transferable.
     TBD0S:                str = '1__-'  # Testing purposes only, fixed special values with non-empty raw lead size 0
     TBD0:                 str = '1___'  # Testing purposes only, fixed with lead size 0
     MLDSA_44_Seed:        str = '2AAA'  # MLDSA_44 32 Byte private key seed with lead size 1
     MLDSA_44_Sig:         str = '2AAB'  # MLDSA_44 2420 Byte signature with lead size 1
+    MLDSA_65_Seed:        str = '2AAC'  # MLDSA_65 32 Byte private key seed with lead size 1
+    MLDSA_65N:            str = '2AAD'  # MLDSA_65 1952 Byte public key non-transferable with lead size 1
+    MLDSA_65:             str = '2AAE'  # MLDSA_65 1952 Byte public key transferable with lead size 1
+    MLDSA_87_Seed:        str = '2AAF'  # MLDSA_87 32 Byte private key seed with lead size 1
     TBD1S:                str = '2__-'  # Testing purposes only, fixed special values with non-empty raw lead size 1
     TBD1:                 str = '2___'  # Testing purposes only, fixed with lead size 1
     MLDSA_44N:            str = '3AAA'  # MLDSA_44 1312 Byte public key non-transferable with lead size 2
     MLDSA_44:             str = '3AAB'  # MLDSA_44 1312 Byte public key transferable with lead size 2
+    MLDSA_87_Sig:         str = '3AAC'  # MLDSA_87 4627 Byte signature with lead size 2
     TBD2S:                str = '3__-'  # Testing purposes only, fixed special values with non-empty raw lead size 2
     TBD2:                 str = '3___'  # Testing purposes only, fixed with lead size 2
     StrB64_L0:            str = '4A'  # String Base64 only lead size 0
@@ -626,6 +634,10 @@ class PreCodex:
     Ed448:         str = '1AAD'  # Ed448 verification key, basic derivation.
     ECDSA_256r1N:  str = "1AAI"  # ECDSA secp256r1 verification key non-transferable, basic derivation.
     ECDSA_256r1:   str = "1AAJ"  # ECDSA secp256r1 verification or encryption key, basic derivation
+    MLDSA_87N:     str = '1AAW'  # MLDSA_87 2592 Byte public key non-transferable.
+    MLDSA_87:      str = '1AAX'  # MLDSA_87 3309 2592 Byte public key transferable.
+    MLDSA_65N:     str = '2AAD'  # MLDSA_65 1952 Byte public key non-transferable with lead size 1
+    MLDSA_65:      str = '2AAE'  # MLDSA_65 1952 Byte public key transferable with lead size 1
     MLDSA_44N:     str = '3AAA'  # MLDSA_44 1312 Byte public key non-transferable with lead size 2
     MLDSA_44:      str = '3AAB'  # MLDSA_44 1312 Byte public key transferable with lead size 2
 
@@ -647,6 +659,8 @@ class NonTransCodex:
     ECDSA_256k1N: str = '1AAA'  # ECDSA secp256k1 verification key non-transferable, basic derivation.
     Ed448N:       str = '1AAC'  # Ed448 verification key non-transferable, basic derivation.
     ECDSA_256r1N: str = "1AAI"  # ECDSA secp256r1 verification key non-transferable, basic derivation.
+    MLDSA_87N:    str = '1AAW'  # MLDSA_87 2592 Byte public key non-transferable.
+    MLDSA_65N:    str = '2AAD'  # MLDSA_65 1952 Byte public key non-transferable with lead size 1
     MLDSA_44N:    str = '3AAA'  # MLDSA_44 1312 Byte public key non-transferable with lead size 2
 
     def __iter__(self):
@@ -673,6 +687,10 @@ class PreNonDigCodex:
     Ed448:         str = '1AAD'  # Ed448 verification key, basic derivation.
     ECDSA_256r1N:  str = "1AAI"  # ECDSA secp256r1 verification key non-transferable, basic derivation.
     ECDSA_256r1:   str = "1AAJ"  # ECDSA secp256r1 verification or encryption key, basic derivation
+    MLDSA_87N:     str = '1AAW'  # MLDSA_87 2592 Byte public key non-transferable.
+    MLDSA_87:      str = '1AAX'  # MLDSA_87 3309 2592 Byte public key transferable.
+    MLDSA_65N:     str = '2AAD'  # MLDSA_65 1952 Byte public key non-transferable with lead size 1
+    MLDSA_65:      str = '2AAE'  # MLDSA_65 1952 Byte public key transferable with lead size 1
     MLDSA_44N:     str = '3AAA'  # MLDSA_44 1312 Byte public key non-transferable with lead size 2
     MLDSA_44:      str = '3AAB'  # MLDSA_44 1312 Byte public key transferable with lead size 2
 
@@ -838,14 +856,22 @@ class Matter:
         '1AAS': Sizage(hs=4, ss=0, xs=0, fs=132, ls=0),
         '1AAT': Sizage(hs=4, ss=0, xs=0, fs=92, ls=0),
         '1AAU': Sizage(hs=4, ss=0, xs=0, fs=180, ls=0),
+        '1AAV': Sizage(hs=4, ss=0, xs=0, fs=4416, ls=0),
+        '1AAW': Sizage(hs=4, ss=0, xs=0, fs=3460, ls=0),
+        '1AAX': Sizage(hs=4, ss=0, xs=0, fs=3460, ls=0),
         '1__-': Sizage(hs=4, ss=2, xs=0, fs=12, ls=0),
         '1___': Sizage(hs=4, ss=0, xs=0, fs=8, ls=0),
         '2AAA': Sizage(hs=4, ss=0, xs=0, fs=48, ls=1),
         '2AAB': Sizage(hs=4, ss=0, xs=0, fs=3232, ls=1),
+        '2AAC': Sizage(hs=4, ss=0, xs=0, fs=48, ls=1),
+        '2AAD': Sizage(hs=4, ss=0, xs=0, fs=2608, ls=1),
+        '2AAE': Sizage(hs=4, ss=0, xs=0, fs=2608, ls=1),
+        '2AAF': Sizage(hs=4, ss=0, xs=0, fs=48, ls=1),
         '2__-': Sizage(hs=4, ss=2, xs=1, fs=12, ls=1),
         '2___': Sizage(hs=4, ss=0, xs=0, fs=8, ls=1),
         '3AAA': Sizage(hs=4, ss=0, xs=0, fs=1756, ls=2),
         '3AAB': Sizage(hs=4, ss=0, xs=0, fs=1756, ls=2),
+        '3AAC': Sizage(hs=4, ss=0, xs=0, fs=6176, ls=2),
         '3__-': Sizage(hs=4, ss=2, xs=0, fs=12, ls=2),
         '3___': Sizage(hs=4, ss=0, xs=0, fs=8, ls=2),
         '4A': Sizage(hs=2, ss=2, xs=0, fs=None, ls=0),
@@ -3546,6 +3572,10 @@ class Verfer(Matter):
             self._verify = self._secp521r1
         elif self.code in [MtrDex.MLDSA_44N, MtrDex.MLDSA_44]:
             self._verify = self._mldsa44
+        elif self.code in [MtrDex.MLDSA_65N, MtrDex.MLDSA_65]:
+            self._verify = self._mldsa65
+        elif self.code in [MtrDex.MLDSA_87N, MtrDex.MLDSA_87]:
+            self._verify = self._mldsa87
         else:
             raise ValueError(f"Unsupported code={self.code} for verifier")
 
@@ -3685,6 +3715,7 @@ class Verfer(Matter):
         except exceptions.InvalidSignature:
             return False
 
+
     @staticmethod
     def _mldsa44(sig, ser, key):
         """Verify MLDSA_44 sig on ser using key
@@ -3697,6 +3728,42 @@ class Verfer(Matter):
         """
         try:  # verify returns None if valid else raises ValueError
             verkey = mldsa.MLDSA44PublicKey.from_public_bytes(key)
+            verkey.verify(sig, ser)
+        except Exception as ex:
+            return False
+        return True
+
+
+    @staticmethod
+    def _mldsa65(sig, ser, key):
+        """Verify MLDSA_65 sig on ser using key
+        Returns True if verified False otherwise
+
+        Parameters:
+            sig: bytes signature
+            ser: bytes serialization
+            key: bytes public key
+        """
+        try:  # verify returns None if valid else raises ValueError
+            verkey = mldsa.MLDSA65PublicKey.from_public_bytes(key)
+            verkey.verify(sig, ser)
+        except Exception as ex:
+            return False
+        return True
+
+
+    @staticmethod
+    def _mldsa87(sig, ser, key):
+        """Verify MLDSA_87 sig on ser using key
+        Returns True if verified False otherwise
+
+        Parameters:
+            sig: bytes signature
+            ser: bytes serialization
+            key: bytes public key
+        """
+        try:  # verify returns None if valid else raises ValueError
+            verkey = mldsa.MLDSA87PublicKey.from_public_bytes(key)
             verkey.verify(sig, ser)
         except Exception as ex:
             return False
