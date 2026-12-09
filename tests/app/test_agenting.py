@@ -3,6 +3,7 @@
 tests.app.agenting module
 
 """
+import datetime
 import time
 
 import falcon
@@ -552,3 +553,296 @@ def test_witness_inquisitor(mockHelpingNowUTC, seeder):
 
         assert palHab.pre in qinHab.kevers
         assert qinHab.pre in palHab.kevers
+
+
+def _drive(gen):
+    try:
+        while True:
+            next(gen)
+    except StopIteration as stop:
+        return stop.value
+
+
+class _Clock:
+    """Stands in for helping.nowUTC: each reading moves time on by `step` seconds"""
+
+    def __init__(self, step=0.01):
+        self.now, self.step = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc), step
+
+    def __call__(self):
+        self.now += datetime.timedelta(seconds=self.step)
+        return self.now
+
+
+class _Paced:
+    """A client that answers `count` requests, one every `gap` seconds of `clock`, then goes silent"""
+
+    def __init__(self, clock, count, gap):
+        self.clock, self.left, self.gap, self.queue = clock, count, gap, []
+        self.last = clock.now
+
+    @property
+    def responses(self):
+        if self.left and (self.clock.now - self.last).total_seconds() >= self.gap:
+            self.left, self.last = self.left - 1, self.clock.now
+            self.queue.append(http.clienting.Response(version=(1, 1), status=200, reason=None, headers={},
+                                                      body=b"", data=None, request=None, errored=False,
+                                                      error=None))
+        return self.queue
+
+    def respond(self):
+        return self.queue.pop(0)
+
+
+def test_exchange_waits_on_a_witness_for_as_long_as_it_keeps_answering(monkeypatch):
+    clock = _Clock()
+    monkeypatch.setattr(agenting.helping, "nowUTC", clock)
+    monkeypatch.setattr(agenting.httping, "streamCESRRequests", lambda **kwa: 4)
+    with habbing.openHby(name="pal", temp=True) as palHby:
+        receiptor = agenting.Receiptor(hby=palHby, timeout=0.2)
+
+        # 4 answers 0.1 s apart outlast a 0.2 s timeout, a witness silent after 1 of 4 does not
+        answers = _drive(receiptor.exchange({"BSlow": _Paced(clock, 4, 0.1), "BStops": _Paced(clock, 1, 0.1)},
+                                            msgs=dict(BSlow=b"kel", BStops=b"kel")))
+
+        assert len(answers["BSlow"]) == 4
+        assert answers["BStops"] is None
+
+
+def test_exchange_takes_an_answer_already_waiting_when_resumed_after_the_deadline(monkeypatch):
+    clock = _Clock(step=1.0)  # every reading of the clock is further apart than the timeout
+    monkeypatch.setattr(agenting.helping, "nowUTC", clock)
+    monkeypatch.setattr(agenting.httping, "streamCESRRequests", lambda **kwa: 1)
+    with habbing.openHby(name="pal", temp=True) as palHby:
+        receiptor = agenting.Receiptor(hby=palHby, timeout=0.2)
+
+        answers = _drive(receiptor.exchange({"BAnswered": _Paced(clock, 1, 0), "BSilent": _Paced(clock, 0, 0)},
+                                            msgs=dict(BAnswered=b"evt", BSilent=b"evt")))
+
+        assert len(answers["BAnswered"]) == 1
+        assert answers["BSilent"] is None
+
+
+def _witnesses():
+    """wan, wil and wes as real HTTP witnesses. Each answers only while its doers are in the Doist."""
+    hbys = [habbing.openHby(name=name, salt=core.Salter(raw=f"{name}-the-witness!".encode()[:16]).qb64, temp=True)
+            for name in ("wan", "wil", "wes")]
+    opened = [hby.__enter__() for hby in hbys]
+    doers = [indirecting.setupWitness(alias=name, hby=hby, tcpPort=tcp, httpPort=http)
+             for name, hby, tcp, http in zip(("wan", "wil", "wes"), opened, (5632, 5633, 5634), (5642, 5643, 5644))]
+    habs = [hby.habByName(name=name) for name, hby in zip(("wan", "wil", "wes"), opened)]
+    return hbys, habs, doers
+
+
+def _await(receiptor, generator, doers, limit=5.0):
+    """Returns what `generator` of `receiptor` returns, run alongside `doers`, or None past `limit`"""
+    out = dict()
+
+    def go(tymth=None, tock=0.0, **opts):
+        out["result"] = yield from generator
+        return True
+
+    # the witnesses never finish, so the generator ending is what stops the loop rather than the limit
+    doist = doing.Doist(limit=limit, tock=0.03125, real=True, doers=doers + [receiptor, doing.doify(go)])
+    doist.enter()
+    tymer = tyming.Tymer(tymth=doist.tymen(), duration=limit)
+    while "result" not in out and not tymer.expired:
+        doist.recur()
+        time.sleep(doist.tock)
+    doist.exit()
+    return out.get("result")
+
+
+def _receipt(receiptor, pre, sn, doers, limit=5.0):
+    return _await(receiptor, receiptor.receipt(pre, sn), doers, limit=limit)
+
+
+def _wigs(db, hab, sn):
+    sdig = hab.db.getKeLast(dbing.snKey(pre=hab.pre.encode(), sn=sn))
+    if sdig is None:
+        return 0
+    return len(db.getWigs(dbing.dgKey(hab.pre.encode(), bytes(sdig))))
+
+
+def _close(hbys, doers):
+    for doer in [doer for group in doers for doer in group]:
+        server = getattr(doer, "server", None)
+        if server is not None:
+            server.close()
+    for hby in hbys:
+        hby.__exit__(None, None, None)
+
+
+def test_get_gives_up_on_a_witness_that_does_not_answer(seeder):
+    hbys, (wan, _, _), doers = _witnesses()
+    try:
+        with habbing.openHby(name="pal", salt=core.Salter(raw=b'0123456789abcdef').qb64, temp=True) as palHby:
+            seeder.seedWitEnds(palHby.db, witHabs=[wan])
+            pal = palHby.makeHab(name="pal", wits=[wan.pre], toad=1)
+            receiptor = agenting.Receiptor(hby=palHby, timeout=0.5)
+
+            assert _await(receiptor, receiptor.get(pal.pre, sn=0), doers=[]) is False  # wan is down
+            assert receiptor.clienter.clients == []
+            assert _wigs(pal.db, pal, 0) == 0
+    finally:
+        _close(hbys, doers)
+
+
+def test_receipt_gets_every_witness_receipt_and_shares_them(seeder):
+    hbys, (wan, wil, wes), doers = _witnesses()
+    wanDoers, wilDoers, wesDoers = doers
+    try:
+        with habbing.openHby(name="pal", salt=core.Salter(raw=b'0123456789abcdef').qb64, temp=True) as palHby:
+            seeder.seedWitEnds(palHby.db, witHabs=[wan, wil, wes])
+            pal = palHby.makeHab(name="pal", wits=[wan.pre, wil.pre, wes.pre], toad=2)
+            receiptor = agenting.Receiptor(hby=palHby, timeout=1.0)
+
+            assert _receipt(receiptor, pal.pre, 0, wanDoers + wilDoers + wesDoers) is True
+            assert _wigs(pal.db, pal, 0) == 3
+            for wit in (wan, wil, wes):
+                assert _wigs(wit.db, pal, 0) == 3, f"{wit.name} did not get the full set"
+            assert wil.db.lans.get(keys=(wan.pre, kering.Schemes.http)) is not None
+    finally:
+        _close(hbys, doers)
+
+
+def test_receipt_is_not_complete_while_a_witness_is_down(seeder):
+    hbys, (wan, wil, wes), doers = _witnesses()
+    wanDoers, wilDoers, _ = doers
+    try:
+        with habbing.openHby(name="pal", salt=core.Salter(raw=b'0123456789abcdef').qb64, temp=True) as palHby:
+            seeder.seedWitEnds(palHby.db, witHabs=[wan, wil, wes])
+            pal = palHby.makeHab(name="pal", wits=[wan.pre, wil.pre, wes.pre], toad=2)
+            receiptor = agenting.Receiptor(hby=palHby, timeout=1.0)
+
+            assert _receipt(receiptor, pal.pre, 0, wanDoers + wilDoers) is False
+            assert _wigs(pal.db, pal, 0) == 2, "toad was reachable"
+            assert _wigs(wan.db, pal, 0) == 2 and _wigs(wil.db, pal, 0) == 2, "toad met, so the set is shared"
+    finally:
+        _close(hbys, doers)
+
+
+def test_receipt_does_not_wait_again_on_a_witness_that_did_not_answer(seeder):
+    hbys, (wan, wil, wes), doers = _witnesses()
+    wanDoers, wilDoers, _ = doers
+    try:
+        with habbing.openHby(name="pal", salt=core.Salter(raw=b'0123456789abcdef').qb64, temp=True) as palHby:
+            seeder.seedWitEnds(palHby.db, witHabs=[wan, wil, wes])
+            pal = palHby.makeHab(name="pal", wits=[wan.pre, wil.pre, wes.pre], toad=2)
+            receiptor = agenting.Receiptor(hby=palHby, timeout=1.0)
+            exchanged = []
+            exchange = receiptor.exchange
+
+            def recording(clients, msgs, **kwa):
+                exchanged.append(set(msgs))
+                return (yield from exchange(clients, msgs, **kwa))
+
+            receiptor.exchange = recording
+
+            assert _receipt(receiptor, pal.pre, 0, wanDoers + wilDoers) is False
+            assert exchanged == [{wan.pre, wil.pre, wes.pre}, {wan.pre, wil.pre}]
+    finally:
+        _close(hbys, doers)
+
+
+def test_a_witness_that_missed_an_event_is_caught_up_on_a_202(seeder):
+    hbys, (wan, wil, _), doers = _witnesses()
+    wanDoers, wilDoers, _ = doers
+    try:
+        with habbing.openHby(name="pal", salt=core.Salter(raw=b'0123456789abcdef').qb64, temp=True) as palHby:
+            seeder.seedWitEnds(palHby.db, witHabs=[wan, wil])
+            pal = palHby.makeHab(name="pal", wits=[wan.pre, wil.pre], toad=1)
+            receiptor = agenting.Receiptor(hby=palHby, timeout=1.0)
+
+            assert _receipt(receiptor, pal.pre, 0, wanDoers) is False  # wil is down for the icp
+            assert pal.pre not in wil.kevers
+
+            pal.interact()
+            assert _receipt(receiptor, pal.pre, 1, wanDoers + wilDoers) is True
+            assert _wigs(wil.db, pal, 1) == 2 and _wigs(wan.db, pal, 1) == 2
+            assert wil.kevers[pal.pre].sn == 1
+    finally:
+        _close(hbys, doers)
+
+
+def test_a_witness_added_by_a_rotation_is_caught_up(seeder):
+    hbys, (wan, wil, _), doers = _witnesses()
+    wanDoers, wilDoers, _ = doers
+    try:
+        with habbing.openHby(name="pal", salt=core.Salter(raw=b'0123456789abcdef').qb64, temp=True) as palHby:
+            seeder.seedWitEnds(palHby.db, witHabs=[wan, wil])
+            pal = palHby.makeHab(name="pal", wits=[wan.pre], toad=1)
+            receiptor = agenting.Receiptor(hby=palHby, timeout=1.0)
+            assert _receipt(receiptor, pal.pre, 0, wanDoers) is True
+
+            pal.rotate(toad=2, adds=[wil.pre])
+            assert _receipt(receiptor, pal.pre, 1, wanDoers + wilDoers) is True
+            assert wil.kevers[pal.pre].sn == 1
+            assert _wigs(pal.db, pal, 1) == 2
+    finally:
+        _close(hbys, doers)
+
+
+def test_event_witnesses_are_those_in_force_at_the_event():
+    with habbing.openHby(name="wits", salt=core.Salter(raw=b'0123456789abcdwt').qb64, temp=True) as witHby, \
+            habbing.openHby(name="pal", salt=core.Salter(raw=b'0123456789abcdef').qb64, temp=True) as palHby:
+        wan, wil, wes = [witHby.makeHab(name=name, transferable=False).pre for name in ("wan", "wil", "wes")]
+        pal = palHby.makeHab(name="pal", wits=[wan, wil], toad=1)
+        pal.interact()
+        pal.rotate(toad=2, cuts=[wil], adds=[wes])
+        pal.interact()
+
+        def witnesses(sn):
+            return agenting.eventWitnesses(pal, serdering.SerderKERI(raw=pal.makeOwnEvent(sn=sn)))
+
+        assert witnesses(0) == ([wan, wil], 1)
+        assert witnesses(1) == ([wan, wil], 1), "an interaction takes those of the establishment before it"
+        assert witnesses(2) == ([wan, wes], 2)
+        assert witnesses(3) == ([wan, wes], 2)
+
+
+def test_retry_of_an_event_from_before_a_rotation_only_involves_witnesses_kept_since(seeder):
+    hbys, (wan, wil, wes), doers = _witnesses()
+    wanDoers, _, wesDoers = doers
+    try:
+        with habbing.openHby(name="pal", salt=core.Salter(raw=b'0123456789abcdef').qb64, temp=True) as palHby:
+            seeder.seedWitEnds(palHby.db, witHabs=[wan, wil, wes])
+            pal = palHby.makeHab(name="pal", wits=[wan.pre, wil.pre], toad=1)
+            receiptor = agenting.Receiptor(hby=palHby, timeout=1.0)
+
+            assert _receipt(receiptor, pal.pre, 0, wanDoers) is False  # wil is down, and is then cut
+
+            pal.rotate(toad=2, cuts=[wil.pre], adds=[wes.pre])
+            assert _receipt(receiptor, pal.pre, 1, wanDoers + wesDoers) is True
+
+            exchanged = []
+            exchange = receiptor.exchange
+
+            def recording(clients, msgs, **kwa):
+                exchanged.append(set(msgs))
+                return (yield from exchange(clients, msgs, **kwa))
+
+            receiptor.exchange = recording
+
+            # complete on wan's receipt alone: the toad of sn 0 was 1, and neither wil nor wes is asked
+            assert _receipt(receiptor, pal.pre, 0, wanDoers + wesDoers) is True
+            assert exchanged == [set(), {wan.pre}], "nothing to post, and the set is shared with wan alone"
+            assert _wigs(pal.db, pal, 0) == 1
+    finally:
+        _close(hbys, doers)
+
+
+def test_parse_whole_returns_on_a_body_that_is_not_a_message():
+    with habbing.openHby(name="wit", salt=core.Salter(raw=b'0123456789abcdwt').qb64, temp=True) as witHby, \
+            habbing.openHby(name="pal", salt=core.Salter(raw=b'0123456789abcdef').qb64, temp=True) as palHby:
+        wit = witHby.makeHab(name="wit", transferable=False)
+        pal = palHby.makeHab(name="pal", wits=[wit.pre], toad=1)
+        icp = serdering.SerderKERI(raw=pal.makeOwnEvent(sn=0))
+        wit.psr.parseOne(bytearray(pal.makeOwnEvent(sn=0)), local=True)
+
+        assert agenting.parseWhole(pal.psr, b"") is False
+        assert agenting.parseWhole(pal.psr, b"junk") is False
+        assert _wigs(pal.db, pal, 0) == 0
+
+        assert agenting.parseWhole(pal.psr, bytes(wit.receipt(icp))) is True
+        assert _wigs(pal.db, pal, 0) == 1
