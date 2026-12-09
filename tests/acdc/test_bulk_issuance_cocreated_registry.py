@@ -1398,7 +1398,7 @@ def _verify_issuance(copy, *, reg, event, blind, proof, sealer):
     if reg.sad['i'] != copy.sad['i']:      # the issuer controls the registry it names
         return None
     blinder = Blinder.unblind(said=event.sad['b'], acdc=copy.said, states=SET_STATES,
-                              uuid=blind)
+                              ue=blind)
     if blinder is None:
         return None
     if not _BatchTree.verify(event.said, proof, sealer.crew.rd):
@@ -1509,7 +1509,7 @@ def test_cocreg_disclosure_gating_and_revocation_JSON():
                         attributes=dict(
                             acdc=pres.sad, ageDisclosure=ageDisc,
                             issuance=dict(rip=ageRegs[k].sad, event=ageIssues[k].sad,
-                                          blind=Blinder.makeUUID(
+                                          blind=Blinder.makeUE(
                                               salt=ageNonces.s(k), sn=1),
                                           proof=tree.prove(ageIssues[k].said),
                                           root=sealer.crew.rd)),
@@ -1523,7 +1523,7 @@ def test_cocreg_disclosure_gating_and_revocation_JSON():
     assert ageRegs[k].said.encode() in grant.raw                # registry revealed...
     assert ageIssues[k].said.encode() in grant.raw              # ...event revealed...
     assert ageNonces.s(k).encode() not in grant.raw             # ...salt STILL withheld...
-    assert Blinder.makeUUID(salt=ageNonces.s(k),
+    assert Blinder.makeUE(salt=ageNonces.s(k),
                             sn=1).encode() in grant.raw         # ...one event's blind only
     assert idCopies[k].said.encode() in grant.raw               # ...source SAIDs revealed
     assert ageCopies[k].said.encode() in grant.raw
@@ -1552,7 +1552,7 @@ def test_cocreg_disclosure_gating_and_revocation_JSON():
                             proof=[tuple(p) for p in bundle['proof']],
                             sealer=sealer) is None
     assert _verify_issuance(ageCopies[k], reg=ageRegs[k], event=ageIssues[k],
-                            blind=Blinder.makeUUID(salt=ageNonces.s(other), sn=1),
+                            blind=Blinder.makeUE(salt=ageNonces.s(other), sn=1),
                             proof=[tuple(p) for p in bundle['proof']],
                             sealer=sealer) is None
 
@@ -1575,7 +1575,7 @@ def test_cocreg_disclosure_gating_and_revocation_JSON():
     assert _verify_anchored(rogueIssue.said, rogueTree, rogueSealer)   # the event is real
     assert rogueCopy.sad['rd'] == rogueReg.said                        # and self-consistent
     assert _verify_issuance(rogueCopy, reg=rogueReg, event=rogueIssue,
-                            blind=Blinder.makeUUID(salt=rogueNonces.s(k), sn=1),
+                            blind=Blinder.makeUE(salt=rogueNonces.s(k), sn=1),
                             proof=rogueTree.prove(rogueIssue.said),
                             sealer=rogueSealer) is None                # yet refused
 
@@ -1595,11 +1595,11 @@ def test_cocreg_disclosure_gating_and_revocation_JSON():
     # sn=1 only, so reading sn=2 needs a FRESH disclosure from the holder. That is spec
     # L2131's remedy, and it works only because the grant sent a blind and not the salt.
     assert _verify_issuance(ageCopies[k], reg=ageRegs[k], event=revoked,
-                            blind=Blinder.makeUUID(salt=ageNonces.s(k), sn=1),
+                            blind=Blinder.makeUE(salt=ageNonces.s(k), sn=1),
                             proof=laterTree.prove(revoked.said),
                             sealer=laterSealer) is None            # sn=1 blind is useless
     assert _verify_issuance(ageCopies[k], reg=ageRegs[k], event=revoked,
-                            blind=Blinder.makeUUID(salt=ageNonces.s(k), sn=2),
+                            blind=Blinder.makeUE(salt=ageNonces.s(k), sn=2),
                             proof=laterTree.prove(revoked.said),
                             sealer=laterSealer) == 'revoked'       # re-disclosed
 
@@ -1608,7 +1608,7 @@ def test_cocreg_disclosure_gating_and_revocation_JSON():
     assert ageRegs[other].said != ageRegs[k].said
     assert _verify_issuance(ageCopies[other], reg=ageRegs[other],
                             event=ageIssues[other],
-                            blind=Blinder.makeUUID(salt=ageNonces.s(other), sn=1),
+                            blind=Blinder.makeUE(salt=ageNonces.s(other), sn=1),
                             proof=tree.prove(ageIssues[other].said),
                             sealer=sealer) == 'issued'
 
@@ -1616,7 +1616,7 @@ def test_cocreg_disclosure_gating_and_revocation_JSON():
     # returns 'revoked' where it returned 'issued', so a status-checking verifier refuses.
     assert _verify_presentation(pres, idCopies[k], ageCopies[k])   # graph still binds...
     assert _verify_issuance(ageCopies[k], reg=ageRegs[k], event=revoked,
-                            blind=Blinder.makeUUID(salt=ageNonces.s(k), sn=2),
+                            blind=Blinder.makeUE(salt=ageNonces.s(k), sn=2),
                             proof=laterTree.prove(revoked.said),
                             sealer=laterSealer) != 'issued'        # ...yet status forbids
 
@@ -1656,7 +1656,7 @@ def test_cocreg_serialization_kinds(kind):
         for copy, regs, issues, nonces in ((idCopies[k], idRegs, idIssues, idNonces),
                                            (ageCopies[k], ageRegs, ageIssues, ageNonces)):
             assert _verify_issuance(copy, reg=regs[k], event=issues[k],
-                                    blind=Blinder.makeUUID(salt=nonces.s(k), sn=1),
+                                    blind=Blinder.makeUE(salt=nonces.s(k), sn=1),
                                     proof=tree.prove(issues[k].said),
                                     sealer=sealer) == 'issued'
 

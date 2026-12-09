@@ -623,7 +623,7 @@ class _Wallet:
         number is the path from that salt to the blind. Only this value is ever handed to
         a Disclosee -- never the salt, which would unblind every event past and future.
         """
-        return Blinder.makeUUID(salt=self.nonces.s(k), sn=sn)
+        return Blinder.makeUE(salt=self.nonces.s(k), sn=sn)
 
 
 # ===========================================================================
@@ -1065,11 +1065,11 @@ def test_precreg_pool_JSON():
     # the blinding factor, which for a pre-assignment event never leaves the Issuer.
     blind = pool.issuerBlind(0, pool.sn(0))
     unblinded = Blinder.unblind(said=head.sad['b'], acdc='', states=SET_STATES,
-                                uuid=blind)
+                                ue=blind)
     assert unblinded is not None
     assert unblinded.crew.td == '' and unblinded.crew.ts == ''
     assert Blinder.unblind(said=head.sad['b'], acdc='', states=SET_STATES,
-                           uuid=pool.issuerBlind(1, pool.sn(1))) is None
+                           ue=pool.issuerBlind(1, pool.sn(1))) is None
 
     # The creation batch: one typed seal over many registries' inception events. Anchoring
     # them individually is what #204 forbids, since a list of seals in one key event
@@ -1200,11 +1200,11 @@ def test_precreg_conveyance_JSON():
         sn = pool.sn(i)
         assert Blinder.unblind(said=pool.head(i).sad['b'], acdc=bulk.idCopies[k].said,
                                states=SET_STATES,
-                               uuid=wallet.blind(k, sn)).state == 'issued'
+                               ue=wallet.blind(k, sn)).state == 'issued'
         other = (k + 1) % BULK_SIZE
         assert Blinder.unblind(said=pool.head(i).sad['b'], acdc=bulk.idCopies[k].said,
                                states=SET_STATES,
-                               uuid=wallet.blind(other, sn)) is None
+                               ue=wallet.blind(other, sn)) is None
 
     # The wallet cannot read its own registry's PRE-assignment history, and does not need
     # to: those events carry empty td/ts and the assignment is marked by a fresh update.
@@ -1212,7 +1212,7 @@ def test_precreg_conveyance_JSON():
     firstPlaceholder = pool.chain[bulk.idIdx[0]][1]
     assert all(Blinder.unblind(said=firstPlaceholder.sad['b'],
                                acdc=bulk.idCopies[0].said, states=SET_STATES,
-                               uuid=wallet.blind(0, sn)) is None
+                               ue=wallet.blind(0, sn)) is None
                for sn in range(1, pool.sn(bulk.idIdx[0]) + 1))
 
 
@@ -1285,15 +1285,15 @@ def test_precreg_whitening_round_JSON():
     for event in (assignment, noop):
         for copy in bulk.idCopies + bulk.ageCopies:
             assert Blinder.unblind(said=event.sad['b'], acdc=copy.said,
-                                   states=SET_STATES, uuid=guess) is None
+                                   states=SET_STATES, ue=guess) is None
     i0 = bulk.idIdx[0]
     assert Blinder.unblind(said=assignment.sad['b'], acdc=bulk.idCopies[0].said,
                            states=SET_STATES,
-                           uuid=bulk.idWallet.blind(0, bulk.pool.sn(i0))).state == 'issued'
+                           ue=bulk.idWallet.blind(0, bulk.pool.sn(i0))).state == 'issued'
     padIdx = bulk.pool.byRd[noop.sad['rd']]
     padBlind = bulk.pool.issuerBlind(padIdx, bulk.pool.sn(padIdx))
     padded = Blinder.unblind(said=noop.sad['b'], acdc='', states=SET_STATES,
-                             uuid=padBlind)
+                             ue=padBlind)
     assert padded is not None and padded.crew.ts == ''
 
     # ONE typed seal over the whole round; every event proves under it, and an event from
@@ -1671,7 +1671,7 @@ def _verify_issuance(copy, *, reg, event, blind, proof, sealer):
     if reg.sad['i'] != copy.sad['i']:      # the issuer controls the registry it names
         return None
     blinder = Blinder.unblind(said=event.sad['b'], acdc=copy.said, states=SET_STATES,
-                              uuid=blind)
+                              ue=blind)
     if blinder is None:
         return None
     if sealer.clan is not SealKind or sealer.crew.t != BATCH_TREE_TYPE:
@@ -1829,7 +1829,7 @@ def test_precreg_disclosure_gating_and_revocation_JSON():
     assert _verify_anchored(rogueIssue.said, rogueTree, rogueSealer)  # the event is real
     assert rogueCopy.sad['rd'] == rogueReg.said                       # self-consistent
     assert _verify_issuance(rogueCopy, reg=rogueReg, event=rogueIssue,
-                            blind=Blinder.makeUUID(salt=rogueNonces.s(k), sn=1),
+                            blind=Blinder.makeUE(salt=rogueNonces.s(k), sn=1),
                             proof=rogueTree.prove(rogueIssue.said),
                             sealer=rogueSealer) is None               # yet refused
 

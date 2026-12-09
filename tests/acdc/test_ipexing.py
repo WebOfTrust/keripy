@@ -175,7 +175,7 @@ def test_ipex_v2_builders_parse_happypath():
                                           ax=[False],
                                           modifiers=dict(dp=[[[schema, "/", ["a/role"]]]]))
 
-        # Build Offer message chained to apply 
+        # Build Offer message chained to apply
         offerExn, offerAtc = ipexOffer(hab=hab,
                                        message="Here is the offered credential",
                                        origin=acdc,
@@ -301,7 +301,7 @@ def test_ipex_v2_builders_parse_happypath():
         assert agreeResult.serder.ked["a"] == agreeExn.ked["a"]
         assert agreeResult.serder.ked["p"] == offerExn.said
         assert agreeResult.nests == []
-        
+
         # Grant
         grantIms = bytearray(grantExn.raw)
         grantIms.extend(grantAtc)
@@ -403,8 +403,8 @@ def test_ipex_v2_ax_public_parameter_validation():
                 processive=False)[0]
             assert result.sscs == []
             assert len(result.tsgs) == 1
-        
-        # Test malformed ax values 
+
+        # Test malformed ax values
         malformed = ([], [True, False], True, ["true"])
         for ax in malformed:
             with pytest.raises(ValueError):
@@ -426,10 +426,10 @@ def test_ipex_v2_ax_public_parameter_validation():
                           message="Malformed anchoring preference",
                           origin=acdc,
                           ax=ax)
-        
+
         # ax is a reserved attribute and cannot be set in attrs
         with pytest.raises(ValueError):
-            # Validate Apply 
+            # Validate Apply
             ipexApply(hab=hab,
                       recp=recipient.pre,
                       message="Reserved attribute",
@@ -4656,11 +4656,11 @@ def test_ipex_v2_dispatch_linear_and_spurn():
         offer0Ims.extend(offer0Atc)
         Parser().parse(ims=offer0Ims, framed=False, exc=exc)
         assert offer0Ims == bytearray()
-        
+
         # Assert it was rejected and not stored in db since its prior was not accepted yet
         assert hby.db.exns.get(keys=(offer0.said,)) is None
 
-        # Parse the apply first 
+        # Parse the apply first
         apply0Ims = bytearray(apply0.raw)
         apply0Ims.extend(apply0Atc)
         Parser().parse(ims=apply0Ims, framed=False, exc=exc)
@@ -4743,7 +4743,7 @@ def test_ipex_v2_dispatch_linear_and_spurn():
         Parser().parse(ims=dupSpurnIms, framed=False, exc=exc)
         assert dupSpurnIms == bytearray()
 
-        # Assert it was not accepted 
+        # Assert it was not accepted
         assert hby.db.exns.get(keys=(dupSpurn.said,)) is None
 
         # Agree-backed grants are not spurnable, so callers now fail fast.
@@ -4813,7 +4813,7 @@ def test_ipex_v2_dispatch_linear_and_spurn():
         assert hby.db.exns.get(keys=(offer1.said,)) is not None
         assert hby.db.exns.get(keys=(spurn2.said,)) is not None
 
-        # Assert routes and their coressponding message  
+        # Assert routes and their coressponding message
         routes = {item["r"] for item in recorder.items}
         assert routes == {
             "/xip/ipex/apply",
@@ -4840,7 +4840,7 @@ def test_ipex_v2_dispatch_linear_and_spurn():
 
 def test_ipex_v2_nontransferable_nested_artifacts():
     """Exercise the cigar signing path with nested IPEX artifacts."""
-    
+
     # Set up non-transferable hab, recorder, exchanger and load IPEX handlers
     with openHby(name="ipex-v2-nontrans",
                  base="test") as hby:
@@ -4947,7 +4947,7 @@ def test_ipex_v2_rejects_offer_without_dp():
                  version=Vrsn_2_0) as hby:
         # Create one local AID that acts as both sender and receiver for the EXN
         hab = hby.makeHab(name="test")
-        
+
         # Set up recorder, exchanger and load IPEX Handlers
         recorder = Recorder()
         exc = Exchanger(hby=hby, handlers=[])
@@ -5202,7 +5202,7 @@ def test_ipex_v2_rejects_grant_without_origin_nested_artifact():
         ims = bytearray(exn.raw)
         ims.extend(atc)
 
-        # Parse through the exchanger/IPEX route 
+        # Parse through the exchanger/IPEX route
         Parser().parse(ims=ims, framed=False, exc=exc)
 
         # The parser should drain the input even though the IPEX handler rejects it
@@ -6035,11 +6035,11 @@ def test_ipex_v2_blindable_registry_roundtrip():
             assert len(parsed[0].bsqs) == 1
             proof = parsed[0].bsqs[0]
             assert proof[0].qb64 == issuedBlinder.said
-            assert proof[1].nonce == issuedBlinder.uuid
+            assert proof[1].nonce == issuedBlinder.ue
             assert proof[2].nonce == acdc.said
             assert proof[3].text == "issued"
             unblinder = Blinder.unblind(said=proof[0].qb64,
-                                        uuid=proof[1].nonce,
+                                        ue=proof[1].nonce,
                                         acdc=acdc.said,
                                         states=["issued", "revoked"])
             assert unblinder is not None
@@ -6058,11 +6058,11 @@ def test_ipex_v2_blindable_registry_roundtrip():
             assert len(results[0].nests[0].bsqs) == 1
             proof = results[0].nests[0].bsqs[0]
             assert proof[0].qb64 == issuedBlinder.said
-            assert proof[1].nonce == issuedBlinder.uuid
+            assert proof[1].nonce == issuedBlinder.ue
             assert proof[2].nonce == acdc.said
             assert proof[3].text == "issued"
             unblinder = Blinder.unblind(said=proof[0].qb64,
-                                        uuid=proof[1].nonce,
+                                        ue=proof[1].nonce,
                                         acdc=acdc.said,
                                         states=["issued", "revoked"])
             assert unblinder is not None
@@ -6138,16 +6138,16 @@ def test_ipex_v2_bound_registry_proof_roundtrip():
             # These fields are the on-wire bound disclosure tuple:
             # blid, uuid, transaction ACDC said, state, bound sn, bound said.
             assert proof[0].qb64 == boundBlinder.said
-            assert proof[1].nonce == boundBlinder.uuid
+            assert proof[1].nonce == boundBlinder.ue
             assert proof[2].nonce == acdc.said
             assert proof[3].text == "issued"
             assert proof[4].snh == boundBlinder.bnh
             assert proof[5].nonce == boundBlinder.bd
-            
+
             # Unblind from the stored tuple to prove the bsss data round-trips
             # through IPEX storage and serialization without losing meaning.
             unblinder = Blinder.unblind(said=proof[0].qb64,
-                                        uuid=proof[1].nonce,
+                                        ue=proof[1].nonce,
                                         acdc=acdc.said,
                                         states=["issued", "revoked"],
                                         bound=True,
@@ -6455,11 +6455,11 @@ def test_ipex_v2_blind_registry_update_roundtrip():
             assert len(results[0].nests[0].bsqs) == 1
             proof = results[0].nests[0].bsqs[0]
             assert proof[0].qb64 == blinder.said
-            assert proof[1].nonce == blinder.uuid
+            assert proof[1].nonce == blinder.ue
             assert proof[2].nonce == acdc.said
             assert proof[3].text == "revoked"
             unblinder = Blinder.unblind(said=proof[0].qb64,
-                                        uuid=proof[1].nonce,
+                                        ue=proof[1].nonce,
                                         acdc=acdc.said,
                                         states=["issued", "revoked"])
             assert unblinder is not None
@@ -6763,11 +6763,11 @@ def test_ipex_v2_blind_registry_update_roundtrip_through_kram(fakeHelpingClock):
                 assert len(grantResults[0].nests[0].bsqs) == 1
                 proof = grantResults[0].nests[0].bsqs[0]
                 assert proof[0].qb64 == issuedBlinder.said
-                assert proof[1].nonce == issuedBlinder.uuid
+                assert proof[1].nonce == issuedBlinder.ue
                 assert proof[2].nonce == acdc.said
                 assert proof[3].text == "issued"
                 unblinder = Blinder.unblind(said=proof[0].qb64,
-                                            uuid=proof[1].nonce,
+                                            ue=proof[1].nonce,
                                             acdc=acdc.said,
                                             states=["issued", "revoked"])
                 assert unblinder is not None
@@ -7468,7 +7468,7 @@ def test_ipex_v2_blind_registry_update_roundtrip_through_kram_two_haberies(fakeH
                 assert said.qb64 == issuedBlinder.blid
                 carriedBup = recipientRgy.store.seqEvent(registry.regk, 1)
                 unblinder = Blinder.unblind(said=carriedBup.sad["b"],
-                                            uuid=uuid.nonce,
+                                            ue=uuid.nonce,
                                             acdc=replay.nests[0].serder.said,
                                             states=["issued", "revoked"])
                 assert unblinder is not None
@@ -7689,7 +7689,7 @@ def test_ipex_v2_two_node_registry_dag_roundtrip_through_kram_two_haberies(fakeH
                 offerResults = Parser(version=Vrsn_2_0).parse(ims=offerWire,
                                                               framed=False,
                                                               processive=False)
-                
+
                 # Offer remains SAID-only through the full roundtrip.
                 assert len(offerResults) == 1
                 assert offerResults[0].nests == []
@@ -7757,11 +7757,11 @@ def test_ipex_v2_two_node_registry_dag_roundtrip_through_kram_two_haberies(fakeH
                 assert len(grantResults[0].nests[0].bsqs) == 1
                 proof = grantResults[0].nests[0].bsqs[0]
                 assert proof[0].qb64 == issuedBlinder.said
-                assert proof[1].nonce == issuedBlinder.uuid
+                assert proof[1].nonce == issuedBlinder.ue
                 assert proof[2].nonce == origin.said
                 assert proof[3].text == "issued"
                 unblinder = Blinder.unblind(said=proof[0].qb64,
-                                            uuid=proof[1].nonce,
+                                            ue=proof[1].nonce,
                                             acdc=origin.said,
                                             states=["issued", "revoked"])
                 assert unblinder is not None
@@ -7981,11 +7981,11 @@ def test_ipex_v2_offer_starts_flow_with_xip_through_kram(fakeHelpingClock):
                 assert len(grantResults[0].nests[0].bsqs) == 1
                 proof = grantResults[0].nests[0].bsqs[0]
                 assert proof[0].qb64 == issuedBlinder.said
-                assert proof[1].nonce == issuedBlinder.uuid
+                assert proof[1].nonce == issuedBlinder.ue
                 assert proof[2].nonce == acdc.said
                 assert proof[3].text == "issued"
                 unblinder = Blinder.unblind(said=proof[0].qb64,
-                                            uuid=proof[1].nonce,
+                                            ue=proof[1].nonce,
                                             acdc=acdc.said,
                                             states=["issued", "revoked"])
                 assert unblinder is not None
@@ -8216,11 +8216,11 @@ def test_ipex_v2_grant_starts_flow_with_xip_through_kram(fakeHelpingClock):
                 assert len(grantResults[0].nests[0].bsqs) == 1
                 proof = grantResults[0].nests[0].bsqs[0]
                 assert proof[0].qb64 == issuedBlinder.said
-                assert proof[1].nonce == issuedBlinder.uuid
+                assert proof[1].nonce == issuedBlinder.ue
                 assert proof[2].nonce == acdc.said
                 assert proof[3].text == "issued"
                 unblinder = Blinder.unblind(said=proof[0].qb64,
-                                            uuid=proof[1].nonce,
+                                            ue=proof[1].nonce,
                                             acdc=acdc.said,
                                             states=["issued", "revoked"])
                 assert unblinder is not None
@@ -8323,11 +8323,11 @@ def test_ipex_v2_successive_blind_registry_updates_roundtrip():
             assert len(issuedResults[0].nests[0].bsqs) == 1
             proof = issuedResults[0].nests[0].bsqs[0]
             assert proof[0].qb64 == issuedBlinder.said
-            assert proof[1].nonce == issuedBlinder.uuid
+            assert proof[1].nonce == issuedBlinder.ue
             assert proof[2].nonce == acdc.said
             assert proof[3].text == "issued"
             unblinder = Blinder.unblind(said=proof[0].qb64,
-                                        uuid=proof[1].nonce,
+                                        ue=proof[1].nonce,
                                         acdc=acdc.said,
                                         states=["issued", "revoked"])
             assert unblinder is not None
@@ -8394,11 +8394,11 @@ def test_ipex_v2_successive_blind_registry_updates_roundtrip():
             assert len(revokedResults[0].nests[0].bsqs) == 1
             proof = revokedResults[0].nests[0].bsqs[0]
             assert proof[0].qb64 == revokedBlinder.said
-            assert proof[1].nonce == revokedBlinder.uuid
+            assert proof[1].nonce == revokedBlinder.ue
             assert proof[2].nonce == acdc.said
             assert proof[3].text == "revoked"
             unblinder = Blinder.unblind(said=proof[0].qb64,
-                                        uuid=proof[1].nonce,
+                                        ue=proof[1].nonce,
                                         acdc=acdc.said,
                                         states=["issued", "revoked"])
             assert unblinder is not None

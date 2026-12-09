@@ -396,6 +396,63 @@ def test_signer():
     assert signer.verfer.verify(siger.raw, ser)
     assert not signer.verfer.verify(siger.raw, ser + b'ABCDEFG')
 
+
+    # test ecdsa_secp384r1
+    seed = blake3.blake3(b"fakesalt", derive_key_context="test").digest(length=48)
+    assert len(seed) == 48  # 24 bit aligned so no pad characters when B64
+    ser = b'abc'
+    signer = Signer(raw=seed, code=MtrDex.ECDSA_384r1_Seed)
+    assert signer.code == MtrDex.ECDSA_384r1_Seed
+    assert len(signer.raw) == Matter._rawSize(signer.code)
+    assert signer.raw == seed
+    assert signer.verfer.code == MtrDex.ECDSA_384r1
+    assert len(signer.verfer.raw) == Matter._rawSize(signer.verfer.code)
+
+    cigar = signer.sign(ser)
+    assert cigar.code == MtrDex.ECDSA_384r1_Sig
+    assert len(cigar.raw) == Matter._rawSize(cigar.code)
+    assert signer.verfer.verify(cigar.raw, ser)
+    assert not signer.verfer.verify(cigar.raw, ser + b'1234')
+
+    index = 1
+    siger = signer.sign(ser, index=index, code=MtrDex.ECDSA_384r1_Seed)
+    assert siger.code == IdrDex.ECDSA_384r1_Sig
+    assert len(siger.raw) == Indexer._rawSize(siger.code)
+    assert siger.index == index
+    assert siger.ondex == index
+    assert signer.verfer.verify(siger.raw, ser)
+    assert not signer.verfer.verify(siger.raw, ser + b'ABCDEFG')
+
+    # test ecdsa_secp521r1
+    seed = blake3.blake3(b"fakesalt", derive_key_context="test").digest(length=66)
+    assert len(seed) == 66  # 24 bit aligned so no pad characters when B64
+    d = int.from_bytes(seed, byteorder="big")
+    d = (d & ((1 << 521) - 1))  # mask off 7 MSbs
+    seed = d.to_bytes(66, byteorder='big')
+
+    ser = b'abc'
+    signer = Signer(raw=seed, code=MtrDex.ECDSA_521r1_Seed)
+    assert signer.code == MtrDex.ECDSA_521r1_Seed
+    assert len(signer.raw) == Matter._rawSize(signer.code)
+    assert signer.raw == seed
+    assert signer.verfer.code == MtrDex.ECDSA_521r1
+    assert len(signer.verfer.raw) == Matter._rawSize(signer.verfer.code)
+
+    cigar = signer.sign(ser)
+    assert cigar.code == MtrDex.ECDSA_521r1_Sig
+    assert len(cigar.raw) == Matter._rawSize(cigar.code)
+    assert signer.verfer.verify(cigar.raw, ser)
+    assert not signer.verfer.verify(cigar.raw, ser + b'1234')
+
+    index = 1
+    siger = signer.sign(ser, index=index, code=MtrDex.ECDSA_521r1_Seed)
+    assert siger.code == IdrDex.ECDSA_521r1_Sig
+    assert len(siger.raw) == Indexer._rawSize(siger.code)
+    assert siger.index == index
+    assert siger.ondex == index
+    assert signer.verfer.verify(siger.raw, ser)
+    assert not signer.verfer.verify(siger.raw, ser + b'ABCDEFG')
+
     # test with only and ondex parameters
 
     """ Done Test """

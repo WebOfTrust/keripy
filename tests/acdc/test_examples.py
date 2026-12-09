@@ -260,7 +260,7 @@ def test_registry_issuance_lifecycle_JSON():
     # The blinding nonce derives from (salt, sn) only, so it matches the spec's
     # blindable example at sn=1; the blinded state SAID differs because here it
     # commits to a really-issued ACDC rather than an empty placeholder.
-    assert issuedBlinder.uuid == "aG1lSjdJSNl7TiroPl67Uqzd5eFvzmr6bPlL7Lh4ukv8"
+    assert issuedBlinder.ue == "aG1lSjdJSNl7TiroPl67Uqzd5eFvzmr6bPlL7Lh4ukv8"
     assert issuedBlinder.said == "EElISYQ4JG1SyKkHrWL8URdR80tzJNnytCDjAkYbJiNY"
 
     issueStamp = '2025-08-01T18:06:10.988921+00:00'
@@ -304,7 +304,7 @@ def test_registry_issuance_lifecycle_JSON():
     # --- Step 5: Amy revokes the ACDC with a second blindable update. ---
     revokedBlinder = Blinder.blind(acdc=acdcSaid, state='revoked', salt=salt, sn=2)
     assert revokedBlinder.state == 'revoked'
-    assert revokedBlinder.uuid == "aLfCdNAnc-0P2SiruarZSajXiUWu5iU2VfQahvpNCyzB"
+    assert revokedBlinder.ue == "aLfCdNAnc-0P2SiruarZSajXiUWu5iU2VfQahvpNCyzB"
     assert revokedBlinder.said == "ECIgacw-6qPWs7Xwpok-D87IkQI6yyDLNiYSH9IyC7tx"
 
     revokeStamp = '2025-09-01T18:06:10.988921+00:00'
@@ -386,7 +386,7 @@ def test_registry_issuance_lifecycle_IPEX_JSON():
             assert issuedGrantResult.serder.ked['ri'] == bob.pre
             assert len(issuedGrantResult.nests[0].bsqs) == 1
             assert salt.encode() not in issuedGrantWire
-            assert issuedBlinder.uuid.encode() in issuedGrantWire
+            assert issuedBlinder.ue.encode() in issuedGrantWire
 
             # Once the registry advances, the later presentation carries only
             # the new event's proof group and the earlier blind stays absent.
@@ -396,7 +396,7 @@ def test_registry_issuance_lifecycle_IPEX_JSON():
                                                       salt=salt)
             _anchor(amy, registry, revoked, framed=False)
 
-            assert revokedBlinder.uuid.encode() not in issuedGrantWire
+            assert revokedBlinder.ue.encode() not in issuedGrantWire
 
             revokedGrantResult, revokedGrantWire = ipexExchange(
                 hby=hby,
@@ -409,8 +409,8 @@ def test_registry_issuance_lifecycle_IPEX_JSON():
             )
             assert len(revokedGrantResult.nests[0].bsqs) == 1
             assert salt.encode() not in revokedGrantWire
-            assert issuedBlinder.uuid.encode() not in revokedGrantWire
-            assert revokedBlinder.uuid.encode() in revokedGrantWire
+            assert issuedBlinder.ue.encode() not in revokedGrantWire
+            assert revokedBlinder.ue.encode() in revokedGrantWire
 
             assert [(item["r"], item["m"]) for item in recorder.items] == [
                 ("/xip/ipex/grant", "Issued registry snapshot"),
@@ -863,7 +863,7 @@ def test_partial_disclosure_compaction_IPEX_JSON():
         compactor.compact()
         sectSaid = compactor.said
         compactor.expand(greedy=True)
-        
+
         withheld = compactor.partials[('', )]
         revealed = compactor.partials[('.grades', )]
 
@@ -1070,16 +1070,16 @@ def test_blindable_registry_correlation_minimizing_JSON():
     # linkable to the registry via 'rd' and the prior chain; it is the state
     # *content* that is protected.
     assert issuedBlinder.said != revokedBlinder.said
-    assert issuedBlinder.uuid != revokedBlinder.uuid
+    assert issuedBlinder.ue != revokedBlinder.ue
 
     # --- Presentation at sn=1: holder proves 'issued' with a per-event nonce. ---
     # This is the faithful presentation model -- contrast Step 4 of the
     # registry-lifecycle example, which passed the whole salt as a test shortcut.
     # The holder hands the verifier ONLY this one event's blind (its per-sn nonce,
-    # here issuedBlinder.uuid), never the salt. So unblind is called with uuid=...
+    # here issuedBlinder.ue), never the salt. So unblind is called with uuid=...
     # and no salt=; it can therefore check this event, and only this event.
     verifierAtIssuance = Blinder.unblind(said=issuedBlinder.said,
-                                         uuid=issuedBlinder.uuid,
+                                         ue=issuedBlinder.ue,
                                          acdc=acdcSaid, states=states)
     assert verifierAtIssuance is not None
     assert verifierAtIssuance.state == 'issued'
@@ -1090,7 +1090,7 @@ def test_blindable_registry_correlation_minimizing_JSON():
     # salt, it cannot regenerate sn=2's independent nonce, so it cannot unblind
     # the revocation -- the state change is invisible to it.
     laterPeek = Blinder.unblind(said=revokedBlinder.said,
-                                uuid=issuedBlinder.uuid,      # sn=1 nonce, wrong for sn=2
+                                ue=issuedBlinder.ue,      # sn=1 nonce, wrong for sn=2
                                 acdc=acdcSaid, states=states)
     assert laterPeek is None                                  # cannot read the later state
 
@@ -1098,7 +1098,7 @@ def test_blindable_registry_correlation_minimizing_JSON():
     # sn=1's state. The blinds are per-event and independent, so a disclosed nonce
     # is confined to its own event in either direction.
     earlierPeek = Blinder.unblind(said=issuedBlinder.said,
-                                  uuid=revokedBlinder.uuid,    # sn=2 nonce, wrong for sn=1
+                                  ue=revokedBlinder.ue,    # sn=2 nonce, wrong for sn=1
                                   acdc=acdcSaid, states=states)
     assert earlierPeek is None                                # cannot read the earlier state
 
@@ -1170,17 +1170,17 @@ def test_blindable_registry_correlation_minimizing_IPEX_JSON():
             assert len(issuedGrantResult.nests[0].bsqs) == 1
             issuedProof = issuedGrantResult.nests[0].bsqs[0]
             assert issuedProof[0].qb64 == issuedBlinder.said
-            assert issuedProof[1].nonce == issuedBlinder.uuid
+            assert issuedProof[1].nonce == issuedBlinder.ue
             assert issuedProof[2].nonce == acdc.said
             assert issuedProof[3].text == 'issued'
             unblinder = Blinder.unblind(said=issuedProof[0].qb64,
-                                        uuid=issuedProof[1].nonce,
+                                        ue=issuedProof[1].nonce,
                                         acdc=acdc.said,
                                         states=['issued', 'revoked'])
             assert unblinder is not None
             assert unblinder.state == 'issued'
             assert salt.encode() not in issuedWire
-            assert issuedBlinder.uuid.encode() in issuedWire
+            assert issuedBlinder.ue.encode() in issuedWire
 
             revokedBlinder, revoked = registrar.issue(registry,
                                                       acdc=acdc,
@@ -1189,8 +1189,8 @@ def test_blindable_registry_correlation_minimizing_IPEX_JSON():
             _anchor(amy, registry, revoked, framed=False)
 
             assert issuedBlinder.said != revokedBlinder.said
-            assert issuedBlinder.uuid != revokedBlinder.uuid
-            assert revokedBlinder.uuid.encode() not in issuedWire
+            assert issuedBlinder.ue != revokedBlinder.ue
+            assert revokedBlinder.ue.encode() not in issuedWire
 
             # Later Bob can disclose the later revoked snapshot, but that new
             # presentation still reveals only one event-specific blind.
@@ -1206,23 +1206,23 @@ def test_blindable_registry_correlation_minimizing_IPEX_JSON():
             assert len(revokedGrantResult.nests[0].bsqs) == 1
             revokedProof = revokedGrantResult.nests[0].bsqs[0]
             assert revokedProof[0].qb64 == revokedBlinder.said
-            assert revokedProof[1].nonce == revokedBlinder.uuid
+            assert revokedProof[1].nonce == revokedBlinder.ue
             assert revokedProof[2].nonce == acdc.said
             assert revokedProof[3].text == 'revoked'
             unblinder = Blinder.unblind(said=revokedProof[0].qb64,
-                                        uuid=revokedProof[1].nonce,
+                                        ue=revokedProof[1].nonce,
                                         acdc=acdc.said,
                                         states=['issued', 'revoked'])
             assert unblinder is not None
             assert unblinder.state == 'revoked'
             assert salt.encode() not in revokedWire
-            assert issuedBlinder.uuid.encode() not in revokedWire
-            assert revokedBlinder.uuid.encode() in revokedWire
+            assert issuedBlinder.ue.encode() not in revokedWire
+            assert revokedBlinder.ue.encode() in revokedWire
 
             # The exact nonce disclosed in the first IPEX grant still opens only
             # the issued event, not the later revoked event.
             laterPeek = Blinder.unblind(said=revokedProof[0].qb64,
-                                        uuid=issuedProof[1].nonce,
+                                        ue=issuedProof[1].nonce,
                                         acdc=acdc.said,
                                         states=['issued', 'revoked'])
             assert laterPeek is None
@@ -1230,7 +1230,7 @@ def test_blindable_registry_correlation_minimizing_IPEX_JSON():
             # And the nonce disclosed in the later grant cannot retroactively
             # reveal the earlier issued event either.
             earlierPeek = Blinder.unblind(said=issuedProof[0].qb64,
-                                          uuid=revokedProof[1].nonce,
+                                          ue=revokedProof[1].nonce,
                                           acdc=acdc.said,
                                           states=['issued', 'revoked'])
             assert earlierPeek is None

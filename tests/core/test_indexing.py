@@ -23,7 +23,8 @@ def test_indexer_class():
     Test Indexer class
     """
 
-    assert Indexer.Codes == {
+    assert Indexer.Codes == \
+    {
         'Ed25519_Sig': 'A',
         'Ed25519_Crt_Sig': 'B',
         'ECDSA_256k1_Sig': 'C',
@@ -32,6 +33,10 @@ def test_indexer_class():
         'ECDSA_256r1_Crt_Sig': 'F',
         'Ed448_Sig': '0A',
         'Ed448_Crt_Sig': '0B',
+        'ECDSA_384r1_Sig': '0C',
+        'ECDSA_384r1_Crt_Sig': '0D',
+        'ECDSA_521r1_Sig': '0E',
+        'ECDSA_521r1_Crt_Sig': '0F',
         'Ed25519_Big_Sig': '2A',
         'Ed25519_Big_Crt_Sig': '2B',
         'ECDSA_256k1_Big_Sig': '2C',
@@ -40,9 +45,13 @@ def test_indexer_class():
         'ECDSA_256r1_Big_Crt_Sig': '2F',
         'Ed448_Big_Sig': '3A',
         'Ed448_Big_Crt_Sig': '3B',
+        'ECDSA_384r1_Big_Sig': '3C',
+        'ECDSA_384r1_Big_Crt_Sig': '3D',
+        'ECDSA_521r1_Big_Sig': '3E',
+        'ECDSA_521r1_Big_Crt_Sig': '3F',
         'TBD0': '0z',
         'TBD1': '1z',
-        'TBD4': '4z',
+        'TBD4': '4z'
     }
 
     assert Indexer.Names == \
@@ -55,6 +64,10 @@ def test_indexer_class():
         'F': 'ECDSA_256r1_Crt_Sig',
         '0A': 'Ed448_Sig',
         '0B': 'Ed448_Crt_Sig',
+        '0C': 'ECDSA_384r1_Sig',
+        '0D': 'ECDSA_384r1_Crt_Sig',
+        '0E': 'ECDSA_521r1_Sig',
+        '0F': 'ECDSA_521r1_Crt_Sig',
         '2A': 'Ed25519_Big_Sig',
         '2B': 'Ed25519_Big_Crt_Sig',
         '2C': 'ECDSA_256k1_Big_Sig',
@@ -63,11 +76,14 @@ def test_indexer_class():
         '2F': 'ECDSA_256r1_Big_Crt_Sig',
         '3A': 'Ed448_Big_Sig',
         '3B': 'Ed448_Big_Crt_Sig',
+        '3C': 'ECDSA_384r1_Big_Sig',
+        '3D': 'ECDSA_384r1_Big_Crt_Sig',
+        '3E': 'ECDSA_521r1_Big_Sig',
+        '3F': 'ECDSA_521r1_Big_Crt_Sig',
         '0z': 'TBD0',
         '1z': 'TBD1',
         '4z': 'TBD4'
     }
-
 
     assert IdrDex.Ed25519_Sig == 'A'
     assert IdrDex.Ed25519_Crt_Sig == 'B'
@@ -89,7 +105,8 @@ def test_indexer_class():
     assert IdrDex.TBD1 == '1z'
     assert IdrDex.TBD4 == '4z'
 
-    assert asdict(IdxSigDex) == {
+    assert asdict(IdxSigDex) == \
+    {
         'Ed25519_Sig': 'A',
         'Ed25519_Crt_Sig': 'B',
         'ECDSA_256k1_Sig': 'C',
@@ -98,6 +115,10 @@ def test_indexer_class():
         'ECDSA_256r1_Crt_Sig': 'F',
         'Ed448_Sig': '0A',
         'Ed448_Crt_Sig': '0B',
+        'ECDSA_384r1_Sig': '0C',
+        'ECDSA_384r1_Crt_Sig': '0D',
+        'ECDSA_521r1_Sig': '0E',
+        'ECDSA_521r1_Crt_Sig': '0F',
         'Ed25519_Big_Sig': '2A',
         'Ed25519_Big_Crt_Sig': '2B',
         'ECDSA_256k1_Big_Sig': '2C',
@@ -106,6 +127,10 @@ def test_indexer_class():
         'ECDSA_256r1_Big_Crt_Sig': '2F',
         'Ed448_Big_Sig': '3A',
         'Ed448_Big_Crt_Sig': '3B',
+        'ECDSA_384r1_Big_Sig': '3C',
+        'ECDSA_384r1_Big_Crt_Sig': '3D',
+        'ECDSA_521r1_Big_Sig': '3E',
+        'ECDSA_521r1_Big_Crt_Sig': '3F'
     }
 
     assert IdxSigDex.Ed25519_Sig == 'A'
@@ -126,15 +151,20 @@ def test_indexer_class():
     assert IdxSigDex.Ed448_Big_Crt_Sig == '3B'
 
 
-    assert asdict(IdxCrtSigDex) == {
+    assert asdict(IdxCrtSigDex) == \
+    {
         'Ed25519_Crt_Sig': 'B',
         'ECDSA_256k1_Crt_Sig': 'D',
         'ECDSA_256r1_Crt_Sig': 'F',
         'Ed448_Crt_Sig': '0B',
+        'ECDSA_384r1_Crt_Sig': '0D',
+        'ECDSA_521r1_Crt_Sig': '0F',
         'Ed25519_Big_Crt_Sig': '2B',
         'ECDSA_256k1_Big_Crt_Sig': '2D',
         'ECDSA_256r1_Big_Crt_Sig': '2F',
         'Ed448_Big_Crt_Sig': '3B',
+        'ECDSA_384r1_Big_Crt_Sig': '3D',
+        'ECDSA_521r1_Big_Crt_Sig': '3F'
     }
 
     assert IdxCrtSigDex.Ed25519_Crt_Sig == 'B'
@@ -147,15 +177,20 @@ def test_indexer_class():
     assert IdxCrtSigDex.Ed448_Big_Crt_Sig == '3B'
 
 
-    assert asdict(IdxBthSigDex) == {
+    assert asdict(IdxBthSigDex) == \
+    {
         'Ed25519_Sig': 'A',
         'ECDSA_256k1_Sig': 'C',
         'ECDSA_256r1_Sig': 'E',
         'Ed448_Sig': '0A',
+        'ECDSA_384r1_Sig': '0C',
+        'ECDSA_521r1_Sig': '0E',
         'Ed25519_Big_Sig': '2A',
         'ECDSA_256k1_Big_Sig': '2C',
         'ECDSA_256r1_Big_Sig': '2E',
         'Ed448_Big_Sig': '3A',
+        'ECDSA_384r1_Big_Sig': '3C',
+        'ECDSA_521r1_Big_Sig': '3E'
     }
 
     assert IdxBthSigDex.Ed25519_Sig == 'A'
@@ -180,7 +215,8 @@ def test_indexer_class():
     }
 
     # Codes table with sizes of code (hard) and full primitive material
-    assert Indexer.Sizes == {
+    assert Indexer.Sizes == \
+    {
         'A': Xizage(hs=1, ss=1, os=0, fs=88, ls=0),
         'B': Xizage(hs=1, ss=1, os=0, fs=88, ls=0),
         'C': Xizage(hs=1, ss=1, os=0, fs=88, ls=0),
@@ -189,6 +225,10 @@ def test_indexer_class():
         'F': Xizage(hs=1, ss=1, os=0, fs=88, ls=0),
         '0A': Xizage(hs=2, ss=2, os=1, fs=156, ls=0),
         '0B': Xizage(hs=2, ss=2, os=1, fs=156, ls=0),
+        '0C': Xizage(hs=2, ss=2, os=1, fs=132, ls=0),
+        '0D': Xizage(hs=2, ss=2, os=1, fs=132, ls=0),
+        '0E': Xizage(hs=2, ss=2, os=1, fs=180, ls=0),
+        '0F': Xizage(hs=2, ss=2, os=1, fs=180, ls=0),
         '2A': Xizage(hs=2, ss=4, os=2, fs=92, ls=0),
         '2B': Xizage(hs=2, ss=4, os=2, fs=92, ls=0),
         '2C': Xizage(hs=2, ss=4, os=2, fs=92, ls=0),
@@ -197,9 +237,13 @@ def test_indexer_class():
         '2F': Xizage(hs=2, ss=4, os=2, fs=92, ls=0),
         '3A': Xizage(hs=2, ss=6, os=3, fs=160, ls=0),
         '3B': Xizage(hs=2, ss=6, os=3, fs=160, ls=0),
+        '3C': Xizage(hs=2, ss=6, os=3, fs=136, ls=0),
+        '3D': Xizage(hs=2, ss=6, os=3, fs=136, ls=0),
+        '3E': Xizage(hs=2, ss=6, os=3, fs=184, ls=0),
+        '3F': Xizage(hs=2, ss=6, os=3, fs=184, ls=0),
         '0z': Xizage(hs=2, ss=2, os=0, fs=None, ls=0),
         '1z': Xizage(hs=2, ss=2, os=1, fs=76, ls=1),
-        '4z': Xizage(hs=2, ss=6, os=3, fs=80, ls=1),
+        '4z': Xizage(hs=2, ss=6, os=3, fs=80, ls=1)
     }
 
     assert Indexer.Sizes['A'].hs == 1  # hard size

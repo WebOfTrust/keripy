@@ -2462,7 +2462,7 @@ def test_blinder_class():
     uuid = Noncer(raw=salter.stretch(path=path), code=NonceDex.Salt_256).qb64
     assert uuid == 'aE3_MHQbvGMppHB9ZiRxhIq6oEoYPm8AGBxMmSrcBCG_'
 
-    muuid = Blinder.makeUUID(salt=salt, sn=sn)
+    muuid = Blinder.makeUE(salt=salt, sn=sn)
     assert muuid == uuid
 
     #Test blind classmethod
@@ -2484,7 +2484,7 @@ def test_blinder_class():
     assert blinder.clan == BlindState
     assert blinder.said == said
     assert blinder.blid == said
-    assert blinder.uuid == uuid
+    assert blinder.ue == uuid
     assert blinder.acdc == acdc
     assert blinder.state == state
     assert blinder.bsn == None
@@ -2528,7 +2528,7 @@ def test_blinder_class():
 
     assert blinder.said == said
     assert blinder.blid == said
-    assert blinder.uuid == uuid
+    assert blinder.ue == uuid
     assert blinder.acdc == acdc
     assert blinder.state == state
     assert blinder.bsn == None
@@ -2548,7 +2548,7 @@ def test_blinder_class():
 
     #test unblind fails when wrong nonce
     uuid = 'aJte0a_x8dBbGQrBkdYRgkzvFlQss3ovVOkUz1L1YGPA'
-    blinder = Blinder.unblind(said=said, uuid=uuid, acdc=acdc, states=states)
+    blinder = Blinder.unblind(said=said, ue=uuid, acdc=acdc, states=states)
     assert blinder is None
 
 
@@ -2575,7 +2575,7 @@ def test_blinder_class():
     assert blinder.clan == BoundState
     assert blinder.said == said
     assert blinder.blid == said
-    assert blinder.uuid == uuid
+    assert blinder.ue == uuid
     assert blinder.acdc == acdc
     assert blinder.state == state
     assert blinder.bsn == bsn
@@ -2632,7 +2632,7 @@ def test_blinder_class():
 
     assert blinder.said == said
     assert blinder.blid == said
-    assert blinder.uuid == uuid
+    assert blinder.ue == uuid
     assert blinder.acdc == acdc
     assert blinder.state == state
     assert blinder.bsn == bsn
@@ -2654,7 +2654,7 @@ def test_blinder_class():
 
     #test unblind fails when wrong nonce
     uuid = 'aJte0a_x8dBbGQrBkdYRgkzvFlQss3ovVOkUz1L1YGPA'
-    blinder = Blinder.unblind(said=said, uuid=uuid, acdc=acdc, states=states,
+    blinder = Blinder.unblind(said=said, ue=uuid, acdc=acdc, states=states,
                               bound=True, bounds=bounds)
     assert blinder is None
 
@@ -2788,8 +2788,8 @@ def test_blinder():
     assert blinder.saidb == snonceq.encode()
     assert blinder.blid == blinder.said
     assert blinder.blidb == blinder.saidb
-    assert blinder.uuid == nonceq
-    assert blinder.uuidb == nonceq.encode()
+    assert blinder.ue == nonceq
+    assert blinder.ueb == nonceq.encode()
     assert blinder.acdc == anonceq
     assert blinder.acdcb == anonceq.encode()
     assert blinder.state == text
@@ -2816,8 +2816,8 @@ def test_blinder():
     assert blinder.saidb == snonceq.encode()
     assert blinder.blid == blinder.said
     assert blinder.blidb == blinder.saidb
-    assert blinder.uuid == nonceq
-    assert blinder.uuidb == nonceq.encode()
+    assert blinder.ue == nonceq
+    assert blinder.ueb == nonceq.encode()
     assert blinder.acdc == anonceq
     assert blinder.acdcb == anonceq.encode()
     assert blinder.state == text
@@ -3291,8 +3291,8 @@ def test_blinder():
     assert blinder.qb2 == qb2
     assert blinder.said == snonceq
     assert blinder.saidb == snonceq.encode()
-    assert blinder.uuid == nonce
-    assert blinder.uuidb == nonce.encode()
+    assert blinder.ue == nonce
+    assert blinder.ueb == nonce.encode()
     assert blinder.acdc == anonce
     assert blinder.acdcb == anonce.encode()
     assert blinder.state == text
@@ -3317,8 +3317,8 @@ def test_blinder():
     assert blinder.qb2 == qb2
     assert blinder.said == snonceq
     assert blinder.saidb == snonceq.encode()
-    assert blinder.uuid == nonce
-    assert blinder.uuidb == nonce.encode()
+    assert blinder.ue == nonce
+    assert blinder.ueb == nonce.encode()
     assert blinder.acdc == anonce
     assert blinder.acdcb == anonce.encode()
     assert blinder.state == text
@@ -3459,8 +3459,8 @@ def test_blinder():
     assert blinder.qb2 == mqb2
     assert blinder.said == snonceq
     assert blinder.saidb == snonceq.encode()
-    assert blinder.uuid == nonce
-    assert blinder.uuidb == nonce.encode()
+    assert blinder.ue == nonce
+    assert blinder.ueb == nonce.encode()
     assert blinder.acdc == anonce
     assert blinder.acdcb == anonce.encode()
     assert blinder.state == text
@@ -3677,7 +3677,7 @@ def test_mediar():
                                     mt='application/json',
                                     mv='{"name":"Sue","food":"Pizza"}')
     assert mediar.said == said
-    assert mediar.uuid == uuid
+    assert mediar.ue == uuid
     assert mediar.mt == mt
     assert mediar.mv == mv
 
@@ -3724,8 +3724,8 @@ def test_mediar():
     assert mediar.qb2 == qb2
     assert mediar.said == said
     assert mediar.saidb == said.encode()
-    assert mediar.uuid == uuid
-    assert mediar.uuidb == uuid.encode()
+    assert mediar.ue == uuid
+    assert mediar.ueb == uuid.encode()
     assert mediar.mt == mt
     assert mediar.mtb == mt.encode()
     assert mediar.mv == mv
@@ -3751,8 +3751,8 @@ def test_mediar():
     assert mediar.qb2 == qb2
     assert mediar.said == said
     assert mediar.saidb == said.encode()
-    assert mediar.uuid == uuid
-    assert mediar.uuidb == uuid.encode()
+    assert mediar.ue == uuid
+    assert mediar.ueb == uuid.encode()
     assert mediar.mt == mt
     assert mediar.mtb == mt.encode()
     assert mediar.mv == mv
