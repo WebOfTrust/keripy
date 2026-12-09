@@ -15,10 +15,11 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from cryptography.hazmat.primitives.asymmetric import ec, utils
 from cryptography.hazmat.primitives.asymmetric import ed448
+from cryptography.hazmat.primitives.asymmetric import mldsa
 from cryptography.hazmat.primitives import hashes
 from cryptography import exceptions
 
-from keri.core import MtrDex
+from keri.core import MtrDex, IdrDex
 
 
 def test_pysodium():
@@ -999,6 +1000,75 @@ def test_secp521r1():
     """Done Test"""
 
 
+def test_mldsa_44():
+    """test mldsa44 using cryptography library
+
+    https://cryptography.io/en/latest/hazmat/primitives/asymmetric/mldsa
+    """
+    MtrDex.MLDSA_44_Seed  # 32 bytes 1 pad
+    MtrDex.MLDSA_44_Sig  # 2420 Bytes 1 pad
+    MtrDex.MLDSA_44N  # 1312 bytes 2 pad
+    MtrDex.MLDSA_44  # 1312 bytes 2 pad
+    IdrDex.MLDSA_44_Sig  # 2420 Bytes 1 pad
+    IdrDex.MLDSA_44_Crt_Sig  # 2420 Bytes 1 pad
+    IdrDex.MLDSA_44_Big_Sig  # 2420 Bytes 1 pad
+    IdrDex.MLDSA_44_Big_Crt_Sig # 2420 Bytes 1 pad
+
+
+    # create keypair without seed
+    sigkey = mldsa.MLDSA44PrivateKey.generate()
+    sigkeyraw =  sigkey.private_bytes_raw()
+    assert len(sigkeyraw) == 32  # 1 pad char when Base64
+    verkey = sigkey.public_key()
+    verkeyraw = verkey.public_bytes_raw()
+    assert len(verkeyraw) == 1312  # 2 pad chars when Base64
+
+    # for testing manually assign raw
+    # test roudtrip sigkey generate using random salt derivation HDK
+    sigkeyraw = blake3.blake3(b"fakesalt", derive_key_context="test").digest(length=32)
+    assert sigkeyraw == (b'\xed\xc2\xb04\xc1x2\x1f\x95r\\\x1f.\xcbv\xdf\xf8?\xc4\xe8\xea#V\xf4'
+                         b'\xd0x\x1b{^\xf6\xd0\xb5')
+    sigkey = mldsa.MLDSA44PrivateKey.from_seed_bytes(sigkeyraw)
+    assert sigkey.private_bytes_raw() == sigkeyraw  # round trips
+
+    # test roundtrip verkey from HDK generated sigkey
+    verkey = sigkey.public_key()
+    verkeyraw = verkey.public_bytes_raw()
+    assert len(verkeyraw) == 1312  # 2 pad chars when Base64
+    verkey = mldsa.MLDSA44PublicKey.from_public_bytes(verkeyraw)
+    assert verkey.public_bytes_raw() == verkeyraw
+
+    # test sign and verify
+    ser = b'abcdefghijklmnopqrstuvwxyz0123456789'
+    sig = sigkey.sign(ser)
+    assert len(sig) == 2420  # 1 pad char when Base64
+
+    result = True
+    try:
+        verkey.verify(sig, ser)
+    except InvalidSignature:
+        result = False
+    assert result
+
+    badser = b'0123456789abcdefghijklmnopqrstuvwxyz'
+    result = True
+    try:
+        verkey.verify(sig, badser)
+    except InvalidSignature:
+        result = False
+    assert not result
+
+    badsig = b'f' + sig[1:]
+    assert len(badsig) == 2420
+    result = True
+    try:
+        verkey.verify(badsig, ser)
+    except InvalidSignature:
+        result = False
+    assert not result
+
+    #verfer = Verfer(raw=verkeyraw, code=MtrDex.Ed448)
+    """Done Test"""
 
 
 def test_bext_b3():
@@ -1062,4 +1132,5 @@ if __name__ == "__main__":
     test_ed448()
     test_secp384r1()
     test_secp521r1()
+    test_mldsa_44()
     test_bext_b3()

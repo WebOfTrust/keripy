@@ -14,6 +14,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from cryptography.hazmat.primitives.asymmetric import ec, utils
 from cryptography.hazmat.primitives.asymmetric import ed448
+from cryptography.hazmat.primitives.asymmetric import mldsa
 
 from ..kering import (EmptyMaterialError, InvalidCodeError, InvalidSizeError,
                       InvalidValueError, InvalidTypeError)
@@ -28,7 +29,7 @@ ECDSA_256k1_SEEDBYTES = 32
 ECDSA_384r1_SEEDBYTES = 48
 ECDSA_521r1_SEEDBYTES = 66
 CurveOrderP521 = 0x01FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFA51868783BF2F966B7FCC0148F709A5D03BB5C9B8899C47AEBB6FB71E91386409
-
+MLDSA_44_SEEDBYTES = MLDSA_65_SEEDBYTES = MLDSA_87_SEEDBYTES = 32
 
 # secret derivation security tier
 Tierage = namedtuple("Tierage", 'low med high')
@@ -52,6 +53,8 @@ Tiers = Tierage(low='low', med='med', high='high')
 #   MtrDex.ECDSA_384r1N: MtrDex.ECDSA_384r1_Seed
 #   MtrDex.ECDSA_521r1: MtrDex.ECDSA_521r1_Seed
 #   MtrDex.ECDSA_521r1N: MtrDex.ECDSA_384r1_Seed
+#   MtrDex.MLDSA_44: MtrDex.MLDSA_44_Seed
+#   MtrDex.ECDSA_44N: MtrDex.ECDSA_44_Seed
 
 SeedCodeByVerferCode = \
 {
@@ -149,6 +152,9 @@ class Signer(Matter):
                         raw = d.to_bytes(ECDSA_521r1_SEEDBYTES, byteorder='big')
                         break
                 super(Signer, self).__init__(raw=bytes(raw), code=code, **kwa)
+            elif code == MtrDex.MLDSA_44_Seed:
+                raw = pysodium.randombytes(MLDSA_44_SEEDBYTES)
+                super(Signer, self).__init__(raw=bytes(raw), code=code, **kwa)
             else:
                 raise ValueError(f"Unsupported signer {code=}")
 
@@ -201,6 +207,13 @@ class Signer(Matter):
             verfer = Verfer(raw=verkey,
                             code=MtrDex.ECDSA_521r1 if transferable
                             else MtrDex.ECDSA_521r1N)
+        elif self.code == MtrDex.MLDSA_44_Seed:
+            self._sign = self._mldsa44
+            sigkey = mldsa.MLDSA44PrivateKey.from_seed_bytes(self.raw)  # instance of MLDSA44PrivateKey
+            verkey = sigkey.public_key().public_bytes_raw()
+            verfer = Verfer(raw=verkey,
+                            code=MtrDex.MLDSA_44 if transferable
+                            else MtrDex.MLDSA_44N)
         else:
             raise ValueError(f"Unsupported signer {code=}")
 
@@ -560,6 +573,56 @@ class Signer(Matter):
                     code = IdrDex.ECDSA_521r1_Big_Sig  # use use big both
 
             return Siger(raw=sig, code=code, index=index, ondex=ondex, verfer=verfer,)
+
+    @staticmethod
+    def _mldsa44(ser, seed, verfer, index, only=False, ondex=None, **kwa):
+        """Returns signature as either Cigar or Siger instance as appropriate for
+        MLDSA_44 digital signatures given index and ondex values
+
+        The seed's code determins the crypto key-pair algorithm and signing suite
+        The signature type, Cigar or Siger, and when indexed the Siger code
+        may be completely determined by the seed and index values (index, ondex)
+        by assuming that the index values are intentional.
+        Without the seed code its more difficult for Siger to
+        determine when for the Indexer code value should be changed from the
+        than the provided value with respect to provided but incompatible index
+        values versus error conditions.
+
+        Parameters:
+            ser (bytes): serialization to be signed
+            seed (bytes):  raw binary seed (private key)
+            verfer (Verfer): instance. verfer.raw is public key
+            index (int |None): main index offset into list such as current signing
+                None means return non-indexed Cigar
+                Not None means return indexed Siger with Indexer code derived
+                    from index, conly, and ondex values
+            only (bool): True means main index only list, ondex ignored
+                False means both index lists (default), ondex used
+            ondex (int | None): other index offset into list such as prior next
+        """
+        sigkey = mldsa.MLDSA44PrivateKey.from_seed_bytes(seed)
+        sig = sigkey.sign(ser)  # compute sig raw using seed on ser
+
+        if index is None:  # Must be Cigar i.e. non-indexed signature
+            return Cigar(raw=sig, code=MtrDex.MLDSA_44_Sig, verfer=verfer)
+        else:  # Must be Siger i.e. indexed signature
+            # should add Indexer class method to get ms main index size for given code
+            if only:  # only main index ondex not used
+                ondex = None
+                if index <= 63: # (64 ** ms - 1) where ms is main index size
+                    code = IdrDex.MLDSA_44_Crt_Sig  # use small current only
+                else:
+                    code = IdrDex.MLDSA_44_Big_Crt_Sig  # use big current only
+            else:  # both
+                if ondex == None:
+                    ondex = index  # enable default to be same
+                if ondex == index and index <= 63:  # both same and small
+                    code = IdrDex.MLDSA_44_Sig  # use  small both same
+                else:  # otherwise big or both not same so use big both
+                    code = IdrDex.MLDSA_44_Big_Sig  # use use big both
+
+            return Siger(raw=sig, code=code, index=index, ondex=ondex, verfer=verfer)
+
 
 
 class Salter(Matter):

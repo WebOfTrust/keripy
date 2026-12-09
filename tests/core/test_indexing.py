@@ -37,6 +37,8 @@ def test_indexer_class():
         'ECDSA_384r1_Crt_Sig': '0D',
         'ECDSA_521r1_Sig': '0E',
         'ECDSA_521r1_Crt_Sig': '0F',
+        'MLDSA_44_Sig': '1A',
+        'MLDSA_44_Crt_Sig': '1B',
         'Ed25519_Big_Sig': '2A',
         'Ed25519_Big_Crt_Sig': '2B',
         'ECDSA_256k1_Big_Sig': '2C',
@@ -49,6 +51,8 @@ def test_indexer_class():
         'ECDSA_384r1_Big_Crt_Sig': '3D',
         'ECDSA_521r1_Big_Sig': '3E',
         'ECDSA_521r1_Big_Crt_Sig': '3F',
+        'MLDSA_44_Big_Sig': '4A',
+        'MLDSA_44_Big_Crt_Sig': '4B',
         'TBD0': '0z',
         'TBD1': '1z',
         'TBD4': '4z'
@@ -68,6 +72,8 @@ def test_indexer_class():
         '0D': 'ECDSA_384r1_Crt_Sig',
         '0E': 'ECDSA_521r1_Sig',
         '0F': 'ECDSA_521r1_Crt_Sig',
+        '1A': 'MLDSA_44_Sig',
+        '1B': 'MLDSA_44_Crt_Sig',
         '2A': 'Ed25519_Big_Sig',
         '2B': 'Ed25519_Big_Crt_Sig',
         '2C': 'ECDSA_256k1_Big_Sig',
@@ -80,6 +86,8 @@ def test_indexer_class():
         '3D': 'ECDSA_384r1_Big_Crt_Sig',
         '3E': 'ECDSA_521r1_Big_Sig',
         '3F': 'ECDSA_521r1_Big_Crt_Sig',
+        '4A': 'MLDSA_44_Big_Sig',
+        '4B': 'MLDSA_44_Big_Crt_Sig',
         '0z': 'TBD0',
         '1z': 'TBD1',
         '4z': 'TBD4'
@@ -119,6 +127,8 @@ def test_indexer_class():
         'ECDSA_384r1_Crt_Sig': '0D',
         'ECDSA_521r1_Sig': '0E',
         'ECDSA_521r1_Crt_Sig': '0F',
+        'MLDSA_44_Sig': '1A',
+        'MLDSA_44_Crt_Sig': '1B',
         'Ed25519_Big_Sig': '2A',
         'Ed25519_Big_Crt_Sig': '2B',
         'ECDSA_256k1_Big_Sig': '2C',
@@ -130,7 +140,9 @@ def test_indexer_class():
         'ECDSA_384r1_Big_Sig': '3C',
         'ECDSA_384r1_Big_Crt_Sig': '3D',
         'ECDSA_521r1_Big_Sig': '3E',
-        'ECDSA_521r1_Big_Crt_Sig': '3F'
+        'ECDSA_521r1_Big_Crt_Sig': '3F',
+        'MLDSA_44_Big_Sig': '4A',
+        'MLDSA_44_Big_Crt_Sig': '4B'
     }
 
     assert IdxSigDex.Ed25519_Sig == 'A'
@@ -159,12 +171,14 @@ def test_indexer_class():
         'Ed448_Crt_Sig': '0B',
         'ECDSA_384r1_Crt_Sig': '0D',
         'ECDSA_521r1_Crt_Sig': '0F',
+        'MLDSA_44_Crt_Sig': '1B',
         'Ed25519_Big_Crt_Sig': '2B',
         'ECDSA_256k1_Big_Crt_Sig': '2D',
         'ECDSA_256r1_Big_Crt_Sig': '2F',
         'Ed448_Big_Crt_Sig': '3B',
         'ECDSA_384r1_Big_Crt_Sig': '3D',
-        'ECDSA_521r1_Big_Crt_Sig': '3F'
+        'ECDSA_521r1_Big_Crt_Sig': '3F',
+        'MLDSA_44_Big_Crt_Sig': '4B'
     }
 
     assert IdxCrtSigDex.Ed25519_Crt_Sig == 'B'
@@ -185,12 +199,14 @@ def test_indexer_class():
         'Ed448_Sig': '0A',
         'ECDSA_384r1_Sig': '0C',
         'ECDSA_521r1_Sig': '0E',
+        'MLDSA_44_Sig': '1A',
         'Ed25519_Big_Sig': '2A',
         'ECDSA_256k1_Big_Sig': '2C',
         'ECDSA_256r1_Big_Sig': '2E',
         'Ed448_Big_Sig': '3A',
         'ECDSA_384r1_Big_Sig': '3C',
-        'ECDSA_521r1_Big_Sig': '3E'
+        'ECDSA_521r1_Big_Sig': '3E',
+        'MLDSA_44_Big_Sig': '4A'
     }
 
     assert IdxBthSigDex.Ed25519_Sig == 'A'
@@ -229,6 +245,8 @@ def test_indexer_class():
         '0D': Xizage(hs=2, ss=2, os=1, fs=132, ls=0),
         '0E': Xizage(hs=2, ss=2, os=1, fs=180, ls=0),
         '0F': Xizage(hs=2, ss=2, os=1, fs=180, ls=0),
+        '1A': Xizage(hs=2, ss=2, os=1, fs=3232, ls=1),
+        '1B': Xizage(hs=2, ss=2, os=1, fs=3232, ls=1),
         '2A': Xizage(hs=2, ss=4, os=2, fs=92, ls=0),
         '2B': Xizage(hs=2, ss=4, os=2, fs=92, ls=0),
         '2C': Xizage(hs=2, ss=4, os=2, fs=92, ls=0),
@@ -241,10 +259,13 @@ def test_indexer_class():
         '3D': Xizage(hs=2, ss=6, os=3, fs=136, ls=0),
         '3E': Xizage(hs=2, ss=6, os=3, fs=184, ls=0),
         '3F': Xizage(hs=2, ss=6, os=3, fs=184, ls=0),
+        '4A': Xizage(hs=2, ss=6, os=3, fs=3236, ls=1),
+        '4B': Xizage(hs=2, ss=6, os=3, fs=3236, ls=1),
         '0z': Xizage(hs=2, ss=2, os=0, fs=None, ls=0),
         '1z': Xizage(hs=2, ss=2, os=1, fs=76, ls=1),
         '4z': Xizage(hs=2, ss=6, os=3, fs=80, ls=1)
     }
+
 
     assert Indexer.Sizes['A'].hs == 1  # hard size
     assert Indexer.Sizes['A'].ss == 1  # soft size

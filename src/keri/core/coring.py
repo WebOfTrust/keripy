@@ -21,6 +21,8 @@ from cryptography import exceptions
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec, utils
 from cryptography.hazmat.primitives.asymmetric import ed448
+from cryptography.hazmat.primitives.asymmetric import mldsa
+
 
 from ..kering import (EmptyMaterialError, RawMaterialError, SoftMaterialError,
                       InvalidCodeError, InvalidSoftError, InvalidCodeSizeError,
@@ -304,8 +306,12 @@ class MatterCodex:
     ECDSA_521r1_Sig:      str = '1AAU'  # ECDSA secp521r1 132 byte signature.
     TBD0S:                str = '1__-'  # Testing purposes only, fixed special values with non-empty raw lead size 0
     TBD0:                 str = '1___'  # Testing purposes only, fixed with lead size 0
+    MLDSA_44_Seed:        str = '2AAA'  # MLDSA_44 32 Byte private key seed with lead size 1
+    MLDSA_44_Sig:         str = '2AAB'  # MLDSA_44 2420 Byte signature with lead size 1
     TBD1S:                str = '2__-'  # Testing purposes only, fixed special values with non-empty raw lead size 1
     TBD1:                 str = '2___'  # Testing purposes only, fixed with lead size 1
+    MLDSA_44N:            str = '3AAA'  # MLDSA_44 1312 Byte public key non-transferable with lead size 2
+    MLDSA_44:             str = '3AAB'  # MLDSA_44 1312 Byte public key transferable with lead size 2
     TBD2S:                str = '3__-'  # Testing purposes only, fixed special values with non-empty raw lead size 2
     TBD2:                 str = '3___'  # Testing purposes only, fixed with lead size 2
     StrB64_L0:            str = '4A'  # String Base64 only lead size 0
@@ -620,6 +626,8 @@ class PreCodex:
     Ed448:         str = '1AAD'  # Ed448 verification key, basic derivation.
     ECDSA_256r1N:  str = "1AAI"  # ECDSA secp256r1 verification key non-transferable, basic derivation.
     ECDSA_256r1:   str = "1AAJ"  # ECDSA secp256r1 verification or encryption key, basic derivation
+    MLDSA_44N:     str = '3AAA'  # MLDSA_44 1312 Byte public key non-transferable with lead size 2
+    MLDSA_44:      str = '3AAB'  # MLDSA_44 1312 Byte public key transferable with lead size 2
 
     def __iter__(self):
         return iter(astuple(self))
@@ -634,12 +642,12 @@ class NonTransCodex:
     Only provide defined codes.
     Undefined are left out so that inclusion(exclusion) via 'in' operator works."""
     Ed25519N:     str = 'B'  # Ed25519 verification key non-transferable, basic derivation.
-    ECDSA_384r1N:  str = '0P'  # ECDSA secp384r1 49 Byte verification key non-transferable, basic derivation.
-    ECDSA_521r1N:  str = '0R'  # ECDSA secp521r1 67 Byte verification key non-transferable, basic derivation.
+    ECDSA_384r1N: str = '0P'  # ECDSA secp384r1 49 Byte verification key non-transferable, basic derivation.
+    ECDSA_521r1N: str = '0R'  # ECDSA secp521r1 67 Byte verification key non-transferable, basic derivation.
     ECDSA_256k1N: str = '1AAA'  # ECDSA secp256k1 verification key non-transferable, basic derivation.
     Ed448N:       str = '1AAC'  # Ed448 verification key non-transferable, basic derivation.
     ECDSA_256r1N: str = "1AAI"  # ECDSA secp256r1 verification key non-transferable, basic derivation.
-
+    MLDSA_44N:    str = '3AAA'  # MLDSA_44 1312 Byte public key non-transferable with lead size 2
 
     def __iter__(self):
         return iter(astuple(self))
@@ -665,6 +673,8 @@ class PreNonDigCodex:
     Ed448:         str = '1AAD'  # Ed448 verification key, basic derivation.
     ECDSA_256r1N:  str = "1AAI"  # ECDSA secp256r1 verification key non-transferable, basic derivation.
     ECDSA_256r1:   str = "1AAJ"  # ECDSA secp256r1 verification or encryption key, basic derivation
+    MLDSA_44N:     str = '3AAA'  # MLDSA_44 1312 Byte public key non-transferable with lead size 2
+    MLDSA_44:      str = '3AAB'  # MLDSA_44 1312 Byte public key transferable with lead size 2
 
     def __iter__(self):
         return iter(astuple(self))
@@ -830,8 +840,12 @@ class Matter:
         '1AAU': Sizage(hs=4, ss=0, xs=0, fs=180, ls=0),
         '1__-': Sizage(hs=4, ss=2, xs=0, fs=12, ls=0),
         '1___': Sizage(hs=4, ss=0, xs=0, fs=8, ls=0),
+        '2AAA': Sizage(hs=4, ss=0, xs=0, fs=48, ls=1),
+        '2AAB': Sizage(hs=4, ss=0, xs=0, fs=3232, ls=1),
         '2__-': Sizage(hs=4, ss=2, xs=1, fs=12, ls=1),
         '2___': Sizage(hs=4, ss=0, xs=0, fs=8, ls=1),
+        '3AAA': Sizage(hs=4, ss=0, xs=0, fs=1756, ls=2),
+        '3AAB': Sizage(hs=4, ss=0, xs=0, fs=1756, ls=2),
         '3__-': Sizage(hs=4, ss=2, xs=0, fs=12, ls=2),
         '3___': Sizage(hs=4, ss=0, xs=0, fs=8, ls=2),
         '4A': Sizage(hs=2, ss=2, xs=0, fs=None, ls=0),
@@ -3530,6 +3544,8 @@ class Verfer(Matter):
             self._verify = self._secp384r1
         elif self.code in [MtrDex.ECDSA_521r1N, MtrDex.ECDSA_521r1]:
             self._verify = self._secp521r1
+        elif self.code in [MtrDex.MLDSA_44N, MtrDex.MLDSA_44]:
+            self._verify = self._mldsa44
         else:
             raise ValueError(f"Unsupported code={self.code} for verifier")
 
@@ -3615,7 +3631,6 @@ class Verfer(Matter):
         """Verify Ed448 sig on ser using key
         Returns True if verified False otherwise
 
-
         Parameters:
             sig: bytes signature
             ser: bytes serialization
@@ -3669,6 +3684,23 @@ class Verfer(Matter):
             return True
         except exceptions.InvalidSignature:
             return False
+
+    @staticmethod
+    def _mldsa44(sig, ser, key):
+        """Verify MLDSA_44 sig on ser using key
+        Returns True if verified False otherwise
+
+        Parameters:
+            sig: bytes signature
+            ser: bytes serialization
+            key: bytes public key
+        """
+        try:  # verify returns None if valid else raises ValueError
+            verkey = mldsa.MLDSA44PublicKey.from_public_bytes(key)
+            verkey.verify(sig, ser)
+        except Exception as ex:
+            return False
+        return True
 
 
 class Cigar(Matter):

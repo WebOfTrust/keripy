@@ -261,8 +261,12 @@ def test_matter_class():
         'ECDSA_521r1_Sig': '1AAU',
         'TBD0S': '1__-',
         'TBD0': '1___',
+        'MLDSA_44_Seed': '2AAA',
+        'MLDSA_44_Sig': '2AAB',
         'TBD1S': '2__-',
         'TBD1': '2___',
+        'MLDSA_44N': '3AAA',
+        'MLDSA_44': '3AAB',
         'TBD2S': '3__-',
         'TBD2': '3___',
         'StrB64_L0': '4A',
@@ -381,8 +385,12 @@ def test_matter_class():
         '1AAU': 'ECDSA_521r1_Sig',
         '1__-': 'TBD0S',
         '1___': 'TBD0',
+        '2AAA': 'MLDSA_44_Seed',
+        '2AAB': 'MLDSA_44_Sig',
         '2__-': 'TBD1S',
         '2___': 'TBD1',
+        '3AAA': 'MLDSA_44N',
+        '3AAB': 'MLDSA_44',
         '3__-': 'TBD2S',
         '3___': 'TBD2',
         '4A': 'StrB64_L0',
@@ -515,8 +523,12 @@ def test_matter_class():
         '1AAU': Sizage(hs=4, ss=0, xs=0, fs=180, ls=0),
         '1__-': Sizage(hs=4, ss=2, xs=0, fs=12, ls=0),
         '1___': Sizage(hs=4, ss=0, xs=0, fs=8, ls=0),
+        '2AAA': Sizage(hs=4, ss=0, xs=0, fs=48, ls=1),
+        '2AAB': Sizage(hs=4, ss=0, xs=0, fs=3232, ls=1),
         '2__-': Sizage(hs=4, ss=2, xs=1, fs=12, ls=1),
         '2___': Sizage(hs=4, ss=0, xs=0, fs=8, ls=1),
+        '3AAA': Sizage(hs=4, ss=0, xs=0, fs=1756, ls=2),
+        '3AAB': Sizage(hs=4, ss=0, xs=0, fs=1756, ls=2),
         '3__-': Sizage(hs=4, ss=2, xs=0, fs=12, ls=2),
         '3___': Sizage(hs=4, ss=0, xs=0, fs=8, ls=2),
         '4A': Sizage(hs=2, ss=2, xs=0, fs=None, ls=0),
@@ -6579,8 +6591,11 @@ def test_prefixer():
         'Ed448N': '1AAC',
         'Ed448': '1AAD',
         'ECDSA_256r1N': '1AAI',
-        'ECDSA_256r1': '1AAJ'
+        'ECDSA_256r1': '1AAJ',
+        'MLDSA_44N': '3AAA',
+        'MLDSA_44': '3AAB'
     }
+
 
     preN = 'BKxy2sgzfplyr-tgwIxS19f2OchFHtLwPWD3v4oYimBx'
     # 'BrHLayDN-mXKv62DAjFLX1_Y5yEUe0vA9YPe_ihiKYHE'

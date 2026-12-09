@@ -369,7 +369,6 @@ def test_signer():
     cigar = Cigar(raw=sig, code=MtrDex.ECDSA_256k1_Sig)
     assert cigar.qb64 == cigarqb64
 
-
     # test ed448
     seed = blake3.blake3(b"fakesalt", derive_key_context="test").digest(length=57)
     assert len(seed) == 57  # 24 bit aligned so no pad characters when B64
@@ -447,6 +446,32 @@ def test_signer():
     index = 1
     siger = signer.sign(ser, index=index, code=MtrDex.ECDSA_521r1_Seed)
     assert siger.code == IdrDex.ECDSA_521r1_Sig
+    assert len(siger.raw) == Indexer._rawSize(siger.code)
+    assert siger.index == index
+    assert siger.ondex == index
+    assert signer.verfer.verify(siger.raw, ser)
+    assert not signer.verfer.verify(siger.raw, ser + b'ABCDEFG')
+
+    # test mldsa_44
+    seed = blake3.blake3(b"fakesalt", derive_key_context="test").digest(length=32)
+    assert len(seed) == 32  # 1pad when Base64
+    ser = b'abc'
+    signer = Signer(raw=seed, code=MtrDex.MLDSA_44_Seed)
+    assert signer.code == MtrDex.MLDSA_44_Seed
+    assert len(signer.raw) == Matter._rawSize(signer.code)
+    assert signer.raw == seed
+    assert signer.verfer.code == MtrDex.MLDSA_44
+    assert len(signer.verfer.raw) == Matter._rawSize(signer.verfer.code)
+
+    cigar = signer.sign(ser)
+    assert cigar.code == MtrDex.MLDSA_44_Sig
+    assert len(cigar.raw) == Matter._rawSize(cigar.code)
+    assert signer.verfer.verify(cigar.raw, ser)
+    assert not signer.verfer.verify(cigar.raw, ser + b'1234')
+
+    index = 1
+    siger = signer.sign(ser, index=index, code=MtrDex.MLDSA_44_Seed)
+    assert siger.code == IdrDex.MLDSA_44_Sig
     assert len(siger.raw) == Indexer._rawSize(siger.code)
     assert siger.index == index
     assert siger.ondex == index
