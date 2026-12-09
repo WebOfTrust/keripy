@@ -25,6 +25,8 @@ from .indexing import IdrDex, Siger
 DSS_SIG_MODE = "fips-186-3"
 ECDSA_256r1_SEEDBYTES = 32
 ECDSA_256k1_SEEDBYTES = 32
+ECDSA_384r1_SEEDBYTES = 48
+ECDSA_521r1_SEEDBYTES = 48
 
 # secret derivation security tier
 Tierage = namedtuple("Tierage", 'low med high')
@@ -48,6 +50,8 @@ SeedCodeByVerferCode = {
     MtrDex.ECDSA_256r1N: MtrDex.ECDSA_256r1_Seed,
     MtrDex.ECDSA_256k1: MtrDex.ECDSA_256k1_Seed,
     MtrDex.ECDSA_256k1N: MtrDex.ECDSA_256k1_Seed,
+    MtrDex.Ed448: MtrDex.Ed448_Seed,
+    MtrDex.Ed448N: MtrDex.Ed448_Seed,
 }
 
 # Every private key seed Signer can be built from. Derived from the mapping above rather than

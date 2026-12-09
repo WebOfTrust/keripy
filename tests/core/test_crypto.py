@@ -631,61 +631,6 @@ def test_sha3():
     """Done Test"""
 
 
-def test_secp256r1():
-    """test secp256r1
-
-    https://cryptography.io/en/latest/hazmat/primitives/asymmetric/ec/
-    """
-
-    # create keypair without seed
-    private_key = ec.generate_private_key(ec.SECP256R1())
-    assert isinstance(private_key.curve, ec.SECP256R1)
-    assert private_key.key_size == 256     # for the secp256r1 curve, the private key is 256-bit integer (32 bytes)
-
-    public_key = private_key.public_key()
-    assert isinstance(public_key.curve, ec.SECP256R1)
-    assert public_key.key_size == 256
-
-    ser = b'abcdefghijklmnopqrstuvwxyz0123456789'
-    signature = private_key.sign(ser, ec.ECDSA(hashes.SHA256()))
-    try:
-        public_key.verify(signature, ser, ec.ECDSA(hashes.SHA256()))
-    except Exception as exc:
-        assert False, f"signature verification, raised an exception {exc}"
-
-    # compress public key to bytes
-    verkey = public_key.public_bytes(encoding=Encoding.X962, format=PublicFormat.CompressedPoint) # compressed public key is 257-bit integer (~ 33 bytes)
-    assert len(verkey) == 33
-
-    # convert back to public key and verify
-    public_key = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), verkey)
-    try:
-        public_key.verify(signature, ser, ec.ECDSA(hashes.SHA256()))
-    except Exception as exc:
-        assert False, f"signature verification, raised an exception {exc}"
-
-    # decode Ecdsa-Sig-Value signature to tuple (r, s)
-    # https://cryptography.io/en/latest/hazmat/primitives/asymmetric/utils/#cryptography.hazmat.primitives.asymmetric.utils.decode_dss_signature
-    (r, s) = utils.decode_dss_signature(signature)
-    sig = bytearray(r.to_bytes(32, "big"))
-    sig.extend(s.to_bytes(32, "big"))
-
-    # encode signature to encoded Ecdsa-Sig-Value from raw r and s values
-    # https://cryptography.io/en/latest/hazmat/primitives/asymmetric/utils/#cryptography.hazmat.primitives.asymmetric.utils.encode_dss_signature
-    r = int.from_bytes(sig[:32], "big")
-    s = int.from_bytes(sig[32:], "big")
-    der = utils.encode_dss_signature(r, s)
-    #  verify der
-    try:
-        public_key.verify(der, ser, ec.ECDSA(hashes.SHA256()))
-    except Exception as exc:
-        assert False, f"signature verification, raised an exception {exc}"
-
-    with pytest.raises(exceptions.InvalidSignature):
-        public_key.verify(b'XYZ', ser, ec.ECDSA(hashes.SHA256()))
-
-    """Done Test"""
-
 
 def test_secp256k1():
     """test secp256k1
@@ -741,6 +686,74 @@ def test_secp256k1():
         public_key.verify(b'XYZ', ser, ec.ECDSA(hashes.SHA256()))
 
     """Done Test"""
+
+
+def test_secp256r1():
+    """test secp256r1
+
+    https://cryptography.io/en/latest/hazmat/primitives/asymmetric/ec/
+    """
+
+    # create keypair without seed
+    private_key = ec.generate_private_key(ec.SECP256R1())
+    assert isinstance(private_key.curve, ec.SECP256R1)
+    assert private_key.key_size == 256  # 32 bytes Base64 1 pad char
+
+    public_key = private_key.public_key()
+    assert isinstance(public_key.curve, ec.SECP256R1)
+    assert public_key.key_size == 256  # this is private key size
+
+    ser = b'abcdefghijklmnopqrstuvwxyz0123456789'
+    signature = private_key.sign(ser, ec.ECDSA(hashes.SHA256()))
+    try:
+        public_key.verify(signature, ser, ec.ECDSA(hashes.SHA256()))
+    except Exception as exc:
+        assert False, f"signature verification, raised an exception {exc}"
+
+    # build private key from random seed
+    seed = blake3.blake3(b"fakesalt", derive_key_context="test").digest(length=32)
+    assert len(seed) == 32
+    d = int.from_bytes(seed, byteorder="big")
+    sigkey = ec.derive_private_key(d, ec.SECP256R1())
+    #sigkeyraw = seed
+    # now sign
+    der = sigkey.sign(ser, ec.ECDSA(hashes.SHA256()))
+    # decode Ecdsa-Sig-Value signature to tuple (r, s)
+    # https://cryptography.io/en/latest/hazmat/primitives/asymmetric/utils/#cryptography.hazmat.primitives.asymmetric.utils.decode_dss_signature
+    (r, s) = utils.decode_dss_signature(der)
+    sig = bytearray(r.to_bytes(32, "big"))
+    sig.extend(s.to_bytes(32, "big"))  # compressed signature bytes
+    assert len(sig) == 64  # signature size
+
+    # create verkey from sigkey and then create verkeyraw compressed
+    verkey = sigkey.public_key()
+    # compress public key to bytes
+    # compressed public key is 257-bit integer (~ 33 bytes)
+    verkeyraw = verkey.public_bytes(encoding=Encoding.X962,
+                                     format=PublicFormat.CompressedPoint)
+    assert len(verkeyraw) == 33  # 24 bit aligned base64 no pad bytes
+
+    # convert verkeyraw back to public key
+    verkey = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(),
+                                                          verkeyraw)
+    # convert sig bytes back to signature and verify
+    # encode signature to encoded Ecdsa-Sig-Value from raw r and s values
+    # https://cryptography.io/en/latest/hazmat/primitives/asymmetric/utils/#cryptography.hazmat.primitives.asymmetric.utils.encode_dss_signature
+    r = int.from_bytes(sig[:32], "big")
+    s = int.from_bytes(sig[32:], "big")
+    der = utils.encode_dss_signature(r, s)
+
+    try: # verify der
+        verkey.verify(der, ser, ec.ECDSA(hashes.SHA256()))
+    except Exception as exc:
+        assert False, f"signature verification, raised an exception {exc}"
+
+    with pytest.raises(exceptions.InvalidSignature):
+        public_key.verify(b'XYZ', ser, ec.ECDSA(hashes.SHA256()))
+
+    """Done Test"""
+
+
 
 
 def test_ed448():
@@ -829,6 +842,163 @@ def test_ed448():
     """Done Test"""
 
 
+def test_secp384r1():
+    """test secp384r1
+
+    https://cryptography.io/en/latest/hazmat/primitives/asymmetric/ec/
+    """
+    # create keypair without seed
+    private_key = ec.generate_private_key(ec.SECP384R1())
+    assert isinstance(private_key.curve, ec.SECP384R1)
+    assert private_key.key_size == 384  # 48 bytes Base64 no pad chars
+
+    public_key = private_key.public_key()
+    assert isinstance(public_key.curve, ec.SECP384R1)
+    assert public_key.key_size == 384  # this is private key size
+
+    ser = b'abcdefghijklmnopqrstuvwxyz0123456789'
+    signature = private_key.sign(ser, ec.ECDSA(hashes.SHA256()))
+    try:
+        public_key.verify(signature, ser, ec.ECDSA(hashes.SHA256()))
+    except Exception as exc:
+        assert False, f"signature verification, raised an exception {exc}"
+
+    # build private key from random seed
+    while True:
+        seed = blake3.blake3(b"fakesalt", derive_key_context="test").digest(length=48)
+        assert len(seed) == 48
+        if seed:  # must be > 0
+            break
+    d = int.from_bytes(seed, byteorder="big")
+    sigkey = ec.derive_private_key(d, ec.SECP384R1())
+
+    # for test repeatability
+    seedb64 = b'7cKwNMF4Mh-VclwfLst23_g_xOjqI1b00Hgbe1720LXBel45d54nwpyDZTNdjmJM'
+    seed = decodeB64(seedb64)
+    assert len(seed) == 48
+    d = int.from_bytes(seed)
+    assert 0 < d
+    sigkey = ec.derive_private_key(d, ec.SECP384R1())
+
+    #sigkeyraw = seed
+    # now sign
+    der = sigkey.sign(ser, ec.ECDSA(hashes.SHA256()))
+    # decode Ecdsa-Sig-Value signature to tuple (r, s)
+    # https://cryptography.io/en/latest/hazmat/primitives/asymmetric/utils/#cryptography.hazmat.primitives.asymmetric.utils.decode_dss_signature
+    (r, s) = utils.decode_dss_signature(der)
+    sig = bytearray(r.to_bytes(48, "big"))
+    sig.extend(s.to_bytes(48, "big"))  # compressed signature bytes
+    assert len(sig) == 96  # signature size no pad chars Base64
+
+    # create verkey from sigkey and then create verkeyraw compressed
+    verkey = sigkey.public_key()
+    # compress public key to bytes
+    # compressed public key is 385-bit integer (~ 49 bytes)
+    verkeyraw = verkey.public_bytes(encoding=Encoding.X962,
+                                     format=PublicFormat.CompressedPoint)
+    assert len(verkeyraw) == 49  # Base64 2 pad chars
+
+    # convert verkeyraw back to public key
+    verkey = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP384R1(),
+                                                          verkeyraw)
+    # convert sig bytes back to signature and verify
+    # encode signature to encoded Ecdsa-Sig-Value from raw r and s values
+    # https://cryptography.io/en/latest/hazmat/primitives/asymmetric/utils/#cryptography.hazmat.primitives.asymmetric.utils.encode_dss_signature
+    r = int.from_bytes(sig[:48], "big")
+    s = int.from_bytes(sig[48:], "big")
+    der = utils.encode_dss_signature(r, s)
+
+    try: # verify der
+        verkey.verify(der, ser, ec.ECDSA(hashes.SHA256()))
+    except Exception as exc:
+        assert False, f"signature verification, raised an exception {exc}"
+
+    with pytest.raises(exceptions.InvalidSignature):
+        public_key.verify(b'XYZ', ser, ec.ECDSA(hashes.SHA256()))
+
+    """Done Test"""
+
+
+def test_secp521r1():
+    """test secp521r1
+
+    https://cryptography.io/en/latest/hazmat/primitives/asymmetric/ec/
+    """
+    CurveOrderP521 = 0x01FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFA51868783BF2F966B7FCC0148F709A5D03BB5C9B8899C47AEBB6FB71E91386409
+
+    # create keypair without seed
+    private_key = ec.generate_private_key(ec.SECP521R1())
+    assert isinstance(private_key.curve, ec.SECP521R1)
+    assert private_key.key_size == 521  # 65 bytes + 1 bit = 66 bytes Base64 no pad chars
+
+    public_key = private_key.public_key()
+    assert isinstance(public_key.curve, ec.SECP521R1)
+    assert public_key.key_size == 521  # this is private key size
+
+    ser = b'abcdefghijklmnopqrstuvwxyz0123456789'
+    signature = private_key.sign(ser, ec.ECDSA(hashes.SHA256()))
+    try:
+        public_key.verify(signature, ser, ec.ECDSA(hashes.SHA256()))
+    except Exception as exc:
+        assert False, f"signature verification, raised an exception {exc}"
+
+    # build private key from random seed  66 bytes with 7 MSbits set to 0
+    while True:
+        seed = blake3.blake3(b"fakesalt", derive_key_context="test").digest(length=66)
+        assert len(seed) == 66  # 528 bits  66 bytes no pad chars in Base64
+        d = int.from_bytes(seed, byteorder="big")
+        d = (d & ((1 << 521) - 1))  # mask off 7 MSbs
+        if 0 < d < CurveOrderP521:  # must be in range
+            break
+    sigkey = ec.derive_private_key(d, ec.SECP521R1())
+
+    # for test repeatability
+    seedb64 = b'AcKwNMF4Mh-VclwfLst23_g_xOjqI1b00Hgbe1720LXBel45d54nwpyDZTNdjmJMRzpgK3B5PWsPfSzRSCCu_bXx'
+    seed = decodeB64(seedb64)
+    assert len(seed) == 66
+    d = int.from_bytes(seed)
+    assert 0 < d < CurveOrderP521
+    sigkey = ec.derive_private_key(d, ec.SECP521R1())
+
+    # now sign
+    der = sigkey.sign(ser, ec.ECDSA(hashes.SHA256()))
+    # decode Ecdsa-Sig-Value signature to tuple (r, s)
+    # https://cryptography.io/en/latest/hazmat/primitives/asymmetric/utils/#cryptography.hazmat.primitives.asymmetric.utils.decode_dss_signature
+    (r, s) = utils.decode_dss_signature(der)
+    sig = bytearray(r.to_bytes(66, "big"))
+    sig.extend(s.to_bytes(66, "big"))  # compressed signature bytes
+    assert len(sig) == 132  # signature size no pad chars in Base64
+
+    # create verkey from sigkey and then create verkeyraw compressed
+    verkey = sigkey.public_key()
+    # compress public key to bytes
+    # compressed public key is 385-bit integer (~ 49 bytes)
+    verkeyraw = verkey.public_bytes(encoding=Encoding.X962,
+                                     format=PublicFormat.CompressedPoint)
+    assert len(verkeyraw) == 67  # 2 pad chars in Base64
+
+    # convert verkeyraw back to public key
+    verkey = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP521R1(),
+                                                          verkeyraw)
+    # convert sig bytes back to signature and verify
+    # encode signature to encoded Ecdsa-Sig-Value from raw r and s values
+    # https://cryptography.io/en/latest/hazmat/primitives/asymmetric/utils/#cryptography.hazmat.primitives.asymmetric.utils.encode_dss_signature
+    r = int.from_bytes(sig[:66], "big")
+    s = int.from_bytes(sig[66:], "big")
+    der = utils.encode_dss_signature(r, s)
+
+    try: # verify der
+        verkey.verify(der, ser, ec.ECDSA(hashes.SHA256()))
+    except Exception as exc:
+        assert False, f"signature verification, raised an exception {exc}"
+
+    with pytest.raises(exceptions.InvalidSignature):
+        public_key.verify(b'XYZ', ser, ec.ECDSA(hashes.SHA256()))
+    """Done Test"""
+
+
+
+
 def test_bext_b3():
     """BEXT-B3 key exchange protocol from
     https://www.researchgate.net/publication/394046262_Boolean_semiring_key-exchange_with_BLAKE3_security_BKEX-B3
@@ -885,7 +1055,9 @@ if __name__ == "__main__":
     test_blake2s()
     test_sha2()
     test_sha3()
-    test_secp256r1()
     test_secp256k1()
+    test_secp256r1()
     test_ed448()
+    test_secp384r1()
+    test_secp521r1()
     test_bext_b3()

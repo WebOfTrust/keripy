@@ -277,6 +277,10 @@ class MatterCodex:
     Tag6:                 str = '0M'  # Tag6 6 B64 encoded chars for special values
     Tag9:                 str = '0N'  # Tag9 9 B64 encoded chars + 1 prepad for special values
     Tag10:                str = '0O'  # Tag10 10 B64 encoded chars for special values
+    ECDSA_384r1N:         str = '0P'  # ECDSA secp384r1 49 Byte verification key non-transferable, basic derivation.
+    ECDSA_384r1:          str = '0Q'  # ECDSA secp384r1 49 Byte verification or encryption key transferable, basic derivation.
+    ECDSA_521r1N:         str = '0R'  # ECDSA secp521r1 67 Byte verification key non-transferable, basic derivation.
+    ECDSA_521r1:          str = '0S'  # ECDSA secp521r1 67 Byte verification or encryption key transferable, basic derivation.
     ECDSA_256k1N:         str = '1AAA'  # ECDSA secp256k1 verification key non-transferable, basic derivation.
     ECDSA_256k1:          str = '1AAB'  # ECDSA public verification or encryption key, basic derivation
     Ed448N:               str = '1AAC'  # Ed448 57 Byte non-transferable public signing verification key. Basic derivation.
@@ -294,6 +298,10 @@ class MatterCodex:
     Escape:               str = '1AAO'  # Escape code for escaping special map fields
     Empty:                str = '1AAP'  # Empty value for Nonce, UUID, or related fields
     Ed448_Seed:           str = '1AAQ'  # Ed448 57 Byte private key seed
+    ECDSA_384r1_Seed:     str = '1AAR'  # ECDSA secp384r1 384 bit 48 byte random Seed for private key
+    ECDSA_384r1_Sig:      str = '1AAS'  # ECDSA secp384r1 96 byte signature.
+    ECDSA_521r1_Seed:     str = '1AAT'  # ECDSA secp521r1 521 bit 66 byte random Seed for private key
+    ECDSA_521r1_Sig:      str = '1AAU'  # ECDSA secp521r1 132 byte signature.
     TBD0S:                str = '1__-'  # Testing purposes only, fixed special values with non-empty raw lead size 0
     TBD0:                 str = '1___'  # Testing purposes only, fixed with lead size 0
     TBD1S:                str = '2__-'  # Testing purposes only, fixed special values with non-empty raw lead size 1
@@ -786,6 +794,10 @@ class Matter:
         '0M': Sizage(hs=2, ss=6, xs=0, fs=8, ls=0),
         '0N': Sizage(hs=2, ss=10, xs=1, fs=12, ls=0),
         '0O': Sizage(hs=2, ss=10, xs=0, fs=12, ls=0),
+        '0P': Sizage(hs=2, ss=0, xs=0, fs=68, ls=0),
+        '0Q': Sizage(hs=2, ss=0, xs=0, fs=68, ls=0),
+        '0R': Sizage(hs=2, ss=0, xs=0, fs=92, ls=0),
+        '0S': Sizage(hs=2, ss=0, xs=0, fs=92, ls=0),
         '1AAA': Sizage(hs=4, ss=0, xs=0, fs=48, ls=0),
         '1AAB': Sizage(hs=4, ss=0, xs=0, fs=48, ls=0),
         '1AAC': Sizage(hs=4, ss=0, xs=0, fs=80, ls=0),
@@ -803,6 +815,10 @@ class Matter:
         '1AAO': Sizage(hs=4, ss=0, xs=0, fs=4, ls=0),
         '1AAP': Sizage(hs=4, ss=0, xs=0, fs=4, ls=0),
         '1AAQ': Sizage(hs=4, ss=0, xs=0, fs=80, ls=0),
+        '1AAR': Sizage(hs=4, ss=0, xs=0, fs=64, ls=0),
+        '1AAS': Sizage(hs=4, ss=0, xs=0, fs=128, ls=0),
+        '1AAT': Sizage(hs=4, ss=0, xs=0, fs=88, ls=0),
+        '1AAU': Sizage(hs=4, ss=0, xs=0, fs=176, ls=0),
         '1__-': Sizage(hs=4, ss=2, xs=0, fs=12, ls=0),
         '1___': Sizage(hs=4, ss=0, xs=0, fs=8, ls=0),
         '2__-': Sizage(hs=4, ss=2, xs=1, fs=12, ls=1),
