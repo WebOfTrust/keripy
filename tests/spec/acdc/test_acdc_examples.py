@@ -601,7 +601,7 @@ def test_blindable_state_tel_examples_JSON():
                                        ts='')
     assert blinder.qb64 == qb64
     assert blinder.said == blid
-    assert blinder.uuid == uuid
+    assert blinder.ue == uuid
     assert blinder.acdc == acdc
     assert blinder.state == state
     assert Blinder.enclose([blinder]).decode() == eqb64
@@ -650,7 +650,7 @@ def test_blindable_state_tel_examples_JSON():
     blinder = Blinder.blind(acdc=acdc, state=state, salt=salt, sn=sn)
     assert blinder.qb64 == qb64
     assert blinder.said == blid
-    assert blinder.uuid == uuid
+    assert blinder.ue == uuid
     assert blinder.acdc == acdc
     assert blinder.state == state
     assert Blinder.enclose([blinder]).decode() == eqb64
@@ -691,7 +691,7 @@ def test_blindable_state_tel_examples_JSON():
 
     blinder = Blinder.blind(acdc=acdc, state=state, salt=salt, sn=sn)
     assert blinder.said == blid
-    assert blinder.uuid == uuid
+    assert blinder.ue == uuid
     assert blinder.acdc == acdc
     assert blinder.state == state
 
@@ -778,7 +778,7 @@ def test_blindable_state_tel_examples_JSON():
 
 
     assert blinder.said == blid
-    assert blinder.uuid == uuid
+    assert blinder.ue == uuid
     assert blinder.acdc == acdc
     assert blinder.state == state
     assert blinder.bsn == bsn
@@ -836,7 +836,7 @@ def test_blindable_state_tel_examples_JSON():
     blinder = Blinder.blind(acdc=acdc, state=state, salt=salt, sn=sn,
                             bound=True, bsn=bsn, bd=bd)
     assert blinder.said == blid
-    assert blinder.uuid == uuid
+    assert blinder.ue == uuid
 
     assert blinder.acdc == acdc
     assert blinder.state == state
@@ -889,7 +889,7 @@ def test_blindable_state_tel_examples_JSON():
     blinder = Blinder.blind(acdc=acdc, state=state, salt=salt, sn=sn,
                             bound=True, bsn=bsn, bd=bd)
     assert blinder.said == blid
-    assert blinder.uuid == uuid
+    assert blinder.ue == uuid
     assert blinder.acdc == acdc
     assert blinder.state == state
     assert blinder.bsn == bsn

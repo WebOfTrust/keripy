@@ -2194,8 +2194,10 @@ class Blinder(Structor):
     Properties:
         blid (str): alias of .said property
         blidb (bytes): alias .saidb property
-        uuid (str): qb64 uuid of BlindState CESR .data.u 'u' field
-        uuidb (bytes): qb64b uuid of BlindState CESR .data.u 'u' field
+        ue (str): qb64 uuid of BlindState CESR .data.u 'u' field
+        ueb (bytes): qb64b uuid of BlindState CESR .data.u 'u' field
+        uuid (str): qb64 uuid of BlindState CESR .data.u 'u' field (deprecated)
+        uuidb (bytes): qb64b uuid of BlindState CESR .data.u 'u' field (deprecated)
         acdc (str): qb64 transaction acdc said or empty of
             BlindState CESR .data.td 'td' field
         acdcb (bytes): qb64b transaction acdc said of
@@ -2268,11 +2270,11 @@ class Blinder(Structor):
     Tier = Tiers.low  # since used as blinding factor not authenticator
 
     @classmethod
-    def makeUUID(cls, raw=None, salt=None, sn=1, tier=None):
-        """Creates UUID salty nonce from provided parameters
+    def makeUE(cls, raw=None, salt=None, sn=1, tier=None, slow=True):
+        """Creates UE (unique entropy) salty nonce from provided parameters
 
         Returns:
-            uuid (str): blinding factor qb64
+            ue (str): blinding factor qb64
 
         Parameters:
             raw (bytes|None): random crypto material as salt
@@ -2280,16 +2282,19 @@ class Blinder(Structor):
             sn (int): sequence number of blindable update message. Converted to
                 Number.snh which is hex str no leading zeros
             tier (str|None): used to generate salt when not provided
+            slow (bool): True means use Argon2 slow hash derivation at tier
+                         False means use Blake3 KDF mode
         """
         tier = tier if tier is not None else cls.Tier
         salter = Salter(raw=raw, qb64=salt, tier=tier)
         path = Number(num=sn).snh
-        return Noncer(raw=salter.stretch(path=path), code=NonceDex.Salt_256).qb64
+        return Noncer(raw=salter.stretch(path=path, slow=slow),
+                      code=NonceDex.Salt_256).qb64
 
 
     @classmethod
-    def blind(cls, *, raw=None, salt=None, sn=1, tier=None, acdc='', state='',
-                      bound=False, bsn=0, bd=''):
+    def blind(cls, *, raw=None, salt=None, sn=1, tier=None, slow=True,
+                      acdc='', state='', bound=False, bsn=0, bd=''):
         """Creates blinded blinder by generating blinding factor uuid given:
            either raw or salt as shared secret if both None then generate salt
            sn of blindable update event,
@@ -2307,6 +2312,8 @@ class Blinder(Structor):
                 Number.snh which is hex str no leading zeros, used as the
                 derivation path to generate uuid
             tier (str|None): used to generate uuid
+            slow (bool): True means use Argon2 slow hash derivation at tier
+                         False means use Blake3 KDF mode
             acdc (str): qb64 said of associated acdc (trans event acdc).
                 Allows empty str for placeholder
             state (str): state string value.
@@ -2322,7 +2329,7 @@ class Blinder(Structor):
                     when bound==True and bsaid is not empty
                 Empty string means placeholder and bsn must be 0
         """
-        uuid = cls.makeUUID(raw=raw, salt=salt, sn=sn, tier=tier)
+        uuid = cls.makeUE(raw=raw, salt=salt, sn=sn, tier=tier, slow=slow)
 
         if bound:
             crew = BoundState(d="", u=uuid, td=acdc, ts=state, bn=bsn, bd=bd)
@@ -2332,7 +2339,7 @@ class Blinder(Structor):
 
 
     @classmethod
-    def unblind(cls, said, *, uuid=None, acdc="", states=None,
+    def unblind(cls, said, *, ue=None, acdc="", states=None,
                 raw=None, salt=None, sn=1, tier=None, bound=False, bounds=None):
         """Creates unblinded blinder given said, uuid, acdc said, and states
         list of possible state values. Always attempts to unblind against the
@@ -2350,8 +2357,8 @@ class Blinder(Structor):
 
         Parameters:
             said (str): qb64 said of blinded blinder
-            uuid (str|None): qb64 blinding uuid hierarchically derived from blindable
-                update sn and salty nonce
+            ue (str|None): qb64 blinding unique entropy hierarchically derived
+                from blindable update sn and salty nonce
             acdc (str): qb64 said of associated acdc (trans event acdc)
             states (list[str]|None): list of possible state value string
             raw (bytes|None): random crypto material as salt
@@ -2375,10 +2382,10 @@ class Blinder(Structor):
         and unblinded blinder that verifies against the provided said and uuid.
         Empty combinations for placeholder blinder
         """
-        if uuid is None:  # create uuid from salt and sn
+        if ue is None:  # create uuid from salt and sn
             if salt is None:
                 raise InvalidValueError(f"Invalid {salt=}")
-            uuid = cls.makeUUID(raw=raw, salt=salt, sn=sn, tier=tier)
+            ue = cls.makeUE(raw=raw, salt=salt, sn=sn, tier=tier)
 
         acdcs = [acdc]
         if "" not in acdcs:
@@ -2396,7 +2403,7 @@ class Blinder(Structor):
                 # bn = f"{bsn:x}"  # numh respects ints now
                 for td in acdcs:
                     for ts in states:
-                        crew = BoundState(d="", u=uuid, td=td, ts=ts, bn=bsn, bd=bd)
+                        crew = BoundState(d="", u=ue, td=td, ts=ts, bn=bsn, bd=bd)
                         blinder = cls(crew=crew, makify=True, saidive=True)
                         if blinder.crew.d == said:
                             return blinder
@@ -2404,7 +2411,7 @@ class Blinder(Structor):
         else:
             for td in acdcs:
                 for ts in states:
-                    crew = BlindState(d="", u=uuid, td=td, ts=ts)
+                    crew = BlindState(d="", u=ue, td=td, ts=ts)
                     blinder = cls(crew=crew, makify=True, saidive=True)
                     if blinder.crew.d == said:
                         return blinder
@@ -2474,10 +2481,36 @@ class Blinder(Structor):
         """
         return self.saidb
 
+    @property
+    def ue(self):
+        """ue unique entropy property getter
+
+        alias of uuid
+
+        Returns:
+            ue (str): ue (unique entropy) of BlindState CESR .data.u 'u' field
+        """
+        return self.data.u.nonce
+
+
+    @property
+    def ueb(self):
+        """ueb unique entropy property getter
+
+        alias of uuidb
+
+        Returns:
+            ueb (bytes): qb64b ue (unique entropy) of BlindState
+                        CESR .data.u 'u' field
+        """
+        return self.data.u.nonceb
+
 
     @property
     def uuid(self):
         """uuid property getter
+
+        alias of ue
 
         Returns:
             uuid (str): uuid of BlindState CESR .data.u 'u' field
@@ -2489,8 +2522,11 @@ class Blinder(Structor):
     def uuidb(self):
         """uuidb property getter
 
+        alias of ueb
+
         Returns:
-            uuidb (bytes): qb64b uuid of BlindState CESR .data.u 'u' field"""
+            uuidb (bytes): qb64b uuid of BlindState CESR .data.u 'u' field
+        """
         return self.data.u.nonceb
 
 
@@ -2651,8 +2687,10 @@ class Mediar(Structor):
         dummy (str): char used to dummy saidive fields when computing said
 
     Properties:
-        uuid (str): qb64 uuid of TypeMedia CESR .data.u.qb64 'u' field
-        uuidb (bytes): qb64b uuid of TypeMedia CESR .data.u.qb64b 'u' field
+        ue (str): qb64 unique entropy of TypeMedia CESR .data.u.qb64 'u' field
+        ueb (bytes): qb64b unique entropy of TypeMedia CESR .data.u.qb64b 'u' field
+        uuid (str): qb64 of TypeMedia CESR .data.u.qb64 'u' field
+        uuidb (bytes): qb64b of TypeMedia CESR .data.u.qb64b 'u' field
         mt (str): media type string TypeMedia  .data.mt.text 'mt' field
         mtb (bytes): media tytpe as bytes TypeMedia .data.mt.text 'mt' field
         mv (str):  media value string TypeMedia .data.mv.text 'mv' field
@@ -2725,6 +2763,30 @@ class Mediar(Structor):
 
         if self.clan not in self.Clans:
             raise InvalidValueError("Unrecognized clan={self.clan}")
+
+    @property
+    def ue(self):
+        """ue unique entropy property getter
+
+        alias of uuid
+
+        Returns:
+            ue (str): ue (unique entropy) of BlindState CESR .data.u 'u' field
+        """
+        return self.data.u.nonce
+
+
+    @property
+    def ueb(self):
+        """ueb unique entropy property getter
+
+        alias of uuidb
+
+        Returns:
+            ueb (bytes): qb64b ue (unique entropy) of BlindState
+                        CESR .data.u 'u' field
+        """
+        return self.data.u.nonceb
 
 
     @property

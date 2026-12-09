@@ -50,9 +50,12 @@ SeedCodeByVerferCode = {
     MtrDex.ECDSA_256r1N: MtrDex.ECDSA_256r1_Seed,
     MtrDex.ECDSA_256k1: MtrDex.ECDSA_256k1_Seed,
     MtrDex.ECDSA_256k1N: MtrDex.ECDSA_256k1_Seed,
-    MtrDex.Ed448: MtrDex.Ed448_Seed,
-    MtrDex.Ed448N: MtrDex.Ed448_Seed,
+
 }
+
+# Todo add new seed codes and rountrips through encryptor
+#MtrDex.Ed448: MtrDex.Ed448_Seed,
+#MtrDex.Ed448N: MtrDex.Ed448_Seed,
 
 # Every private key seed Signer can be built from. Derived from the mapping above rather than
 # written out again, so the two cannot disagree about which algorithms exist.
