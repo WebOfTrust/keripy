@@ -610,13 +610,16 @@ class PreCodex:
     Blake2b_512:   str = '0E'  # Blake2b 512 bit digest self-addressing derivation.
     SHA3_512:      str = '0F'  # SHA3 512 bit digest self-addressing derivation.
     SHA2_512:      str = '0G'  # SHA2 512 bit digest self-addressing derivation.
+    ECDSA_384r1N:  str = '0P'  # ECDSA secp384r1 49 Byte verification key non-transferable, basic derivation.
+    ECDSA_384r1:   str = '0Q'  # ECDSA secp384r1 49 Byte verification or encryption key transferable, basic derivation.
+    ECDSA_521r1N:  str = '0R'  # ECDSA secp521r1 67 Byte verification key non-transferable, basic derivation.
+    ECDSA_521r1:   str = '0S'  # ECDSA secp521r1 67 Byte verification or encryption key transferable, basic derivation.
     ECDSA_256k1N:  str = '1AAA'  # ECDSA secp256k1 verification key non-transferable, basic derivation.
     ECDSA_256k1:   str = '1AAB'  # ECDSA public verification or encryption key, basic derivation
     Ed448N:        str = '1AAC'  # Ed448 verification key non-transferable, basic derivation.
     Ed448:         str = '1AAD'  # Ed448 verification key, basic derivation.
     ECDSA_256r1N:  str = "1AAI"  # ECDSA secp256r1 verification key non-transferable, basic derivation.
     ECDSA_256r1:   str = "1AAJ"  # ECDSA secp256r1 verification or encryption key, basic derivation
-
 
     def __iter__(self):
         return iter(astuple(self))
@@ -631,6 +634,8 @@ class NonTransCodex:
     Only provide defined codes.
     Undefined are left out so that inclusion(exclusion) via 'in' operator works."""
     Ed25519N:     str = 'B'  # Ed25519 verification key non-transferable, basic derivation.
+    ECDSA_384r1N:  str = '0P'  # ECDSA secp384r1 49 Byte verification key non-transferable, basic derivation.
+    ECDSA_521r1N:  str = '0R'  # ECDSA secp521r1 67 Byte verification key non-transferable, basic derivation.
     ECDSA_256k1N: str = '1AAA'  # ECDSA secp256k1 verification key non-transferable, basic derivation.
     Ed448N:       str = '1AAC'  # Ed448 verification key non-transferable, basic derivation.
     ECDSA_256r1N: str = "1AAI"  # ECDSA secp256r1 verification key non-transferable, basic derivation.
@@ -650,6 +655,10 @@ class PreNonDigCodex:
     Undefined are left out so that inclusion(exclusion) via 'in' operator works."""
     Ed25519N:      str = 'B'  # Ed25519 verification key non-transferable, basic derivation.
     Ed25519:       str = 'D'  # Ed25519 verification key, basic derivation.
+    ECDSA_384r1N:  str = '0P'  # ECDSA secp384r1 49 Byte verification key non-transferable, basic derivation.
+    ECDSA_384r1:   str = '0Q'  # ECDSA secp384r1 49 Byte verification or encryption key transferable, basic derivation.
+    ECDSA_521r1N:  str = '0R'  # ECDSA secp521r1 67 Byte verification key non-transferable, basic derivation.
+    ECDSA_521r1:   str = '0S'  # ECDSA secp521r1 67 Byte verification or encryption key transferable, basic derivation.
     ECDSA_256k1N:  str = '1AAA'  # ECDSA secp256k1 verification key non-transferable, basic derivation.
     ECDSA_256k1:   str = '1AAB'  # ECDSA public verification or encryption key, basic derivation
     Ed448N:        str = '1AAC'  # Ed448 verification key non-transferable, basic derivation.
@@ -815,10 +824,10 @@ class Matter:
         '1AAO': Sizage(hs=4, ss=0, xs=0, fs=4, ls=0),
         '1AAP': Sizage(hs=4, ss=0, xs=0, fs=4, ls=0),
         '1AAQ': Sizage(hs=4, ss=0, xs=0, fs=80, ls=0),
-        '1AAR': Sizage(hs=4, ss=0, xs=0, fs=64, ls=0),
-        '1AAS': Sizage(hs=4, ss=0, xs=0, fs=128, ls=0),
-        '1AAT': Sizage(hs=4, ss=0, xs=0, fs=88, ls=0),
-        '1AAU': Sizage(hs=4, ss=0, xs=0, fs=176, ls=0),
+        '1AAR': Sizage(hs=4, ss=0, xs=0, fs=68, ls=0),
+        '1AAS': Sizage(hs=4, ss=0, xs=0, fs=132, ls=0),
+        '1AAT': Sizage(hs=4, ss=0, xs=0, fs=92, ls=0),
+        '1AAU': Sizage(hs=4, ss=0, xs=0, fs=180, ls=0),
         '1__-': Sizage(hs=4, ss=2, xs=0, fs=12, ls=0),
         '1___': Sizage(hs=4, ss=0, xs=0, fs=8, ls=0),
         '2__-': Sizage(hs=4, ss=2, xs=1, fs=12, ls=1),
@@ -3511,14 +3520,18 @@ class Verfer(Matter):
 
         if self.code in [MtrDex.Ed25519N, MtrDex.Ed25519]:
             self._verify = self._ed25519
-        elif self.code in [MtrDex.ECDSA_256r1N, MtrDex.ECDSA_256r1]:
-            self._verify = self._secp256r1
         elif self.code in [MtrDex.ECDSA_256k1N, MtrDex.ECDSA_256k1]:
             self._verify = self._secp256k1
+        elif self.code in [MtrDex.ECDSA_256r1N, MtrDex.ECDSA_256r1]:
+            self._verify = self._secp256r1
         elif self.code in [MtrDex.Ed448N, MtrDex.Ed448]:
             self._verify = self._ed448
+        elif self.code in [MtrDex.ECDSA_384r1N, MtrDex.ECDSA_384r1]:
+            self._verify = self._secp384r1
+        elif self.code in [MtrDex.ECDSA_521r1N, MtrDex.ECDSA_521r1]:
+            self._verify = self._secp521r1
         else:
-            raise ValueError("Unsupported code = {} for verifier.".format(self.code))
+            raise ValueError(f"Unsupported {code=} for verifier")
 
 
     def verify(self, sig, ser):
@@ -3538,9 +3551,9 @@ class Verfer(Matter):
 
     @staticmethod
     def _ed25519(sig, ser, key):
-        """
+        """Verify Ed25519 sig on ser using key
         Returns True if verified False otherwise
-        Verify Ed25519 sig on ser using key
+
 
         Parameters:
             sig: bytes signature
@@ -3556,10 +3569,30 @@ class Verfer(Matter):
 
 
     @staticmethod
-    def _secp256r1(sig, ser, key):
-        """
+    def _secp256k1(sig, ser, key):
+        """Verify secp256k1 sig on ser using key
         Returns True if verified False otherwise
-        Verify secp256r1 sig on ser using key
+
+
+        Parameters:
+            sig: bytes signature
+            ser: bytes serialization
+            key: bytes public key"""
+        verkey = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256K1(), key)
+        r = int.from_bytes(sig[:32], "big")
+        s = int.from_bytes(sig[32:], "big")
+        der = utils.encode_dss_signature(r, s)
+        try:
+            verkey.verify(der, ser, ec.ECDSA(hashes.SHA256()))
+            return True
+        except exceptions.InvalidSignature:
+            return False
+
+
+    @staticmethod
+    def _secp256r1(sig, ser, key):
+        """Verify secp256r1 sig on ser using key
+        Returns True if verified False otherwise
 
         Parameters:
             sig: bytes signature
@@ -3578,31 +3611,10 @@ class Verfer(Matter):
 
 
     @staticmethod
-    def _secp256k1(sig, ser, key):
-        """
-        Returns True if verified False otherwise
-        Verify secp256k1 sig on ser using key
-
-        Parameters:
-            sig: bytes signature
-            ser: bytes serialization
-            key: bytes public key"""
-        verkey = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256K1(), key)
-        r = int.from_bytes(sig[:32], "big")
-        s = int.from_bytes(sig[32:], "big")
-        der = utils.encode_dss_signature(r, s)
-        try:
-            verkey.verify(der, ser, ec.ECDSA(hashes.SHA256()))
-            return True
-        except exceptions.InvalidSignature:
-            return False
-
-
-    @staticmethod
     def _ed448(sig, ser, key):
-        """
+        """Verify Ed448 sig on ser using key
         Returns True if verified False otherwise
-        Verify secp256k1 sig on ser using key
+
 
         Parameters:
             sig: bytes signature
@@ -3614,9 +3626,49 @@ class Verfer(Matter):
             verkey.verify(sig, ser)
         except Exception as ex:
             return False
-
         return True
 
+
+    @staticmethod
+    def _secp384r1(sig, ser, key):
+        """Verify secp384r1 sig on ser using key
+        Returns True if verified False otherwise
+
+        Parameters:
+            sig: bytes signature
+            ser: bytes serialization
+            key: bytes public key
+        """
+        verkey = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP384R1(), key)
+        r = int.from_bytes(sig[:48], "big")
+        s = int.from_bytes(sig[48:], "big")
+        der = utils.encode_dss_signature(r, s)
+        try:
+            verkey.verify(der, ser, ec.ECDSA(hashes.SHA384()))
+            return True
+        except exceptions.InvalidSignature:
+            return False
+
+
+    @staticmethod
+    def _secp521r1(sig, ser, key):
+        """Verify secp521r1 sig on ser using key
+        Returns True if verified False otherwise
+
+        Parameters:
+            sig: bytes signature
+            ser: bytes serialization
+            key: bytes public key
+        """
+        verkey = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP521R1(), key)
+        r = int.from_bytes(sig[:66], "big")
+        s = int.from_bytes(sig[66:], "big")
+        der = utils.encode_dss_signature(r, s)
+        try:
+            verkey.verify(der, ser, ec.ECDSA(hashes.SHA512()))
+            return True
+        except exceptions.InvalidSignature:
+            return False
 
 
 class Cigar(Matter):

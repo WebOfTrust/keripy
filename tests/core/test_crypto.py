@@ -857,9 +857,9 @@ def test_secp384r1():
     assert public_key.key_size == 384  # this is private key size
 
     ser = b'abcdefghijklmnopqrstuvwxyz0123456789'
-    signature = private_key.sign(ser, ec.ECDSA(hashes.SHA256()))
+    signature = private_key.sign(ser, ec.ECDSA(hashes.SHA384()))
     try:
-        public_key.verify(signature, ser, ec.ECDSA(hashes.SHA256()))
+        public_key.verify(signature, ser, ec.ECDSA(hashes.SHA384()))
     except Exception as exc:
         assert False, f"signature verification, raised an exception {exc}"
 
@@ -882,7 +882,7 @@ def test_secp384r1():
 
     #sigkeyraw = seed
     # now sign
-    der = sigkey.sign(ser, ec.ECDSA(hashes.SHA256()))
+    der = sigkey.sign(ser, ec.ECDSA(hashes.SHA384()))
     # decode Ecdsa-Sig-Value signature to tuple (r, s)
     # https://cryptography.io/en/latest/hazmat/primitives/asymmetric/utils/#cryptography.hazmat.primitives.asymmetric.utils.decode_dss_signature
     (r, s) = utils.decode_dss_signature(der)
@@ -909,12 +909,12 @@ def test_secp384r1():
     der = utils.encode_dss_signature(r, s)
 
     try: # verify der
-        verkey.verify(der, ser, ec.ECDSA(hashes.SHA256()))
+        verkey.verify(der, ser, ec.ECDSA(hashes.SHA384()))
     except Exception as exc:
         assert False, f"signature verification, raised an exception {exc}"
 
     with pytest.raises(exceptions.InvalidSignature):
-        public_key.verify(b'XYZ', ser, ec.ECDSA(hashes.SHA256()))
+        public_key.verify(b'XYZ', ser, ec.ECDSA(hashes.SHA384()))
 
     """Done Test"""
 
@@ -936,9 +936,9 @@ def test_secp521r1():
     assert public_key.key_size == 521  # this is private key size
 
     ser = b'abcdefghijklmnopqrstuvwxyz0123456789'
-    signature = private_key.sign(ser, ec.ECDSA(hashes.SHA256()))
+    signature = private_key.sign(ser, ec.ECDSA(hashes.SHA512()))
     try:
-        public_key.verify(signature, ser, ec.ECDSA(hashes.SHA256()))
+        public_key.verify(signature, ser, ec.ECDSA(hashes.SHA512()))
     except Exception as exc:
         assert False, f"signature verification, raised an exception {exc}"
 
@@ -957,11 +957,13 @@ def test_secp521r1():
     seed = decodeB64(seedb64)
     assert len(seed) == 66
     d = int.from_bytes(seed)
+    md = (d & ((1 << 521) - 1))  # mask off 7 MSbs
+    assert md == d  # d was valid
     assert 0 < d < CurveOrderP521
     sigkey = ec.derive_private_key(d, ec.SECP521R1())
 
     # now sign
-    der = sigkey.sign(ser, ec.ECDSA(hashes.SHA256()))
+    der = sigkey.sign(ser, ec.ECDSA(hashes.SHA512()))
     # decode Ecdsa-Sig-Value signature to tuple (r, s)
     # https://cryptography.io/en/latest/hazmat/primitives/asymmetric/utils/#cryptography.hazmat.primitives.asymmetric.utils.decode_dss_signature
     (r, s) = utils.decode_dss_signature(der)
@@ -988,12 +990,12 @@ def test_secp521r1():
     der = utils.encode_dss_signature(r, s)
 
     try: # verify der
-        verkey.verify(der, ser, ec.ECDSA(hashes.SHA256()))
+        verkey.verify(der, ser, ec.ECDSA(hashes.SHA512()))
     except Exception as exc:
         assert False, f"signature verification, raised an exception {exc}"
 
     with pytest.raises(exceptions.InvalidSignature):
-        public_key.verify(b'XYZ', ser, ec.ECDSA(hashes.SHA256()))
+        public_key.verify(b'XYZ', ser, ec.ECDSA(hashes.SHA512()))
     """Done Test"""
 
 
