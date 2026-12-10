@@ -7,13 +7,15 @@ RegBaser(lmdb) and WebRegBaser(IndexedDB)
 
 """
 
+import sys
 from dataclasses import dataclass
 
 from ..db import Komer
 from ..kering import ConfigurationError
 from ..core import Saider
-from .regbasing import RegBaser
 from .webregbasing import WebRegBaser
+
+IS_PYODIDE = "emscripten" in sys.platform
 
 
 @dataclass
@@ -25,8 +27,10 @@ class RegistryRecord:
 
 def openRegistry(*, web=False, reopen=True, **kwa):
     """Open the backing store used by the V2 ACDC registry service."""
-    if web:
-        raise ConfigurationError("web registry backend is not yet supported by V2 Regery")
+    if web or IS_PYODIDE:
+        raise ConfigurationError("web registry requires a pre-opened WebRegBaser")
+    from .regbasing import RegBaser
+
     return RegBaser(reopen=reopen, **kwa)
 
 
@@ -34,8 +38,8 @@ class RegistryStore:
     """Small convenience wrapper around RegBaser/WebRegBaser."""
 
     def __init__(self, baser):
-        if isinstance(baser, WebRegBaser):
-            raise ConfigurationError("web registry backend is not yet supported by V2 Regery")
+        if isinstance(baser, WebRegBaser) and not baser.opened:
+            raise ConfigurationError("web registry requires a pre-opened WebRegBaser")
         self.baser = baser
         self.records = Komer(db=self.baser, subkey='regs.', klas=RegistryRecord)
 

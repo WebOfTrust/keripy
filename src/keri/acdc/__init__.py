@@ -19,10 +19,10 @@ from .chaining import (Verdicts, EdgeVerdict, valid, invalid, unknown,
 from .evaluating import EdgeEvaluator, SchemaEvaluator
 
 from .webregbasing import WebRegBaser
+from .registering import RegistryStore, openRegistry
+from .registraring import Regery, Registry, Registrar
 
 IS_PYODIDE = "emscripten" in sys.platform
 
 if not IS_PYODIDE:
     from .regbasing import RegBaser
-    from .registering import RegistryStore, openRegistry
-    from .registraring import Regery, Registry, Registrar

@@ -8,9 +8,15 @@ import asyncio
 
 import pytest
 
-from keri.acdc import messaging, webregbasing
-from keri.core import coring, serdering
+from keri import Vrsn_2_0
+from keri.acdc import (Regery, Registrar, messaging,
+                       openRegistry, registering, webregbasing)
+from keri.app.habbing import Habery
+from keri.app.webkeeping import WebKeeper
+from keri.core import Salter, coring, serdering
 from keri.db import subing
+from keri.db.webbasing import WebBaser
+from keri.kering import ConfigurationError
 
 
 class FakeStorageHandle:
@@ -61,6 +67,7 @@ def test_webregbaser_store_contract_and_persistence():
             "heds.",
             "maes.",
             "ooes.",
+            "regs.",
         ]
         expected = [
             f"acdc-reg:observer:{name}"
@@ -131,5 +138,100 @@ def test_webregbaser_store_contract_and_persistence():
         await closed.reopen(storageOpener=backend.open)
         assert closed.ooes.get(keys=serder.said, on=2) == [(pendingSaid,)]
         await closed.aclose()
+
+    asyncio.run(run())
+
+
+def test_webregbaser_preopened_registry_commits_only_anchored_events_and_reopens(monkeypatch):
+    """Run the same registrar and KEL seal checks over browser registry stores."""
+
+    class NullConfiger:
+        opened = True
+        temp = False
+
+        def get(self, human=None):
+            return {}
+
+        def close(self, clear=False):
+            self.opened = False
+            return True
+
+    async def openHabery(backend):
+        keeper = WebKeeper(name="webregery", storageOpener=backend.open)
+        baser = WebBaser(name="webregery")
+        await keeper.reopen()
+        await baser.reopen(storageOpener=backend.open)
+        return Habery(name="webregery", ks=keeper, db=baser, cf=NullConfiger(),
+                      salt=Salter(raw=b"0123456789abcdef").qb64,
+                      version=Vrsn_2_0)
+
+    async def run():
+        backend = FakeStorageBackend()
+        hby = await openHabery(backend)
+        hab = hby.makeHab(name="issuer")
+
+        for badCall in (
+            lambda: openRegistry(web=True),
+            lambda: Regery(hby=hby, web=True),
+            lambda: Regery(hby=hby, baser=webregbasing.WebRegBaser(name="unopened")),
+        ):
+            with pytest.raises(ConfigurationError, match="pre-opened WebRegBaser"):
+                badCall()
+        monkeypatch.setattr(registering, "IS_PYODIDE", True)
+        with pytest.raises(ConfigurationError, match="pre-opened WebRegBaser"):
+            openRegistry()
+        monkeypatch.setattr(registering, "IS_PYODIDE", False)
+
+        baser = webregbasing.WebRegBaser(name="webregery")
+        with pytest.raises(RuntimeError, match="not open"):
+            await baser.flush()
+
+        await baser.reopen(storageOpener=backend.open)
+        rgy = Regery(hby=hby, baser=baser)
+        registrar = Registrar(rgy=rgy)
+        registry = registrar.makeRegistry(name="residency", prefix=hab.pre)
+        rip = rgy.store.event(registry.regk)
+        assert registry.head is None
+
+        def anchor(serder):
+            seal = dict(i=registry.regk, s=serder.sad["n"], d=serder.said)
+            hab.interact(data=[seal], framed=True, gvrsn=Vrsn_2_0)
+            assert registry.anchorMsg(serder.said) is True
+
+        anchor(rip)
+        acdc = messaging.acdcmap(israid=hab.pre, regid=registry.regk,
+                                 attribute=dict(d="", residency=True),
+                                 iseaid=hab.pre)
+        _, bup = registrar.issue(registry, acdc=acdc, state="issued")
+        assert registry.head.qb64 == rip.said
+        assert rgy.store.seqEvent(registry.regk, 1) is None
+        assert baser.maes.get(keys=registry.regk, on=1) == [(bup.said,)]
+        anchor(bup)
+        bupAnchor = rgy.store.anchor(bup.said)
+        assert bupAnchor is not None
+        assert baser.maes.get(keys=registry.regk, on=1) == []
+
+        assert await baser.flush() > 0
+        await baser.aclose()
+        with pytest.raises(ConfigurationError, match="pre-opened WebRegBaser"):
+            Regery(hby=hby, baser=baser)
+
+        await hby.ks.aclose()
+        await hby.db.aclose()
+
+        reopened = webregbasing.WebRegBaser(name="webregery")
+        await reopened.reopen(storageOpener=backend.open)
+        reopenedHby = await openHabery(backend)
+        reopenedRgy = Regery(hby=reopenedHby, baser=reopened)
+        reloaded = reopenedRgy.registryByName("residency")
+        assert reloaded.hab.pre == hab.pre
+        assert reloaded.regk == registry.regk
+        assert reloaded.head.qb64 == bup.said
+        assert reopenedRgy.store.cloneTel(reloaded.regk) == rip.raw + bup.raw
+        assert tuple(item.qb64 for item in reopenedRgy.store.anchor(bup.said)) == tuple(
+            item.qb64 for item in bupAnchor)
+        await reopened.aclose()
+        await reopenedHby.ks.aclose()
+        await reopenedHby.db.aclose()
 
     asyncio.run(run())

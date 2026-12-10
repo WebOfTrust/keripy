@@ -4447,6 +4447,29 @@ def test_clean_current_version_habitat():
     asyncio.run(run())
 
 
+def test_webbaser_get_evt_last_pre_iter_excludes_superseded_duplicates():
+    """getEvtLastPreIter yields only the latest event per sn on WebBaser."""
+    async def _go():
+        baser = WebBaser(name="evt-last-pre")
+        await baser.reopen(clear=True, storageOpener=FakeStorageBackend().open)
+
+        s0, s1 = Signer(raw=b"0123456789abcdef" * 2), Signer(raw=b"abcdef0123456789" * 2)
+        icp = incept(keys=[s0.verfer.qb64], ndigs=[Diger(ser=s1.verfer.qb64b).qb64], gvrsn=Vrsn_2_0)
+        ixn1 = interact(pre=icp.pre, dig=icp.said, sn=1, data=[dict(d=icp.said)], gvrsn=Vrsn_2_0)
+        rot1 = rotate(pre=icp.pre, keys=[s1.verfer.qb64], dig=icp.said, sn=1, ndigs=[], gvrsn=Vrsn_2_0)
+
+        for sn, serder in ((0, icp), (1, ixn1), (1, rot1)):
+            baser.evts.pin(keys=(icp.pre, serder.said), val=serder)
+            baser.kels.add(keys=icp.pre, on=sn, val=serder.said)
+
+        assert [s.said for s in baser.getEvtPreIter(pre=icp.pre)] == [icp.said, ixn1.said, rot1.said]
+        assert [s.said for s in baser.getEvtLastPreIter(pre=icp.pre)] == [icp.said, rot1.said]
+        assert [s.said for s in baser.getEvtLastPreIter(pre=icp.pre, sn=1)] == [rot1.said]
+        await baser.aclose(clear=True)
+
+    asyncio.run(_go())
+
+
 def test_webbaser_clone_all_pre_iter():
     """Test first-seen event replay for every identifier in the database."""
     async def run():

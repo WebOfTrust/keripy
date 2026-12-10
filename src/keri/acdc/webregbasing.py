@@ -68,6 +68,9 @@ class WebRegBaser(WebDBer):
             More than one value per effective DB key is allowed in insertion
             order without dupsort.
 
+        'regs.' is declared in SubDbNames for RegistryStore alias records
+            (opened via Komer on subkey 'regs.').
+
     """
 
     StoragePrefix = "acdc-reg"
@@ -90,6 +93,7 @@ class WebRegBaser(WebDBer):
             "heds.",
             "maes.",
             "ooes.",
+            "regs.",  # RegistryStore alias records.
         ]
         self.SubDbNames = SubDbNames
 
@@ -161,6 +165,12 @@ class WebRegBaser(WebDBer):
             raise RuntimeError("WebRegBaser is not open")
 
         self.db.setVer(val)
+
+    async def flush(self):
+        """Persist dirty registry stores to browser storage."""
+        if not self.opened or self.db is None:
+            raise RuntimeError("WebRegBaser is not open")
+        return await self.db.flush()
 
     def close(self, *, clear=False):
         """
