@@ -27,9 +27,10 @@ class Regery:
             name (str): human-facing storage name for the registry backend.
             base (str): optional storage base path qualifier.
             baser (RegBaser | WebRegBaser | None): optional pre-opened registry
-                backend. When ``None``, one is created from ``openRegistry``.
+                backend. When ``None``, a native backend is opened via
+                ``openRegistry``. Callers own async browser flush and close.
             temp (bool): True means use temporary storage semantics.
-            web (bool): True means use the web storage backend.
+            web (bool): Requires passing a pre-opened WebRegBaser as baser.
 
         Returns:
             None

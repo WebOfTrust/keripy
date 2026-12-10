@@ -359,7 +359,9 @@ async def test_signed_ipex_apply(selenium_keri):
     from keri.acdc import ipexing
     from webbasing_fixtures import FakeStorageBackend, close_habery, open_habery
 
-    assert hasattr(acdc, "WebRegBaser")
+    for attr in ("WebRegBaser", "RegistryStore", "openRegistry",
+                 "Regery", "Registry", "Registrar"):
+        assert hasattr(acdc, attr)
     hby = await open_habery(FakeStorageBackend(), "ipex-apply")
     try:
         sender = hby.makeHab(name="sender")

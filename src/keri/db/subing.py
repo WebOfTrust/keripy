@@ -2878,6 +2878,11 @@ class OnIoDupSuber(OnSuberBase, IoDupSuber):
             yield (self._des(val))
 
 
+    def getAllLastIter(self, keys: str|bytes|memoryview|Iterable = "", on: int=0):
+        """Alias for getLastIter matching OnIoSetSuber.getAllLastIter."""
+        yield from self.getLastIter(keys=keys, on=on)
+
+
     def getLastItemIter(self, keys: str|bytes|memoryview|Iterable = "", on: int=0):
         """
         Returns

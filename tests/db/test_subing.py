@@ -1365,6 +1365,10 @@ def test_on_iodup_suber():
                         'Blue dog',
                         ]
 
+        assert list(oidsuber.getAllLastIter(keys='a')) == [
+            'White snow', 'Red apple', 'Green tree', 'Blue dog']
+        assert list(oidsuber.getAllLastIter(keys='a', on=2)) == ['Green tree', 'Blue dog']
+
         items = [item for item in oidsuber.getItemBackIter(keys='a', on=1)]
         assert items ==[(('a',), 1, 'Red apple'),
                         (('a',), 1, 'Green tree'),

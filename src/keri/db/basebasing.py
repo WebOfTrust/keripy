@@ -787,7 +787,7 @@ class BaserBase:
         Returns iterator of event messages without attachments
         in sn order from the KEL of identifier prefix pre.
         Essentially a replay of all event messages without attachments
-        for each sn from the KEL of pre including superseded duplicates
+        for each sn from the KEL of pre excluding superseded duplicates
 
         Parameters:
             pre (bytes|str): identifier prefix
@@ -796,7 +796,7 @@ class BaserBase:
         if hasattr(pre, 'encode'):
             pre = pre.encode("utf-8")
 
-        for dig in self.kels.getLastIter(keys=pre, on=sn):
+        for dig in self.kels.getAllLastIter(keys=pre, on=sn):
             try:
 
                 if not (serder := self.evts.get(keys=(pre, dig) )):
