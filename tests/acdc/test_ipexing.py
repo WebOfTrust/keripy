@@ -24,7 +24,8 @@ from keri.core import (Aggor, Blinder, Codens, Compactor, Counter, Diger, GenDex
 from keri.db import reopenDB
 from keri.acdc import chaining
 from keri.acdc.chaining import Verdicts
-from keri.kering import Colds, InvalidCredentialStateError, MissingSignatureError, sniff
+from keri.kering import (Colds, InvalidCredentialStateError,
+                         MissingAnchorError, MissingSignatureError, sniff)
 from keri.help import helping
 from keri.peer import Exchanger, cloneMessage, serializeMessage
 from keri.recording import TxnMsgCacheRecord
@@ -5978,6 +5979,142 @@ def test_ipex_v2_compact_aggregate_entry_is_not_a_hidden_issuer_registry():
 
         assert _grantAccepted(hby, issuer, recipient, compact,
                               "Compact aggregate entry falls back to signature")
+
+
+def test_ipex_v2_sit_bulk_registry_grant():
+    """IPEX verifies an issued child TEL through the issuer's master SIT."""
+    with (openHby(name="ipex-sit-bulk-issuer", version=Vrsn_2_0) as issuerHby,
+          openHby(name="ipex-sit-bulk-holder", version=Vrsn_2_0) as holderHby):
+        issuer = issuerHby.makeHab(name="issuer")
+        holder = holderHby.makeHab(name="holder")
+        issuerRgy = Regery(hby=issuerHby, name=issuerHby.name, temp=True)
+        holderRgy = Regery(hby=holderHby, name=holderHby.name, temp=True)
+        try:
+            # Create master registry, anchor its inception in the issuer KEL
+            registrar = Registrar(issuerRgy)
+            masterReg = registrar.makeRegistry("master", issuer.pre)
+            masterRip = issuerRgy.store.event(masterReg.regk)
+            _anchor(issuer, masterReg, masterRip)
+
+            # Create the acdc state registry, set up the bulk and anchor the updated tree
+            childReg = registrar.makeRegistry("child", issuer.pre)
+            childRip = issuerRgy.store.event(childReg.regk)
+            created = registrar.stageBulk(masterReg, [childRip])
+            issuer.interact(data=[created.seal])
+            registrar.finalizeBulk(created)
+
+            # Issue an acdc, create the bup and its disclosure, commit that update to the SIT
+            acdc = acdcmap(israid=issuer.pre, regid=childRip.said,
+                           attribute=dict(d="", role="holder"), iseaid=holder.pre)
+            issuedBlinder, issued = registrar.issue(childReg, acdc)
+            updated = registrar.stageBulk(masterReg, [issued])
+            issuer.interact(data=[updated.seal])
+            registrar.finalizeBulk(updated)
+
+            # An observer cannot accept the batch before learning the issuer KEL.
+            published = registrar.publishedBatches(masterReg)
+            with pytest.raises(MissingAnchorError):
+                holderRgy.ingestSitBatch(published[0])
+            assert holderRgy.store.headEvent(childRip.said) is None
+
+            # The holder learns the issuer KEL and the observer's published TELs.
+            holderHby.psr.parse(ims=bytearray(issuer.replay()))
+            holderRgy.ingestSitBatch(published[0])
+            holderRgy.ingestSitBatch(published[1])
+            assert holderRgy.store.anchor(issued.said) is None
+
+            # Build and send the Grant containing the blinded disclosure
+            recorder = Recorder()
+            exc = Exchanger(hby=holderHby, handlers=[])
+            loadHandlers(hby=holderHby, exc=exc, notifier=recorder, rgy=holderRgy)
+            grantExn, grantAtc = ipexGrant(
+                hab=issuer, recp=holder.pre, message="Bulk issued credential",
+                origin=_proofed(acdc, issuedBlinder))
+            wire = bytearray(grantExn.raw) + grantAtc
+            Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=exc)
+
+            assert wire == bytearray()
+            assert holderHby.db.exns.get(keys=(grantExn.said,)) is not None
+            assert holderHby.db.exrs.get(keys=(grantExn.said, acdc.said)).state == "issued"
+
+            # A later bulk update changes the child state seen by the next Grant.
+            revokedBlinder, revoked = registrar.issue(childReg, acdc, state="revoked")
+            revocation = registrar.stageBulk(masterReg, [revoked])
+            issuer.interact(data=[revocation.seal])
+            registrar.finalizeBulk(revocation)
+            holderHby.psr.parse(ims=bytearray(issuer.replay()))
+            holderRgy.ingestSitBatch(registrar.publishedBatches(masterReg)[2])
+
+            staleGrant, staleAtc = ipexGrant(
+                hab=issuer, recp=holder.pre, message="Stale credential state",
+                origin=_proofed(acdc, issuedBlinder))
+            staleWire = bytearray(staleGrant.raw) + staleAtc
+            Parser(version=Vrsn_2_0).parse(ims=staleWire, framed=False, exc=exc)
+            assert holderHby.db.exns.get(keys=(staleGrant.said,)) is None
+
+            revokedGrant, revokedAtc = ipexGrant(
+                hab=issuer, recp=holder.pre, message="Updated credential state",
+                origin=_proofed(acdc, revokedBlinder))
+            revokedWire = bytearray(revokedGrant.raw) + revokedAtc
+            Parser(version=Vrsn_2_0).parse(ims=revokedWire, framed=False, exc=exc)
+            assert revokedWire == bytearray()
+            assert holderHby.db.exrs.get(keys=(revokedGrant.said, acdc.said)).state == "revoked"
+        finally:
+            holderRgy.close()
+            issuerRgy.close()
+
+
+def test_ipex_v2_sit_bulk_presentation_to_independent_verifier():
+    """A verifier accepts the holder's Grant using observer SIT evidence."""
+    with (openHby(name="ipex-sit-present-issuer", version=Vrsn_2_0) as issuerHby,
+          openHby(name="ipex-sit-present-holder", version=Vrsn_2_0) as holderHby,
+          openHby(name="ipex-sit-present-verifier", version=Vrsn_2_0) as verifierHby):
+        issuer = issuerHby.makeHab(name="issuer")
+        holder = holderHby.makeHab(name="holder")
+        verifier = verifierHby.makeHab(name="verifier")
+        issuerRgy = Regery(hby=issuerHby, name=issuerHby.name, temp=True)
+        verifierRgy = Regery(hby=verifierHby, name=verifierHby.name, temp=True)
+        try:
+            registrar = Registrar(issuerRgy)
+            masterReg = registrar.makeRegistry("master", issuer.pre)
+            masterRip = issuerRgy.store.event(masterReg.regk)
+            _anchor(issuer, masterReg, masterRip)
+
+            childReg = registrar.makeRegistry("child", issuer.pre)
+            childRip = issuerRgy.store.event(childReg.regk)
+            creation = registrar.stageBulk(masterReg, [childRip])
+            issuer.interact(data=[creation.seal])
+            registrar.finalizeBulk(creation)
+
+            acdc = acdcmap(israid=issuer.pre, regid=childRip.said,
+                           attribute=dict(d="", role="holder"), iseaid=holder.pre)
+            issuedBlinder, issued = registrar.issue(childReg, acdc)
+            issuance = registrar.stageBulk(masterReg, [issued])
+            issuer.interact(data=[issuance.seal])
+            registrar.finalizeBulk(issuance)
+
+            # The verifier independently learns both issuer and holder KELs.
+            verifierHby.psr.parse(ims=bytearray(issuer.replay()))
+            verifierHby.psr.parse(ims=bytearray(holder.replay()))
+            for batch in registrar.publishedBatches(masterReg):
+                verifierRgy.ingestSitBatch(batch)
+
+            exc = Exchanger(hby=verifierHby, handlers=[])
+            loadHandlers(hby=verifierHby, exc=exc,
+                         notifier=Recorder(), rgy=verifierRgy)
+            grantExn, grantAtc = ipexGrant(
+                hab=holder, recp=verifier.pre, message="Present bulk credential",
+                origin=_proofed(acdc, issuedBlinder))
+            wire = bytearray(grantExn.raw) + grantAtc
+            Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=exc)
+
+            assert wire == bytearray()
+            assert verifierHby.db.exns.get(keys=(grantExn.said,)) is not None
+            assert verifierHby.db.exrs.get(keys=(grantExn.said, acdc.said)).state == "issued"
+            assert verifierRgy.store.anchor(issued.said) is None
+        finally:
+            verifierRgy.close()
+            issuerRgy.close()
 
 
 def test_ipex_v2_blindable_registry_roundtrip():
