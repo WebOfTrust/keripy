@@ -369,6 +369,9 @@ class BaserBase:
         # reset version to latest (rightmost (-1) migration is latest)
         if self.migs.get(keys=(last[1][-1],)) is not None:
             return True
+        if (self.version is not None and
+                semver.Version.parse(_strip_prerelease(self.version)) >= semver.Version.parse(last[0])):
+            return True
 
         # We have migrations to run
         return False

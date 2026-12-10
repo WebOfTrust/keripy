@@ -4201,6 +4201,29 @@ def test_webbaser_ownership_reopen_and_versions():
     asyncio.run(_go())
 
 
+def test_webbaser_preserves_dev0_habitat_when_reopened_on_dev1():
+    """An existing browser vault with no pending migrations reopens cleanly across releases."""
+    async def _go():
+        backend = FakeStorageBackend()
+        name = "dev0-to-dev1"
+        hby = await open_habery(backend, name)
+        hab = hby.makeHab(name="existing")
+        pre, event = hab.pre, hab.kever.serder.said
+        message = b"legacy browser vault continuity"
+        signature = hab.sign(ser=message)[0].qb64
+        hby.db.version = "2.1.0-dev0"
+        await close_habery(hby)
+
+        hby = await open_habery(backend, name)
+        reopened = hby.habByName("existing")
+        assert reopened.pre == pre
+        assert reopened.kever.serder.said == event
+        assert reopened.sign(ser=message)[0].qb64 == signature
+        assert hby.db.current
+        await close_habery(hby, clear=True)
+
+    asyncio.run(_go())
+
 
 def test_webbaser_empty_existing_version_gate():
     """Test that persisted metadata does not make versionless storage fresh."""

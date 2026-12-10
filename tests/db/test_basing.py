@@ -14,7 +14,7 @@ import pytest
 import lmdb
 from hio.base import doing
 
-from keri.kering import Kinds, Ilks, Vrsn_2_0, versify
+from keri.kering import ConfigurationError, Kinds, Ilks, Vrsn_2_0, versify
 from keri.app import openHby
 from keri.core import (Seqner, Diger, Number, Kever, Serder,
                        Signer, Siger, Salter, Dater, Prefixer,
@@ -2993,6 +2993,20 @@ def test_semver_dev_tag_comparison():
     # Scenario: complete() should list 1.2.0 migrations when DB is at 1.2.0-dev4
     db_ver = _strip_prerelease("1.2.0-dev4")
     assert semver.compare("1.2.0", db_ver) <= 0  # 0 <= 0, so list it
+
+
+def test_baser_current_without_pending_migrations():
+    """Fresh DBs at or above the latest MIGRATIONS version are current without migs entries."""
+    with openDB() as db:
+        db.version = "2.1.0-dev0"
+        assert db.current is True
+        db.version = "1.2.0"
+        assert db.current is True
+        db.version = "1.1.0"
+        assert db.current is False
+        db.version = "999.0.0"
+        with pytest.raises(ConfigurationError, match="ahead of library"):
+            _ = db.current
 
 
 if __name__ == "__main__":
