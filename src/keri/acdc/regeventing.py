@@ -25,15 +25,19 @@ In short, regeventing.py owns the TEL-specific validation and event workflow.
 
 from collections.abc import Mapping
 from collections import namedtuple
+from dataclasses import dataclass
 
 from .. import help
 from ..kering import (Ilks, ValidationError, ConfigurationError,
                       InvalidValueError,
                       MissingAnchorError, MisdigestError, MissequenceError,
                       MisregistryError, MisanchorError, RootSealError,
-                      MisbindingError, DuplicitousRegistryError,
+                      MisbindingError, MissingSignatureError, DuplicitousRegistryError,
+                      Vrsn_2_0,
                       UnverifiedBlindError)
-from ..core import Blinder, BlindState, BoundState, Diger, Number, SerderACDC
+from ..core import (Blinder, BlindState, BoundState, Diger, Infoage, Noncer,
+                    Number, Parser, Proofage, SerderACDC, Treeage, verifySigs)
+from ..sit import Siter
 from . import messaging, scheming
 
 logger = help.ogler.getLogger()
@@ -63,9 +67,42 @@ Fields:
         'mutual' when td == acdc.d and acdc.rd == rip.d both hold, 'oneway'
         when the ACDC carries no rd, 'presentation' when the target is a grant
         SAID, and None when no target binding was requested
-    anchors (tuple): one (sn, said) couple per verified chain event, the
-        issuer KEL event in which that TEL event's anchoring seal was found
+    anchors (tuple): one (sn, said) couple per verified chain event, naming
+        the issuer KEL source of its direct seal or SIT-backed master update
 """
+
+
+@dataclass
+class SitBatchState:
+    """Observer's in-memory SIT and accepted TEL heads.
+
+    ``ingestSitBatch`` advances this state in place after validating a later
+    batch. ``mainRoot`` is the cumulative SIT root; ``tree`` retains its nodes and
+    leaves. ``registries`` maps registry SAID to (inception, accepted head).
+    ``updates`` and ``blinder`` retain the authenticated master evidence used
+    to make child inclusion proofs for this root.
+    """
+
+    master: str
+    issuer: str
+    tuid: str
+    head: SerderACDC
+    mainRoot: str
+    tree: Siter
+    registries: dict
+    updates: tuple
+    blinder: Blinder
+
+
+@dataclass(frozen=True)
+class SitEventProof:
+    """One child event's inclusion evidence at a verified master SIT root."""
+
+    path: tuple
+    master: SerderACDC
+    updates: tuple
+    blinder: Blinder
+
 
 # Shared TEL records
 _RegEventRecord = namedtuple("_RegEventRecord",
@@ -544,19 +581,14 @@ def vetBindings(acdc, *, regid, issuer, td):
     return 'oneway'
 
 
-def vet(rip, updates=None, *, db, acdc=None, blinder=None, sources=None):
-    """Verify a registry (TEL) event chain against the issuer's KEL and
-    determine the registry's verified state.  This is the party-side
-    verification core: it fetches nothing and concludes only from the
-    supplied evidence.
+def vet(rip, updates=None, *, db, acdc=None, blinder=None, sources=None,
+        sitProofs=None):
+    """Verify a registry TEL chain against direct KEL seals or master SITs.
 
-    The registry's state is the state at the highest-n event that
-    chain-verifies from the rip and whose anchor verifies in the issuer's
-    KEL.  Every presented event must anchor-verify: an event whose anchor is
-    missing establishes nothing and the whole determination is retryable
-    (MissingAnchorError), since concluding from an anchored prefix could
-    silently bless an issuer's half-commitment or hide duplicity still in
-    flight.
+    Every presented event must be authenticated. Individually issued events
+    need a direct issuer KEL seal; bulk events need an inclusion branch under
+    an issuer-KEL-anchored master root. Missing evidence establishes nothing
+    and is retryable. The result reflects the highest verified TEL sequence.
 
     Returns:
         record (RegStateRecord): the verified registry state
@@ -576,6 +608,8 @@ def vet(rip, updates=None, *, db, acdc=None, blinder=None, sources=None):
         sources (Mapping|None): optional caller's claims of anchor
             locations, mapping TEL event said -> issuer KEL event sn (int)
             or said (str).  See vetAnchor.
+        sitProofs (Mapping|None): optional inclusion evidence keyed by child
+            TEL event SAID. Events absent from this map require direct seals.
 
     Raises:
         MissequenceError, MisdigestError, MisregistryError,
@@ -588,11 +622,20 @@ def vet(rip, updates=None, *, db, acdc=None, blinder=None, sources=None):
     updates = [vetUpdate(update, ripper)
                for update in (updates if updates is not None else ())]
     sources = sources if sources is not None else {}
+    sitProofs = sitProofs if sitProofs is not None else {}
     told = [ripper.said] + [serder.said for serder in updates]
 
     chain = [ripper]
-    anchors = [vetAnchor(ripper, db=db, issuer=issuer,
-                         source=sources.get(ripper.said), told=told)]
+    sit = sitProofs.get(ripper.said)
+    if sit is not None:
+        if sit.master.sad['i'] != issuer:
+            raise MisregistryError("SIT master has a different child registry issuer")
+        vetSitProof(ripper, sit.path, master=sit.master,
+                    updates=sit.updates, blinder=sit.blinder, db=db)
+        anchors = [vetAnchor(sit.updates[-1], db=db, issuer=issuer)]
+    else:
+        anchors = [vetAnchor(ripper, db=db, issuer=issuer,
+                             source=sources.get(ripper.said), told=told)]
 
     remaining = list(updates)
     prior = ripper
@@ -616,9 +659,18 @@ def vet(rip, updates=None, *, db, acdc=None, blinder=None, sources=None):
         unique = list({serder.said: serder for serder in cands}.values())
         couples = {}
         for serder in unique:  # every event must anchor before any concludes
-            couples[serder.said] = vetAnchor(serder, db=db, issuer=issuer,
-                                             source=sources.get(serder.said),
-                                             told=told)
+            sit = sitProofs.get(serder.said)
+            if sit is not None:
+                if sit.master.sad['i'] != issuer:
+                    raise MisregistryError("SIT master has a different child registry issuer")
+                vetSitProof(serder, sit.path, master=sit.master,
+                            updates=sit.updates, blinder=sit.blinder, db=db)
+                couples[serder.said] = vetAnchor(sit.updates[-1], db=db,
+                                                 issuer=issuer)
+            else:
+                couples[serder.said] = vetAnchor(
+                    serder, db=db, issuer=issuer,
+                    source=sources.get(serder.said), told=told)
         if len(unique) > 1:
             raise DuplicitousRegistryError(f"Registry duplicity for "
                                            f"{ripper.said}: {len(unique)} "
@@ -658,7 +710,8 @@ def vet(rip, updates=None, *, db, acdc=None, blinder=None, sources=None):
 
 
 def vetBinds(rip, updates=None, *, db, blinders, target, controller=None,
-             acdc=None, sources=None, cutoff=None, requireSource=False):
+             acdc=None, sources=None, cutoff=None, requireSource=False,
+             sitProofs=None):
     """Verify a TEL and a disclosed non-vacuous target binding.
 
     Every blinded update from the verified head back through the latest
@@ -682,6 +735,8 @@ def vetBinds(rip, updates=None, *, db, blinders, target, controller=None,
             the verified TEL prefix.
         requireSource (bool): True requires an explicit source claim for the
             selected non-vacuous binding event.
+        sitProofs (Mapping | None): SIT inclusion evidence for child TEL
+            events without direct issuer KEL seals.
 
     Returns:
         RegStateRecord: Verified TEL state resolved to the selected non-vacuous
@@ -719,7 +774,8 @@ def vetBinds(rip, updates=None, *, db, blinders, target, controller=None,
                 f"Invalid registry historical cutoff {cutoff}.") from ex
 
     # Verify the selected contiguous TEL prefix and all KEL anchors.
-    record = vet(rip=rip, updates=updates, db=db, sources=sources)
+    record = vet(rip=rip, updates=updates, db=db, sources=sources,
+                 sitProofs=sitProofs)
 
     blinders = list(blinders)
 
@@ -777,6 +833,264 @@ def vetBinds(rip, updates=None, *, db, blinders, target, controller=None,
     # No disclosed non-vacuous update authenticated the requested target.
     raise MisbindingError(f"Registry {record.regid} has no disclosed non-vacuous "
                           f"state binding target {target}.")
+
+
+def ingestSitBatch(batch, *, db, previous=None):
+    """Validate a published batch and advance the observer's in-memory SIT.
+
+    Supply batches in master TEL order. Verify the issuer's master KEL seals,
+    signed reply, master root disclosure, batch SIT root, and child TEL order.
+    On the first call, use the batch tree as the observer's main tree. Later,
+    insert only this batch's leaves into the existing tree and compare its
+    root with the disclosed cumulative root. Undo those insertions on failure.
+    Child events are committed through the master SIT; their blinded states
+    still need separate disclosures.
+
+    Parameters:
+        batch (PublishedBatch): finalized master rip/update, child TEL bodies,
+            and signed reply with a Treeage header and Infoage leaves.
+        db (Baser): observer's independently populated and verified issuer
+            KEL database. This function does not fetch or verify key events.
+        previous (SitBatchState | None): prior accepted master and child TEL
+            frontiers. Omit for the first master update; later batches must
+            follow its master head and use the same tree identifier.
+
+    Returns:
+        SitBatchState: new state for the first batch, otherwise the same
+            ``previous`` object advanced in place after full validation.
+
+    Raises:
+        MissingAnchorError: required issuer KEL evidence is unavailable.
+        MissingSignatureError: the published reply lacks a valid issuer sig.
+        ValidationError: a batch, TEL chain, disclosure, or SIT root is invalid.
+    """
+    # Validate the master rip
+    rip = vetRip(batch.rip)
+
+    # Validate the master update
+    update = vetUpdate(batch.event, rip)
+    issuer = rip.sad['i']
+
+    # Establish the master TEL frontier before checking the batch evidence.
+    if previous is None:
+        if update.sn != 1 or update.sad['p'] != rip.said:
+            raise MissequenceError("first SIT batch must follow the master inception")
+        registries = {}
+
+    else:
+        if not isinstance(previous, SitBatchState):
+            raise MissequenceError("SIT batch does not follow the verified master head")
+        if (previous.master != rip.said or previous.issuer != issuer or
+                update.sn != previous.head.sn + 1 or
+                update.sad['p'] != previous.head.said):
+            raise MissequenceError("SIT batch does not follow the verified master head")
+        registries = previous.registries
+
+    # Verify the master rip and update are anchored in the issuer's KEL
+    vetAnchor(rip, db=db, issuer=issuer)
+    vetAnchor(update, db=db, issuer=issuer)
+
+    # Authenticate the issuer's signed disclosure and its master TEL reference.
+    stream = bytearray(batch.stream)
+    parsed = Parser(version=Vrsn_2_0).parse(ims=stream, framed=False, processive=False)
+    if not parsed or len(parsed) != 1 or stream:
+        raise ValidationError("published SIT batch must contain one complete reply")
+
+    message = parsed[0]
+    response = message.serder
+
+    if (response.sad.get('r') != '/sedi/bulk/create' or response.sad.get('i') != issuer):
+        raise ValidationError("SIT batch reply has the wrong issuer or route")
+
+    if len(message.tsgs) != 1 or message.cigars:
+        raise MissingSignatureError("SIT batch needs one issuer signature group")
+
+    prefixer, number, diger, sigers = message.tsgs[0]
+    if prefixer.qb64 != issuer:
+        raise MissingSignatureError("SIT batch reply has a foreign signature")
+
+    tholder, verfers = db.resolveVerifiers(pre=issuer, sn=number.sn, dig=diger.qb64)
+    _, indices = verifySigs(response.raw, sigers, verfers)
+    if not tholder.satisfy(indices):
+        raise MissingSignatureError("SIT batch reply signature is invalid")
+
+    if (len(message.sscs) != 1 or message.sscs[0][0].sn != update.sn or
+            message.sscs[0][1].qb64 != update.said):
+        raise MisanchorError("SIT batch reply points to the wrong master update")
+
+    # The disclosure binds the update tree root through the master bup.
+    blinders = loadBlindProofs(message.bsqs, message.bsss)
+    if len(blinders) != 1:
+        raise ValidationError("SIT batch needs one master root disclosure")
+
+    updateRoot, state = vetBlind(blinders[0], blid=update.sad['b'])
+
+    if len(message.tabs) != 1:
+        raise ValidationError("SIT batch needs a tree header and child leaves")
+    if len(message.tabs[0]) < 2 or not isinstance(message.tabs[0][0], Treeage):
+        raise ValidationError("SIT batch needs a tree header and child leaves")
+    if any(not isinstance(tab, Infoage) for tab in message.tabs[0][1:]):
+        raise ValidationError("SIT batch needs a tree header and child leaves")
+
+    header = message.tabs[0][0]
+    tuid = header.tuid.qb64
+    saids = tuple(tab.info.qb64 for tab in message.tabs[0][1:])
+
+    if header.root.qb64 != updateRoot:
+        raise MisanchorError("SIT batch root or master reference does not match")
+    if response.sad.get('a') != dict(rd=rip.said, d=update.said,
+                                    sn=update.sad['n'], tuid=tuid):
+        raise MisanchorError("SIT batch root or master reference does not match")
+    if previous is not None and tuid != previous.tuid:
+        raise MisanchorError("SIT batch root or master reference does not match")
+
+    # Check that supplied children match the leaf SAIDs
+    if tuple(event.said for event in batch.children) != saids:
+        raise MisanchorError("SIT leaves do not match disclosed child events")
+
+    # Rebuild only this update tree from the authenticated child events.
+    updateTree = Siter(tuid=tuid, code=Diger(qb64=updateRoot).code)
+
+    if previous is not None:
+        if (previous.tree.tuider.qb64 != tuid or
+                previous.tree.code != updateTree.code or
+                previous.tree.root.said.qb64 != previous.mainRoot):
+            raise MisanchorError("previous SIT frontier has the wrong root or tree")
+
+    pending = {}
+    for event in batch.children:
+        regid = event.sad.get('rd') or event.said
+        if regid == rip.said:
+            raise ValidationError("master update cannot be a SIT child")
+        if event.ilk == Ilks.rip:
+            childRip = vetRip(event)
+            if childRip.sad['i'] != issuer or regid in registries or regid in pending:
+                raise ValidationError("SIT child inception has a foreign issuer or exists")
+        elif event.ilk == Ilks.bup:
+            prior = pending.get(regid) or registries.get(regid)
+            if prior is None:
+                raise MisregistryError("SIT child update has no verified inception")
+            childRip, head = prior
+            vetUpdate(event, childRip)
+            if event.sn != head.sn + 1 or event.sad['p'] != head.said:
+                raise MissequenceError("SIT child update does not follow its TEL head")
+        else:
+            raise ValidationError("SIT batch contains an unsupported child event")
+        pending[regid] = (childRip, event)
+        if updateTree.insert(info=Noncer(nonce=event.said)) is None:
+            raise ValidationError("SIT batch repeats a leaf")
+
+    if updateTree.root.said.qb64 != updateRoot:
+        raise MisanchorError("SIT leaves do not reproduce the batch root")
+    blinder = blinders[0]
+    if previous is None:
+        if blinder.clan is not BlindState or state != 'created':
+            raise ValidationError("first SIT batch needs a created root disclosure")
+        return SitBatchState(master=rip.said, issuer=issuer, tuid=tuid,
+                             head=update, mainRoot=updateRoot, tree=updateTree,
+                             registries=pending, updates=(update,),
+                             blinder=blinder)
+
+    if blinder.clan is not BoundState or state != 'updated' or blinder.bsn != 0:
+        raise ValidationError("SIT update needs a bound root disclosure")
+
+    # Insert only authenticated batch leaves. Roll back if they fail to
+    # reproduce the master update's committed cumulative root.
+    inserted = []
+    try:
+        for said in saids:
+            if previous.tree.insert(info=Noncer(nonce=said)) is None:
+                raise ValidationError("SIT update repeats a prior leaf")
+            inserted.append(said)
+        if previous.tree.root.said.qb64 != blinder.bd:
+            raise MisanchorError("SIT update does not bind the cumulative root")
+    except Exception:
+        for said in reversed(inserted):
+            if previous.tree.delete(info=Noncer(nonce=said)) is None:
+                raise ConfigurationError("cannot restore SIT after failed update")
+        if previous.tree.root.said.qb64 != previous.mainRoot:
+            raise ConfigurationError("SIT root changed after failed update")
+        raise
+
+    previous.head = update
+    previous.mainRoot = blinder.bd
+    previous.registries.update(pending)
+    previous.updates += (update,)
+    previous.blinder = blinder
+    return previous
+
+
+def vetSitProof(event, proof, *, master, updates, blinder, db):
+    """Verify one child TEL event's SIT inclusion against an anchored master.
+
+    ``updates`` is the disclosed master TEL prefix through the root being
+    checked. This proves inclusion at that root; the caller must obtain the
+    current published head and validate the child's full TEL and state.
+    No copy of the observer's SIT is required.
+
+    Parameters:
+        event (SerderACDC | bytes): child rip or bup whose SAID is the leaf.
+        proof (Iterable): compact SIT inclusion branch, beginning with a
+            Proofage header, supplied by an observer.
+        master (SerderACDC | bytes): issuer's master registry inception.
+        updates (Iterable): contiguous master updates through the root used
+            by ``proof``; every update must anchor in the issuer's KEL.
+        blinder (Blinder): disclosure for the last master update, binding its
+            batch root and, for later updates, its cumulative SIT root.
+        db (Baser): verifier's populated and verified issuer KEL database.
+
+    Returns:
+        bool: True when the branch includes ``event`` under the authenticated
+            master root; invalid evidence raises instead of returning False.
+
+    Raises:
+        MissingAnchorError: master TEL anchor evidence is unavailable.
+        MisanchorError: the proof root or branch does not include the event.
+        ValidationError: the master TEL, disclosure, or child event is invalid.
+    """
+    child = _normalizeEventRecord(event).serder
+    if not isinstance(blinder, Blinder):
+        raise ValidationError("SIT proof requires a master root disclosure")
+
+    # Check master registry rip event
+    master = vetRip(master)
+
+    # Check supplied TEL updates
+    record = vet(master, updates, db=db, blinder=blinder)
+
+    # Validate child event
+    if child.said == master.said or child.sad.get('rd') == master.said:
+        raise MisregistryError("master TEL event cannot be a SIT child")
+    if child.ilk == Ilks.rip:
+        vetRip(child)
+        if child.sad['i'] != record.issuer:
+            raise MisregistryError("SIT child has a different issuer")
+    else:
+        _validateUpdate(child, regid=child.sad['rd'])
+
+    # The first update's root is also the main tree root.
+    if blinder.clan is BlindState and record.state == 'created':
+        mainRoot = record.acdc
+    # Later updates disclose the cumulative main tree root separately.
+    elif (blinder.clan is BoundState and record.state == 'updated' and
+          blinder.bsn == 0):
+        mainRoot = blinder.bd
+    else:
+        raise ValidationError("master disclosure is not a SIT root update")
+
+    proof = tuple(proof)
+    if (not proof or not isinstance(proof[0], Proofage) or
+            proof[0].kind.truth is not True or proof[0].root.qb64 != mainRoot):
+        raise MisanchorError("SIT proof does not name the authenticated root")
+
+    # An empty Siter derives the event's leaf limb; proof verification uses
+    # only that limb, the branch, and the root authenticated above.
+    tree = Siter(tuid=proof[0].tuid, code=Diger(qb64=mainRoot).code)
+    leaf = tree.leafFromInfoer(Noncer(nonce=child.said))
+    if Siter.verify(proof, kind=True, root=mainRoot,
+                    leaf=leaf.part.limb, tuid=proof[0].tuid) is not True:
+        raise MisanchorError("SIT proof does not include the child event")
+    return True
 
 
 # Issuer-side local TEL engine
@@ -900,6 +1214,26 @@ class _RegEventer:
         self._commit(event)
         self._processQueued()
         return True
+
+    def _acceptSitEvent(self, serder):
+        """Accept a child TEL event after its master SIT batch is verified.
+
+        The caller must first verify the issuer's master KEL anchor, root
+        disclosure, and this event's SIT inclusion. A SIT commitment is not a
+        direct KEL seal for the child, so no direct anchor record is written.
+        """
+        event, existing, prior = self._validateEvent(serder)
+        if existing is not None:
+            self.regk = event.regk
+            self.regd = existing.said
+            return existing
+
+        if event.ilk == Ilks.bup and prior is None:
+            raise MissequenceError("SIT child update has no accepted predecessor")
+
+        self._commit(event)
+        self._processQueued()
+        return event.serder
 
     def anchorMsg(self, said, number=None, diger=None):
         """Validate and record the local KEL anchor for one stored TEL event.
@@ -1134,7 +1468,8 @@ class _RegEventer:
 
         Parameters:
             event (_RegEventRecord): normalized TEL event already verified for
-                registry membership, anchor presence, and ordering.
+                registry membership, ordering, and either a direct KEL anchor
+                or inclusion in an anchored SIT batch.
 
         Returns:
             SerderACDC: committed TEL event serder.

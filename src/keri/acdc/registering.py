@@ -10,6 +10,7 @@ RegBaser(lmdb) and WebRegBaser(IndexedDB)
 from dataclasses import dataclass
 
 from ..db import Komer
+from ..db.dbing import onKey
 from ..kering import ConfigurationError
 from ..core import Saider
 from .regbasing import RegBaser
@@ -82,6 +83,27 @@ class RegistryStore:
         self.putEvent(serder)
         self.baser.tels.put(keys=regk, on=sn, val=saider)
         self.baser.heads.pin(keys=regk, val=saider)
+
+    def acceptBatch(self, events):
+        """Accept all SIT child TEL events in one registry-store transaction."""
+        # Suber writes each open their own transaction. Use one transaction
+        # across the same three subdatabases so a failed child aborts them all.
+        with self.baser.env.begin(write=True) as txn:
+            for event in events:
+                regk = event.sad.get("rd") or event.said
+                try:
+                    saider = Saider(qb64=event.said)
+                    txn.put(event.said.encode(), event.raw, db=self.baser.evts.sdb)
+                    key = onKey(regk, event.sn, sep=self.baser.tels.sep.encode())
+                    if not txn.put(key, saider.qb64b, db=self.baser.tels.sdb,
+                                   overwrite=False):
+                        if txn.get(key, db=self.baser.tels.sdb) != saider.qb64b:
+                            raise ConfigurationError(
+                                "published SIT child conflicts with accepted TEL")
+                    txn.put(regk.encode(), saider.qb64b, db=self.baser.heads.sdb)
+                except Exception as ex:
+                    ex.add_note(f"SIT child registry={regk} sn={event.sn} said={event.said}")
+                    raise
 
     def cloneTelIter(self, regk, sn=0):
         """Yield accepted TEL event bodies in sequence from sn inclusive.
