@@ -203,31 +203,89 @@ class Regery:
             known = previous.registries.get(regid) if previous is not None else None
             head = self.store.headEvent(regid)
             if known is None and head is not None:
-                raise ConfigurationError("observer child TEL differs from accepted SIT head")
+                raise ConfigurationError(
+                    f"observer child TEL differs from accepted SIT head: registry={regid}")
             if known is not None and (head is None or head.said != known[1].said):
-                raise ConfigurationError("observer child TEL differs from accepted SIT head")
+                raise ConfigurationError(
+                    f"observer child TEL differs from accepted SIT head: registry={regid}")
             existing = self.store.seqEvent(regid, event.sn)
             if existing is not None and existing.said != event.said:
-                raise ConfigurationError("published SIT child conflicts with accepted TEL")
+                raise ConfigurationError(
+                    f"published SIT child conflicts with accepted TEL: registry={regid} "
+                    f"sn={event.sn} said={event.said}")
 
-        state = regeventing.ingestSitBatch(
-            batch, db=self.hby.db, previous=previous)
-        proofs = {}
-        for event in batch.children:
-            path, included = state.tree.prove(info=Noncer(nonce=event.said),
-                                               full=False)
-            if included is not True:
-                raise MisanchorError("published SIT child has no inclusion proof")
-            proofs[event.said] = regeventing.SitEventProof(
-                path=tuple(path), master=batch.rip, updates=state.updates,
-                blinder=state.blinder)
+        if previous is not None:
+            priorHead = previous.head
+            priorRoot = previous.mainRoot
+            priorUpdates = previous.updates
+            priorBlinder = previous.blinder
+            priorRegistries = {}
+            for event in batch.children:
+                regid = event.sad.get("rd") or event.said
+                priorRegistries[regid] = previous.registries.get(regid)
 
-        for event in batch.children:
-            regid = event.sad.get("rd") or event.said
-            self.store.accept(regid, event.sn, event)
+        state = regeventing.ingestSitBatch(batch, db=self.hby.db, previous=previous)
+        try:
+            proofs = {}
+            for event in batch.children:
+                path, included = state.tree.prove(info=Noncer(nonce=event.said),
+                                                   full=False)
+                if included is not True:
+                    raise MisanchorError("published SIT child has no inclusion proof")
+                proofs[event.said] = regeventing.SitEventProof(
+                    path=tuple(path), master=batch.rip, updates=state.updates,
+                    blinder=state.blinder)
+
+            self.store.acceptBatch(batch.children)
+        except Exception:
+            if previous is not None:
+                for event in reversed(batch.children):
+                    if previous.tree.delete(info=Noncer(nonce=event.said)) is None:
+                        raise ConfigurationError("cannot restore observer SIT after failed batch")
+                if previous.tree.root.said.qb64 != priorRoot:
+                    raise ConfigurationError("observer SIT root changed after failed batch")
+                previous.head = priorHead
+                previous.mainRoot = priorRoot
+                previous.updates = priorUpdates
+                previous.blinder = priorBlinder
+                for regid, head in priorRegistries.items():
+                    if head is None:
+                        previous.registries.pop(regid, None)
+                    else:
+                        previous.registries[regid] = head
+            raise
         self.sitStates[master] = state
         self.sitProofs.update(proofs)
         return state
+
+    def ingestSitTel(self, rip, updates, *, sitProofs):
+        """Verify and accept one child TEL using its published SIT proofs.
+
+        Supply the complete child TEL prefix and one proof per event. This
+        path needs neither the other children nor a local copy of the SIT.
+        The caller is responsible for obtaining the latest published head.
+
+        Returns:
+            RegStateRecord: verified state of the supplied child TEL head.
+        """
+        updates = tuple(sorted(updates, key=lambda event: event.sn))
+        events = (rip, *updates)
+        proofs = {}
+        for event in events:
+            proof = sitProofs.get(event.said)
+            if not isinstance(proof, regeventing.SitEventProof):
+                raise ValidationError(f"missing SIT proof for child event {event.said}")
+            proofs[event.said] = proof
+        if len({proof.master.said for proof in proofs.values()}) != 1:
+            raise ValidationError("child TEL proofs must name one master registry")
+
+        record = regeventing.vet(rip, updates, db=self.hby.db, sitProofs=proofs)
+        head = self.store.headEvent(rip.said)
+        if head is not None and head.sn > record.sn:
+            raise ConfigurationError("selected child TEL is older than its accepted head")
+        self.store.acceptBatch(events)
+        self.sitProofs.update(proofs)
+        return record
 
     def processEscrows(self):
         """Retry queued escrow work for every managed registry.
@@ -598,6 +656,27 @@ class Registrar:
             raise ConfigurationError("published TEL prefix is incomplete")
         return events
 
+    def publishedSitProof(self, master, eventSaid):
+        """Return an inclusion proof for one published child TEL event.
+
+        The proof is held in memory and can be paired with ``publishedTel``
+        when an observer follows only one child registry.
+        """
+        master = self._registry(master)
+        if self.rgy.regs.get(master.regk) is not master:
+            raise ConfigurationError("bulk master is not managed by this registrar")
+        state = self.rgy._bulkStates.get(master.regk)
+        event = self.rgy.store.event(eventSaid)
+        if state is None or event is None:
+            return None
+        regid = event.sad.get('rd') or event.said
+        accepted = self.rgy.store.seqEvent(regid, event.sn)
+        if (state.publishedHeads.get(regid, -1) < event.sn or
+                accepted is None or accepted.said != eventSaid):
+            return None
+        proof = self.rgy.sitProofs.get(eventSaid)
+        return proof if proof is not None and proof.master.said == master.regk else None
+
     def publishedBulk(self, master, updateSaid):
         """Read the signed reply for a finalized master registry update.
 
@@ -761,11 +840,18 @@ class Registrar:
                             "bulk child inception is pending under another master")
             elif event.ilk == Ilks.bup:
                 regeventing.vetUpdate(event, self.rgy.store.event(regid))
-                if regid not in pending and (prior is None or
-                                             regid not in prior.publishedHeads):
-                    raise ValidationError(
-                        "bulk child update has no inception in this master SIT")
-                priorEvent = pending.get(regid) or self.rgy.store.headEvent(regid)
+                priorEvent = pending.get(regid)
+                if priorEvent is None:
+                    if prior is None or regid not in prior.publishedHeads:
+                        raise ValidationError(
+                            "bulk child update has no inception in this master SIT")
+                    priorEvent = self.rgy.store.seqEvent(
+                        regid, prior.publishedHeads[regid])
+                    acceptedHead = self.rgy.store.headEvent(regid)
+                    if (priorEvent is None or acceptedHead is None or
+                            acceptedHead.said != priorEvent.said):
+                        raise ConfigurationError(
+                            "bulk child TEL advanced outside its master SIT")
                 if (priorEvent is None or event.sn != priorEvent.sn + 1 or
                         event.sad["p"] != priorEvent.said):
                     raise ValidationError("bulk child update does not follow its accepted TEL")
