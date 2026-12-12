@@ -98,9 +98,9 @@ def klasify(sers: Iterable, klases: Iterable, args: Iterable = None):
 
 
 class NonStringIterable(metaclass=ABCMeta):
+    """Allows isinstance check for iterable that is not a string
+    if isinstance(x, NonStringIterable):
     """
-    Allows isinstance check for iterable that is not a string
-    if isinstance(x, NonStringIterable):"""
     @classmethod
     def __subclasshook__(cls, C):
         if cls is NonStringIterable:
@@ -110,9 +110,9 @@ class NonStringIterable(metaclass=ABCMeta):
 
 
 class NonStringSequence(metaclass=ABCMeta):
+    """Allows isinstance check for sequence that is not a string
+    if isinstance(x, NonStringSequence):
     """
-    Allows isinstance check for sequence that is not a string
-    if isinstance(x, NonStringSequence):"""
     @classmethod
     def __subclasshook__(cls, C):
         if cls is NonStringSequence:
@@ -122,25 +122,25 @@ class NonStringSequence(metaclass=ABCMeta):
 
 
 def isNonStringIterable(obj):
-    """
+    """Future proof way that is compatible with both Python3 and Python2 to check
+    for non string iterables.
+
     Returns:
         (bool): True if obj is non-string iterable, False otherwise
 
-    Future proof way that is compatible with both Python3 and Python2 to check
-    for non string iterables.
-
-    Faster way that is less future proof
-    return (hasattr(x, '__iter__') and not isinstance(x, (str, bytes)))"""
+    An alternate faster way that is less future proof
+    return (hasattr(x, '__iter__') and not isinstance(x, (str, bytes)))
+    """
     return (not isinstance(obj, (str, bytes)) and isinstance(obj, Iterable))
 
 
 def isNonStringSequence(obj):
-    """
+    """Future proof way that is compatible with both Python3 and Python2 to check
+    for non string sequences.
+
     Returns:
         True if obj is non-string sequence, False otherwise
-
-    Future proof way that is compatible with both Python3 and Python2 to check
-    for non string sequences."""
+    """
     return (not isinstance(obj, (str, bytes)) and isinstance(obj, Sequence))
 
 

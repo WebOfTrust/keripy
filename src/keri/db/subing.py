@@ -92,34 +92,41 @@ CatCesr
 Serder
 etc.
 """
+
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Type, Union
+from typing import TYPE_CHECKING, Type, Union, NamedTuple
 from collections.abc import Iterable
 
 from hio.help import ogler
 
-from ..help import helping
+from ..help import helping, NonStringIterable, isNamedtuple
 from .dbing import LMDBer
 
 if TYPE_CHECKING:
     from ..core import coring, scheming, serdering, signing
 
+from keri.core.coring import Matter, Noncer
+from keri.core.structing import Structor
+
 logger = ogler.getLogger()
 
 
 class SuberBase():
-    """
-    Base class for Sub DBs of LMDBer
+    """Base class for Sub DBs of LMDBer
     Provides common methods for subclasses
     Do not instantiate but use a subclass
+
+    Class Attributes:
+        Sep (str): separator for combining key iterables. Defalut is '.'
 
     Attributes:
         db (LMDBer): base LMDB db
         sdb (lmdb._Database): instance of lmdb named sub db for this Suber
         sep (str): separator for combining keys tuple of strs into key bytes
         verify (bool): True means reverify when ._des from db when applicable
-            False means do not reverify. Default False"""
+            False means do not reverify. Default False
+    """
     Sep = '.'  # separator for combining key iterables
 
     def __init__(self, db: LMDBer, *,
@@ -147,8 +154,7 @@ class SuberBase():
 
 
     def _tokey(self, keys: str|bytes|memoryview|Iterable, topive: bool=False):
-        """
-        Converts keys to key bytes with proper separators and returns key bytes.
+        """Converts keys to key bytes with proper separators and returns key bytes.
         If keys is already str or bytes or memoryview then returns key bytes.
         Else If keys is iterable (non-str) of strs or bytes then joins with
         separator converts to key bytes and returns. When keys is iterable and
@@ -168,13 +174,15 @@ class SuberBase():
                 False means treat as full branch in key space. Resultant key
                 does not end in .sep character.
                 When last item in keys is empty str then will treat as
-                partial ending in sep regardless of topive value"""
+                partial ending in sep regardless of topive value
+        """
         if hasattr(keys, "encode"):  # str
             return keys.encode()
-        if isinstance(keys, memoryview):  # memoryview of bytes
+        if isinstance(keys, (memoryview, bytearray)):  # memoryview of bytes or bytearray
             return bytes(keys)  # return bytes
         elif hasattr(keys, "decode"): # bytes
             return keys
+        # assumes keys is NonStringIterable at this point
         if topive and keys[-1]:  # topive and keys is not already partial
             keys = tuple(keys) + ('',)  # cat empty str so join adds trailing sep
         return (self.sep.join(key if hasattr(key, "encode") else bytes(key).decode()
@@ -182,16 +190,16 @@ class SuberBase():
 
 
     def _tokeys(self, key: str|bytes|memoryview):
-        """
-        Converts key bytes to keys tuple of strs by decoding and then splitting
+        """Converts key bytes to keys tuple of strs by decoding and then splitting
         at separator .sep.
 
         Returns:
             keys (tuple[str]): makes tuple by splitting key at sep
 
         Parameters:
-            key (str|bytes|memoryview): db key."""
-        if isinstance(key, memoryview):  # memoryview of bytes
+            key (str|bytes|memoryview): db key.
+        """
+        if isinstance(key, (memoryview, bytearray)):  # memoryview of bytes or bytearray
             key = bytes(key)
         if hasattr(key, "decode"):  # bytes
             key = key.decode()  # convert to str
@@ -199,22 +207,22 @@ class SuberBase():
 
 
     def _ser(self, val: str | bytes | memoryview):
-        """
-        Serialize value to bytes to store in db
+        """Serialize value to bytes to store in db
 
         Parameters:
-            val (str | bytes | memoryview): encodable as bytes"""
+            val (str | bytes | memoryview): encodable as bytes
+        """
         if isinstance(val, memoryview):  # memoryview is always bytes
             val = bytes(val)  # return bytes
         return (val.encode() if hasattr(val, "encode") else val)
 
 
     def _des(self, val: bytes | memoryview):
-        """
-        Deserialize val to str
+        """Deserialize val to str
 
         Parameters:
-            val (bytes | memoryview): decodable as str"""
+            val (bytes | memoryview): decodable as str
+        """
         if isinstance(val, memoryview):  # memoryview is always bytes
             val = bytes(val)  # convert to bytes
         return (val.decode() if hasattr(val, "decode") else val)
@@ -245,7 +253,8 @@ class SuberBase():
                 partial ending in sep regardless of top value
 
         Uses python .startswith() to match keyspace since str.startswith('')
-        always returns True so empty str will match all keys in db."""
+        always returns True so empty str will match all keys in db.
+        """
         return self.db.remTop(db=self.sdb, top=self._tokey(keys, topive=topive))
 
     remTop = trim  # alias for convenience
@@ -277,7 +286,8 @@ class SuberBase():
                 partial branch ending in .sep regardless of topive value.
 
         Uses python .startswith() to match keyspace since str.startswith('')
-        always returns True so empty str will match all keys in db."""
+        always returns True so empty str will match all keys in db.
+        """
         return self.db.cntTop(db=self.sdb, top=self._tokey(keys, topive=topive))
 
 
@@ -287,7 +297,8 @@ class SuberBase():
         specifically.
 
         Returns:
-            cnt (int): count of all entries in sdb"""
+            cnt (int): count of all entries in sdb
+        """
         return self.db.cntAll(db=self.sdb)
 
     cnt = cntAll  # migration alias for backward compt
@@ -332,7 +343,8 @@ class SuberBase():
                 partial branch ending in .sep regardless of topive value.
 
         Uses python .startswith() to match keyspace since str.startswith('')
-        always returns True so empty str will match all keys in db."""
+        always returns True so empty str will match all keys in db.
+        """
         for key, val in self.db.getTopItemIter(db=self.sdb,
                                                top=self._tokey(keys, topive=topive)):
             yield (self._tokeys(key), self._des(val))
@@ -396,7 +408,8 @@ class Suber(SuberBase):
 
         Parameters:
             db (LMDBer): base db
-            subkey (str):  LMDB sub database key"""
+            subkey (str):  LMDB sub database key
+        """
         super(Suber, self).__init__(db=db, subkey=subkey, dupsort=False, **kwa)
 
 
@@ -409,7 +422,8 @@ class Suber(SuberBase):
 
         Returns:
             result (bool): True If successful, False otherwise, such as key
-                already in database."""
+                           already in database.
+        """
         return (self.db.putVal(db=self.sdb,
                                key=self._tokey(keys),
                                val=self._ser(val)))
@@ -423,7 +437,8 @@ class Suber(SuberBase):
             val (bytes): value
 
         Returns:
-            result (bool): True If successful. False otherwise."""
+            result (bool): True If successful. False otherwise.
+        """
         return (self.db.setVal(db=self.sdb,
                                key=self._tokey(keys),
                                val=self._ser(val)))
@@ -436,14 +451,15 @@ class Suber(SuberBase):
             keys (tuple): of key strs to be combined in order to form key
 
         Returns:
-            data (str):  decoded as utf-8
-                None if no entry at keys
+            data (str|None):  decoded as utf-8
+                              None if no entry at keys
 
         Usage:
             Use walrus operator to catch and raise missing entry
             if (data := mydb.get(keys)) is None:
             raise ExceptionHere
-            use data here"""
+            use data here
+        """
         val = self.db.getVal(db=self.sdb, key=self._tokey(keys))
         return (self._des(val) if val is not None else None)
 
@@ -456,9 +472,10 @@ class Suber(SuberBase):
 
         Returns:
             result (bool): True if key exists so delete successful.
-                False if key empty or missing from db
+                           False if key empty or missing from db
 
-        Raises KeyError if key to big or otherwise bad"""
+        Raises KeyError if key to big or otherwise bad
+        """
         return(self.db.remVal(db=self.sdb, key=self._tokey(keys)))
 
 
@@ -474,14 +491,14 @@ class Suber(SuberBase):
 
 
 class OnSuberBase(SuberBase):
-    """
-    Subclass of SuberBase that adds methods for keys with  exposed trialing
+    """Subclass of SuberBase that adds methods for keys with  exposed trialing
     ordinal key part that is 32 byte serializaton of monotonically increasing
     ordinal number on such as sn or fn. Useful for escrows that are ordered
     by ordinals such as first seen or sequence number.
 
     Each key consistes of top key joined with .sep to ordinal tail
-    Works with dupsort==True or False"""
+    Assumes dupsort==False
+    """
 
     def __init__(self, *pa, **kwa):
         """
@@ -763,12 +780,12 @@ class OnSuberBase(SuberBase):
 
 
 class OnSuber(OnSuberBase, Suber):
-    """
-    Subclass of OnSuberBase andSuber that adds methods for keys with ordinal
+    """Subclass of OnSuberBase andSuber that adds methods for keys with ordinal
     numbered exposed tail.
     Each key consistes of pre joined with .sep to ordinal tail
 
-    Assumes dupsort==False"""
+    Assumes dupsort==False
+    """
 
     def __init__(self, *pa, **kwa):
         """
@@ -786,23 +803,26 @@ class OnSuber(OnSuberBase, Suber):
 
 
 class B64SuberBase(SuberBase):
-    """
-    Base Class whose values are Iterables of Base64 str or bytes that are stored
+    """Base Class whose values are Iterables of Base64 str or bytes that are stored
     in db as .sep joined Base64 bytes. Separator character must not be valid
     Base64 character so the split will work unambiguously.
 
     Automatically joins and splits along separator to Iterable (tuple) of Base64
 
-     Attributes:
+    Attributes:
          db (LMDBer): base LMDB db
          sdb (lmdb._Database): instance of lmdb named sub db for this Suber
          sep (str): separator for combining keys tuple of strs into key bytes
                     for db key and also used to convert val iterator to val bytes
                     Must not be Base64 character.
-         default: self.Sep == '.'"""
+         default: self.Sep == '.'
+
+    Assumes dupsort==False
+    """
 
     def __init__(self, *pa, **kwa):
-        """
+        """Initialize instance
+
         Inherited Parameters:
             db (LMDBer): base db
             subkey (str):  LMDB sub database key
@@ -813,7 +833,8 @@ class B64SuberBase(SuberBase):
                        default is self.Sep == '.'
                        Must not be Base64 character.
             verify (bool): True means reverify when ._des from db when applicable
-                           False means do not reverify. Default False"""
+                           False means do not reverify. Default False
+        """
         super(B64SuberBase, self).__init__(*pa, **kwa)
         if helping.Reb64.match(self.sep.encode()):
             raise ValueError("Invalid sep={self.sep}, must not be Base64 char.")
@@ -831,7 +852,8 @@ class B64SuberBase(SuberBase):
         Parameters:
             vals (str | bytes | memoryview | Iterable[str | bytes]): db val or
                 Iterable of (str | bytes | memoryview) to form val.
-                Note, join of bytes sep works with memoryview."""
+                Note, join of bytes sep works with memoryview.
+        """
         if hasattr(vals, "encode"):  # str
             val = vals.encode("utf-8")
             if not (helping.Reb64.match(val)):
@@ -855,15 +877,15 @@ class B64SuberBase(SuberBase):
 
 
     def _tovals(self, val: bytes | memoryview):
-        """
-        Converts val bytes to vals tuple of strs by decoding and then splitting
+        """Converts val bytes to vals tuple of strs by decoding and then splitting
         at separator .sep.
 
         Returns:
             vals (tuple[str]): makes tuple by splitting val at .sep
 
         Parameters:
-            val (bytes | memoryview): db Base64 val."""
+            val (bytes | memoryview): db Base64 val.
+        """
         if isinstance(val, memoryview):  # memoryview of bytes
             val = bytes(val)
         if hasattr(val, "decode"):  # bytes
@@ -872,44 +894,44 @@ class B64SuberBase(SuberBase):
 
 
     def _ser(self, val: Union[Iterable, str, bytes]):
-        """
-        Serialize val to bytes to store in db
+        """Serialize val to bytes to store in db
         When val is Iterable then joins each elements with .sep returns val bytes
 
         Returns:
             val (bytes): .sep join of each Base64 bytes in val
 
         Parameters:
-            val (Union[Iterable, bytes]): of Base64 bytes"""
+            val (Union[Iterable, bytes]): of Base64 bytes
+        """
         if not helping.isNonStringIterable(val):  # not iterable
             val = (val, )  # make iterable
         return (self._toval(val))
 
 
     def _des(self, val: memoryview | bytes):
-        """
-        Converts val bytes to vals tuple of subclass instances by deserializing
+        """Converts val bytes to vals tuple of subclass instances by deserializing
         .qb64b  concatenation in order of each instance in .klas
 
         Returns:
             vals (tuple): subclass instances
 
         Parameters:
-            val (Union[bytes, memoryview]):  of concatenation of .qb64b"""
+            val (Union[bytes, memoryview]):  of concatenation of .qb64b
+        """
         return self._tovals(val)
 
 
 class B64Suber(B64SuberBase, Suber):
-    """
-    Subclass of B64SuberBase and Suber that serializes and deserializes values
+    """Subclass of B64SuberBase and Suber that serializes and deserializes values
     as .sep joined strings of Base64 components.
 
     .sep must not be Base64 character.
 
-    Assumes dupsort==False"""
+    Assumes dupsort==False
+    """
 
     def __init__(self, *pa, **kwa):
-        """
+        """Initialize instance
         Inherited Parameters:
             db (LMDBer): base db
             subkey (str):  LMDB sub database key
@@ -925,19 +947,264 @@ class B64Suber(B64SuberBase, Suber):
         super(B64Suber, self).__init__(*pa, **kwa)
 
 
+class StructSuberBase(SuberBase):
+    """Subclass of SuberBase where its database value is the concatenated .qb64
+    of the fields in a Structor managed namedtuple whose class is a member of
+    core.structing Structor.Clans or Structor.Casts.
+    The concatenation of fields values is prefixed with the namedtuple class name
+    followed by .sep. This allows reconstructing the namedtuple with deserializing
+
+    Automatically serializes and deserializes from qb64b to/from Structor managed
+    namedtuple instance. The deserialized field values are matter instances as
+    per Structor.data and the input namedtuple to be serialized may be either
+    Matter instances or castable qb64 values as per Structor.crew.
+
+
+    ._ser override .put .set input value to be concatenated serialized fields
+    defined by namedtuple
+
+    Inherited Class Attributes:
+        Sep (str): separator for combining key iterables. Defalut is '.'
+
+    Inherited Attributes:
+        db (LMDBer): base LMDB db
+        sdb (lmdb._Database): instance of lmdb named sub db for this Suber
+        sep (str): separator for combining keys tuple of strs into key bytes
+                   .sep must not be Base64 character.
+        verify (bool): True means reverify when ._des from db when applicable
+            False means do not reverify. Default False
+
+    Attributes:
+        clan (Type[NamedTuple]|None): namedtuple class object reference of data
+                            from  Structor.Clans/Structor.Casts. Applicable when
+                            .strict. Must not be None when .strict
+        strict (bool): True means enforce val isinstance of .clan
+                       False means do not enforce. Default False
+
+    Assumes dupsort==False
+    """
+
+    def __init__(self, *pa, clan: Type[NamedTuple|None]=None, strict: bool=False,
+                            **kwa):
+        """Initialize instance
+        Inherited Parameters:
+            db (LMDBer): base db
+            subkey (str):  LMDB sub database key
+            dupsort (bool): True means enable duplicates at each key
+                False (default) means do not enable duplicates at
+                each key
+            sep (str): separator to convert keys iterator to key bytes for db key
+                default is self.Sep == '.'
+            verify (bool): True means reverify when ._des from db when applicable
+                False means do not reverify. Default False
+
+        Parameters:
+            clan (Type[NamedTuple]|None): namedtuple class object reference of data
+                                          from Structor.Clans/Structor.Casts.
+                                          Applicable when .strict
+                                          Must not be None when .strict
+            strict (bool): True means enforce val isinstance of .clan
+                           False means do not enforce. Default False
+        """
+        super().__init__(*pa, **kwa)
+        if clan is not None and clan not in Structor.Clans:
+            raise TypeError("Invalid type of {clan=}")
+        self.clan = clan
+        self.strict = bool(strict)
+        if self.strict and self.clan is None:
+            raise ValueError(f"Missing clan when strict")
+
+
+
+    def _tokey(self, keys: Matter|str|bytes|memoryview|Iterable, topive: bool=False):
+        """Converts keys to key bytes with proper separators and returns key bytes.
+        If keys is already str or bytes or memoryview then returns key bytes.
+        Else If keys is iterable (non-str) of strs or bytes then joins with
+        separator converts to key bytes and returns. When keys is iterable and
+        topive is True then enables partial key from top branch of key space given
+        by partial keys by appending separator to end of partial key
+
+        Returns:
+            key (bytes): each element of keys is joined by .sep. If topive then
+                last char of key is .sep
+
+        Parameters:
+            keys (Matter|str|bytes|memoryview|Iterable[str|bytes|memoryview]): db key or
+                Iterable of (str|bytes|memoryview) to form key.
+            topive (bool): True means treat as partial key tuple from top branch of
+                key space given by partial keys. Resultant key ends in .sep
+                character.
+                False means treat as full branch in key space. Resultant key
+                does not end in .sep character.
+                When last item in keys is empty str then will treat as
+                partial ending in sep regardless of topive value
+        """
+        if isinstance(keys, NonStringIterable):
+            keys = tuple(key.qb64 if isinstance(key, Matter) else key for key in keys)
+        elif isinstance(keys, Matter):
+            keys = (keys.qb64, )
+        return super()._tokey(keys=keys, topive=topive)
+
+
+    def _tokeys(self, key: str|bytes|memoryview):
+        """Converts key bytes to keys tuple of strs by decoding and then splitting
+        at separator .sep.
+
+        Returns:
+            keys (tuple[str]): makes tuple by splitting key at sep
+
+        Parameters:
+            key (str|bytes|memoryview): db key.
+        """
+        keys = super()._tokeys(key=key)
+        return tuple(Matter(qb64b=key) for key in keys)
+
+
+    def _ser(self, val: NamedTuple):
+        """Serialize value to bytes to store in db
+
+        Parameters:
+            val (NamedTuple): instance whose class is in Structor.Clans
+
+        Returns:
+            bytes: serialized qb64b bytes suitable for db storage.
+
+        Raises:
+            TypeError: wrong instance class
+        """
+        if not isNamedtuple(val):
+            raise TypeError(f"Invalid type={type(val)} not NamedTuple")
+
+        if self.strict and not isinstance(val, self.clan):
+            raise TypeError(f"Expected {self.clan}, got {type(val)}.")
+
+        # we could make StructSuber more general by allowing the val's class
+        # be looked up and use it instead of .clan then .clan is the default
+        # but not forced
+        clan = val.__class__
+        if clan not in Structor.Clans:
+            raise TypeError(f"Invalid type of {clan=} for {val=}")
+
+        if isinstance(getattr(val, val._fields[0]), str):
+            structor = Structor(gang=val, clan=clan)
+        else:
+            structor = Structor(data=val, clan=clan)
+
+        return self.sep.join((clan.__name__, structor.qb64)).encode()
+
+
+    def _des(self, val: memoryview | bytes):
+        """Deserialize val to NamedTuple instance from Structor.Clans given by
+        Structor instance .data with field values as Matter instances
+
+        Parameters:
+            val (memoryview | bytes): convertable to Structor data namedtuple
+                                      whose class in in Structor.Clans
+        """
+        if isinstance(val, memoryview):  # memoryview is always bytes
+            val = bytes(val)  # convert to bytes
+        if hasattr(val, "decode"):  # bytes
+            val = val.decode("utf-8")  # convert to str
+
+        clan, qb64 = val.split(self.sep, maxsplit=1)  # left split
+        try:
+            clan = Structor.Clans[clan]  # convert from .__name__ to class
+        except KeyError as ex:
+            raise TypeError(f"Invalid type of {clan=}") from ex
+
+        if self.strict and not issubclass(clan, self.clan):
+            raise TypeError(f"Expected type={self.clan}, got {clan}")
+
+        # we could make StructSuber more general by allowing the clan stored
+        # to be the orginally serialized val's class instead of .clan
+        # then .clan is the default but not forced
+        return Structor(clan=clan, qb64=qb64).data
+
+
+class StructSuber(StructSuberBase, Suber):
+    """Subclass of StructSuberBase and Suber where its database value is the
+    concatenated .qb64 of the fields in a Structor managed namedtuple whose class
+    is a member of core.structing Structor.Clans or Structor.Casts.
+
+    The concatenation of fields values is prefixed with the namedtuple class name
+    followed by .sep. This allows reconstructing the namedtuple with deserializing
+
+    Automatically serializes and deserializes from qb64b to/from Structor managed
+    namedtuple instance. The deserialized field values are matter instances as
+    per Structor.data and the input namedtuple to be serialized may be either
+    Matter instances or castable qb64 values as per Structor.crew.
+
+    Inherited Class Attributes:
+        Sep (str): separator for combining key iterables. Defalut is '.'
+
+    Inherited Attributes:
+        db (LMDBer): base LMDB db
+        sdb (lmdb._Database): instance of lmdb named sub db for this Suber
+        sep (str): separator for combining keys tuple of strs into key bytes
+                   .sep must not be Base64 character.
+        verify (bool): True means reverify when ._des from db when applicable
+            False means do not reverify. Default False
+        clan (Type[NamedTuple]|None): namedtuple class object reference of data
+                                    from Structor.Clans/Structor.Casts.
+                                    Applicable when .strict
+                                    Must not be None when .strict
+        strict (bool): True means enforce val isinstance of .clan
+                       False means do not enforce. Default False
+
+    Assumes dupsort==False
+    """
+
+    def __init__(self, *pa, **kwa):
+        """Initialize instance
+
+        Inherited Parameters:
+            db (LMDBer): base db
+            subkey (str):  LMDB sub database key
+            dupsort (bool): True means enable duplicates at each key
+                False (default) means do not enable duplicates at
+                each key
+            sep (str): separator to convert keys iterator to key bytes for db key
+                default is self.Sep == '.'
+            verify (bool): True means reverify when ._des from db when applicable
+                False means do not reverify. Default False
+            clan (Type[NamedTuple]): namedtuple class object reference of data
+                                    from Structor.Clans/Structor.Casts
+        """
+        super().__init__(*pa, **kwa)
+
+
 class CesrSuberBase(SuberBase):
     """Sub class of SuberBase where data is CESR encode/decode ducktyped subclass
     instance such as Matter, Indexer, Counter with .qb64b property when provided
     as fully qualified serialization
     Automatically serializes and deserializes from qb64b to/from CESR instance
-    ._ser override .put .set input value to be instance that is serialized"""
+    ._ser override .put .set input value to be instance that is serialized
+
+    Inherited Class Attributes:
+        Sep (str): separator for combining key iterables. Defalut is '.'
+
+    Inherited Attributes:
+        db (LMDBer): base LMDB db
+        sdb (lmdb._Database): instance of lmdb named sub db for this Suber
+        sep (str): separator for combining keys tuple of strs into key bytes
+        verify (bool): True means reverify when ._des from db when applicable
+            False means do not reverify. Default False
+
+    Attributes:
+        klas (Type[coring.Matter]): Class reference to subclass of Matter or
+                Indexer or Counter or any ducktyped class of Matter
+        strict (bool): True means enforce val in ._ser matches .klas
+                False means do not enforce. Default False
+
+    """
 
     def __init__(self,
                  *pa,
                  klas: Type[coring.Matter] | None = None,
                  strict: bool = False,
                  **kwa):
-        """
+        """Initialize Instance
+
         Inherited Parameters:
             db (LMDBer): base db
             subkey (str):  LMDB sub database key
@@ -953,7 +1220,8 @@ class CesrSuberBase(SuberBase):
             klas (Type[coring.Matter]): Class reference to subclass of Matter or
                 Indexer or Counter or any ducktyped class of Matter
             strict (bool): True means enforce val in ._ser matches .klas
-                False means do not enforce. Default False"""
+                False means do not enforce. Default False
+        """
         if klas is None:
             from ..core import coring
             klas = coring.Matter
@@ -999,7 +1267,22 @@ class CesrSuber(CesrSuberBase, Suber):
     as fully qualified serialization.
     Extends Suber to support val that are ducktyped CESR serializable .qb64 .qb64b
     subclasses such as coring.Matter, coring.Indexer, coring.Counter.
-    Automatically serializes and deserializes from qb64b to/from CESR instances"""
+    Automatically serializes and deserializes from qb64b to/from CESR instances
+
+    Inherited Class Attributes:
+        Sep (str): separator for combining key iterables. Defalut is '.'
+
+    Inherited Attributes:
+        db (LMDBer): base LMDB db
+        sdb (lmdb._Database): instance of lmdb named sub db for this Suber
+        sep (str): separator for combining keys tuple of strs into key bytes
+        verify (bool): True means reverify when ._des from db when applicable
+            False means do not reverify. Default False
+        klas (Type[coring.Matter]): Class reference to subclass of Matter or
+                Indexer or Counter or any ducktyped class of Matter
+        strict (bool): True means enforce val in ._ser matches .klas
+                False means do not enforce. Default False
+    """
 
     def __init__(self, *pa, **kwa):
         """

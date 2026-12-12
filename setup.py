@@ -77,7 +77,7 @@ setup(
                         'cbor2==6.3.0',
                         'multidict==7.2.1',
                         'ordered-set==4.1.0',
-                        'hio==0.7.22',
+                        'hio==0.7.23',
                         'multicommand==1.0.0',
                         'jsonschema==4.26.0',
                         'falcon==4.4.0',

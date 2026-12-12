@@ -629,7 +629,8 @@ class EmptyClanDom(IceMapDom):
     Only provide defined classes.
     Undefined are left out so that inclusion(exclusion) via 'in' operator works.
 
-    Example: EmptyClanDom[name]"""
+    Example: EmptyClanDom[name]
+    """
 
     def __iter__(self):
         return iter(astuple(self))  # enables value not key inclusion test with "in"
@@ -1208,6 +1209,9 @@ class Structor:
             Use crew to deserialize values provided in qb64 form.
             Use cast to convert crew values to data CESR/Matter instance values
             when need Matter init parameter besides qb64. Clan holds class.
+        plain (NamedTuple): instance of with .qb64 of data field values.
+            Does not cast with .ipn from castage, plain returns crew as if .cast
+            had been created with naive so no special init parameter name casting.
         qb64 (str): concatenated data values as qb64 str of data's primitives
         qb64b (bytes): concatenated data values as qb64b  of data's primitives
         qb2 (bytes): concatenated data values as qb2 bytes of data's primitives
@@ -1485,8 +1489,8 @@ class Structor:
         return structors
 
 
-    def __init__(self, data=None, *, clan=None, cast=None, crew=None, naive=False,
-                                     qb64b=None, qb64=None, qb2=None,
+    def __init__(self, data=None, *, clan=None, cast=None, crew=None, gang=None,
+                                     naive=False, qb64b=None, qb64=None, qb2=None,
                                      strip=False, makify=False, verify=True,
                                      saidive=None, saids=None, dummy=None):
         """Initialize instance
@@ -1505,12 +1509,16 @@ class Structor:
                 or qb64 or qb2
                 Can be used to infer namedtuple type of .data for clan when data
                 and clan missing. Takes precendence over crew.
-            crew (NamedTuple | dict | Iterable | None): each value provides qb64 value
-                of primitive for generating .data with .cast when data missing.
-                Can be used to infer namedtuple type of .data for clan when data
-                and clan missing.
+            crew (NamedTuple | dict | Iterable | None): each value provides qb64
+                or ipn casting value of primitive for generating .data when
+                data missing. Can be used to infer namedtuple type of .data
+                for clan when data cast, and clan missing.
+            gang (NamedTuple | dict | Iterable | None): each value provides qb64
+                value only of primitive for generating .data without .cast when
+                data missing. Can be used to infer namedtuple type of .data for
+                clan when data, clan, and crew missing.
             naive (bool): False means when none of cast, clan, crew provided
-                    then infer cast from namedtupe type of data in .Costs
+                    then infer cast from namedtupe type of data in .Casts
                     otherwise create naive cast from fields in data
                 True means when when none of cast, clan, crew provided
                     then create naive cast from fields in data
@@ -1538,8 +1546,8 @@ class Structor:
             dummy (str): char used to dummy saidive fields when computing said
 
         """
-        makify = True if makify else False
-        verify = True if verify else False
+        makify = bool(makify)
+        verify = bool(verify)
 
 
         if data:
@@ -1557,9 +1565,14 @@ class Structor:
                 if cast and isinstance(cast, tuple) and hasattr(cast, "_fields"):
                     clan = cast.__class__  # use cast's namedtuple class
 
-                if not clan and crew:
-                    if isinstance(crew, tuple) and hasattr(crew, "_fields"):
-                        clan = crew.__class__  # use crew's namedtuple class
+                if not clan:
+                    if crew:
+                        if isinstance(crew, tuple) and hasattr(crew, "_fields"):
+                            clan = crew.__class__  # use crew's namedtuple class
+
+                    elif gang:
+                        if isinstance(crew, tuple) and hasattr(gang, "_fields"):
+                            clan = gang.__class__  # use gangs's namedtuple class
 
                 if not clan and isinstance(cast, Mapping):  # get clan from cast
                     # cast is mapping, make bespoke tuple mark from cast's field names
@@ -1572,15 +1585,23 @@ class Structor:
                     else:  # create custom namedtuple class from cast mark for clan
                         clan = namedtuple("_".join(mark), mark)  # custom clan
 
-                if not clan and isinstance(crew, Mapping):  # get clan from crew
-                    # crew is mapping, make bespoke tuple mark from crew's field names
-                    mark = tuple(crew)  # create custom clan based on crew mark
-                    if (cname := self.Names.get(mark)):  # get known else None
-                        clan = self.Clans[cname]
-                        cast = self.Casts[cname]
-
-                    else:  # create custom namedtuple class from crew mark for clan
-                        clan = namedtuple("_".join(mark), mark)  # custom clan from cast keys
+                if not clan:
+                    if isinstance(crew, Mapping):  # get clan from crew
+                        # crew is mapping, make bespoke tuple mark from crew's field names
+                        mark = tuple(crew)  # create custom clan based on crew mark
+                        if (cname := self.Names.get(mark)):  # get known else None
+                            clan = self.Clans[cname]
+                            cast = self.Casts[cname]
+                        else:  # create custom namedtuple class from crew mark for clan
+                            clan = namedtuple("_".join(mark), mark)  # custom clan from mark keys
+                    elif isinstance(gang, Mapping):  # get clan from gang
+                        # gang is mapping, make bespoke tuple mark from gangs's field names
+                        mark = tuple(gang)  # create custom clan based on gang mark
+                        if (cname := self.Names.get(mark)):  # get known else None
+                            clan = self.Clans[cname]
+                            cast = self.Casts[cname]
+                        else:  # create custom namedtuple class from gang mark for clan
+                            clan = namedtuple("_".join(mark), mark)  # custom clan from mark keys
 
             if clan:
                 if not (issubclass(clan, tuple) and hasattr(clan, "_fields")):
@@ -1634,7 +1655,7 @@ class Structor:
                                                     f"{clan._fields} and crew="
                                                     f"{crew._fields}.")
 
-                        crew = clan(**crew._asdict())  # apply clan to crew
+                        crew = clan(**crew._asdict())  # apply clan class to crew
 
                     elif isinstance(crew, Mapping):
                         if tuple(crew) != clan._fields:  # fields is mark
@@ -1642,17 +1663,45 @@ class Structor:
                                                     f"{clan._fields} and keys crew="
                                                     f"{tuple(crew)}.")
 
-                        crew = clan(**crew)  # apply clan to crew
+                        crew = clan(**crew)  # apply clan class to crew
 
                     elif isinstance(crew, helping.isNonStringSequence):
-                        crew = clan(*crew)  # apply clan assumes elements in correct order
+                        crew = clan(*crew)  # apply clan class assumes elements in correct order
 
                     else:
                         raise InvalidValueError(f"Invalid {crew=}.")
 
-                # create date from crew using cast
+                # create data from crew using cast with ipn
                 data = clan(*(cstg.kls(**{cstg.ipn if cstg.ipn is not None else 'qb64': val})
                               for cstg, val in zip(cast, crew)))
+
+            elif gang:  # have clan, cast, and gang so create data from them
+                if not isinstance(gang, clan):
+                    if isinstance(gang, tuple) and hasattr(gang, "_fields"):
+                        if gang._fields != clan._fields:  # fields is mark
+                            raise InvalidValueError(f"Mismatching fields clan="
+                                                    f"{clan._fields} and gang="
+                                                    f"{gang._fields}.")
+
+                        gang = clan(**gang._asdict())  # apply clan class to gang
+
+                    elif isinstance(gang, Mapping):
+                        if tuple(gang) != clan._fields:  # fields is mark
+                            raise InvalidValueError(f"Mismatching fields clan="
+                                                    f"{clan._fields} and keys gang="
+                                                    f"{tuple(gang)}.")
+
+                        gang = clan(**gang)  # apply clan class to gang
+
+                    elif isinstance(gang, helping.isNonStringSequence):
+                        gang = clan(*gang)  # apply clan class assumes elements in correct order
+
+                    else:
+                        raise InvalidValueError(f"Invalid {gang=}.")
+
+                # create data from gang assumes all gang values are qb64
+                data = clan(*(cstg.kls(**{'qb64': val})
+                                          for cstg, val in zip(cast, gang)))
 
             elif qb64b:  # no crew but clan, cast and qb64 so make data from latter
                 if hasattr(qb64b, "encode"):
@@ -1688,7 +1737,6 @@ class Structor:
             else:
                 raise EmptyMaterialError(f"Need crew or qb64(b) or qb2 or "
                                          f"eqb64(b) or eqb2.")
-
 
         self._data = data  # now have self.clan which is self._data.__class__
         if cast is None:  # no cast but data and clan so make cast from latter
@@ -1839,7 +1887,7 @@ class Structor:
         """Property crew
 
         Returns:
-            crew (NamedTuple): named qb64 field values from .data
+            crew (NamedTuple): named casted via .ipn field values from .data
 
         Requires that any Castage where castage.ipn is not None must have a
         matching property or attribute name (same as value of ipn) on its Matter
@@ -1867,6 +1915,21 @@ class Structor:
         """
         return (self.clan(*(getattr(val, cstg.ipn if cstg.ipn is not None else "qb64")
                     for cstg, val in zip(self.cast, self.data))))
+
+
+    @property
+    def gang(self):
+        """Property plain
+
+        Returns:
+            plain (NamedTuple): version of crew with  .qb64 of field values
+                               from .data. Does not cast with .ipn from castage,
+                               plain returns crew as if .cast had been created
+                               with naive so no special init parameter name.
+
+        Requires each field have .qb64 property
+        """
+        return (self.clan(*(val.qb64 for val in self.data)))
 
 
     @property

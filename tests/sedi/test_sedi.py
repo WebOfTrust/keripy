@@ -8170,9 +8170,11 @@ def test_bulk_anchor_update():
     for infoer in sueInfoer0s:
         siter.insert(info=infoer)
 
-    assert len(siter.leaves) == 32
-    for leafer, leaf in zip(sueLeafers, siter.leaves.values()):
-        assert leafer.qb64b == encodeB64(leaf.limb)
+    assert siter.cntLeaf() == 32
+
+    values = [leafage for (saider, leafage) in siter.getLeafItemIter()]  # just values
+    for leafer, leaf in zip(sueLeafers, values):
+        assert leafer.qb64b == leaf.limb.qb64b
 
     root = siter.root.said.qb64
     assert root == 'EIpdAGFYjs1VQ8HRFW36wT4tIKhxGFJ-8J8zIpiYdzjw'
@@ -8483,7 +8485,7 @@ def test_bulk_anchor_update():
         masterSiter.insert(info=infoer)
 
     root = masterSiter.root.said.qb64  # new master root
-    assert len(masterSiter.leaves) == 64
+    assert masterSiter.cntLeaf() == 64
 
     # lets make increamental update siter with just the infoers from the update
     siter = Siter(tuid=tuider, code=code)
@@ -8494,7 +8496,7 @@ def test_bulk_anchor_update():
         siter.insert(info=infoer)
 
     updateRoot = siter.root.said.qb64
-    assert len(siter.leaves) == 32
+    assert siter.cntLeaf() == 32
 
     # add this to the list of updates
     updateSiters.append(siter)

@@ -630,6 +630,7 @@ def test_structor():
     clan = SealDigest
     cast = SealDigest(d=Castage(Diger))
     crew = SealDigest(d=dig)
+    gang = SealDigest(d=dig)
     name = SealDigest.__name__
 
     dcast = cast._asdict()
@@ -652,6 +653,7 @@ def test_structor():
     assert structor.name == name
     assert structor.cast == cast
     assert structor.crew == crew
+    assert structor.gang == crew
     assert structor.asdict == dcrew == {'d': dig} # data._asdict()
     assert structor.qb64 == qb64
     assert structor.qb64b == qb64.encode()
@@ -825,6 +827,18 @@ def test_structor():
     assert structor.clan == clan
     assert structor.cast == cast
     assert structor.crew == crew
+    assert structor.gang == gang
+    assert structor.asdict == dcrew
+    assert structor.name == name
+    assert structor.qb64 == qb64
+    assert structor.qb64b == qb64.encode()
+    assert structor.qb2 == qb2
+
+    structor = Structor(clan=clan, cast=cast, gang=gang)
+    assert structor.clan == clan
+    assert structor.cast == cast
+    assert structor.crew == crew
+    assert structor.gang == gang
     assert structor.asdict == dcrew
     assert structor.name == name
     assert structor.qb64 == qb64
@@ -950,6 +964,7 @@ def test_structor():
                      s=Castage(Number),
                      d=Castage(Diger))
     crew = SealEvent(i=aid, s=snh, d=dig)
+    gang = SealEvent(i=aid, s=snq, d=dig)
 
     # naive crew does't know about ipn for Number (ipn init parameter name)
     # so value must be the default of qb64.
@@ -979,6 +994,7 @@ def test_structor():
     assert structor.clan == clan
     assert structor.cast == ncast
     assert structor.crew == ncrew
+    assert structor.gang == ncrew
     assert structor.asdict == dncrew ==  \
     {
         'i': 'BN5Lu0RqptmJC-iXEldMMrlEew7Q01te2fLgqlbqW9zR',
@@ -1008,6 +1024,25 @@ def test_structor():
     assert structor.clan == clan
     assert structor.cast == cast
     assert structor.crew == crew
+    assert structor.gang == ncrew
+    assert structor.asdict == dcrew ==  \
+    {
+        'i': 'BN5Lu0RqptmJC-iXEldMMrlEew7Q01te2fLgqlbqW9zR',
+        's': 'e',
+        'd': 'ELC5L3iBVD77d_MYbYGGCUQgqQBju1o4x1Ud-z2sL-ux',
+    }
+    assert structor.name == name
+    assert structor.qb64 == qb64
+    assert structor.qb64b == qb64.encode()
+    assert structor.qb2 == qb2
+    assert structor.enclose([structor]) == enclqb64
+    assert structor.enclose([structor], cold=Colds.bny) == enclqb2
+
+    structor = Structor(gang=gang, clan=clan)
+    assert structor.clan == clan
+    assert structor.cast == cast
+    assert structor.crew == crew
+    assert structor.gang == gang == ncrew
     assert structor.asdict == dcrew ==  \
     {
         'i': 'BN5Lu0RqptmJC-iXEldMMrlEew7Q01te2fLgqlbqW9zR',

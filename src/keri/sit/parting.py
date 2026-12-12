@@ -3,9 +3,8 @@
 keri.sit.parting module
 
 Package shared part definitions to avoid circular imports
-
-
 """
+
 from collections import namedtuple
 
 
