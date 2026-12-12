@@ -3,6 +3,7 @@
 tests.sit.test_siting module
 
 """
+import os
 import random
 import math
 from collections import deque
@@ -13,6 +14,8 @@ from keri.core import (Number, DigDex, Diger, NonceDex, Noncer, Tagger, Structor
                        Tabage, Tabs, FullNode, FullLeaf, Nodage,  Leafage,
                        Proofage, Treeage, PartNode, PartLeaf, Infoage)
 from keri.sit import (Version, MaxSpan, MaxSpanBytes, Partage, Siter)
+
+from keri.db import (StructSuber, openLMDB, LMDBer)
 
 Emptier = Noncer(nonce="")  # empty string
 
@@ -2172,8 +2175,142 @@ def test_prove_verify():
     # now serialize proof with proofage in front to indicate that its a proof
     # and kind of proof
 
+    """Done Test"""
 
 
+def test_struct_suber_store():
+    """Test Siter with persistant store StructSuber
+
+    """
+    code = DigDex.Blake3_256
+
+
+    with openLMDB() as db:
+        assert isinstance(db, LMDBer)
+        assert db.name == "test"
+        assert db.opened
+
+        suber = StructSuber(db=db, subkey='sits.')
+        assert isinstance(suber, StructSuber)
+        assert not suber.sdb.flags()["dupsort"]
+        assert suber.clan is None
+        assert not suber.strict
+
+        # create Siter with store StructSuber
+        tuid = '0ACiicCYoKAqao8qDdnlFVrY'
+        siter = Siter(tuid=tuid, code=code, store=suber)
+        assert siter.tuider.qb64 == tuid
+        assert siter.code == code
+        assert siter.store == suber
+        assert siter.root.part.span.num == 0
+        assert siter.root.part.limb.num == 0
+
+
+        # make infoers
+        count = 8
+        infoers = {}
+        for i in range(0, count):
+            key = f"info_{i:04x}"
+            val = Noncer(ser=key.encode(), code=code)
+            infoers[key] = val
+
+        infoersqb64 = {key: val.qb64 for key, val in infoers.items()}
+        assert infoersqb64 == \
+        {
+            'info_0000': 'EPEyrH2H4BwnYnoBMa1f_BgOUGkjbgb4401f74WkXiq9',
+            'info_0001': 'EBg0nWFi_-_5S_qmdHAMuHEN5S5lR3BWRmX9q27O8Sdj',
+            'info_0002': 'EBnVf13snqclzWJ6TRZJ2IpBu_YlHBMD0v4urifXoCNF',
+            'info_0003': 'ECwvvGbzhpdbKnM-PCYaDFi984QYP5jH_1nto6O8xSzR',
+            'info_0004': 'EHFqFW8w0TUZTs53RdI5CH5nLMGDN_laoKTqJd444tK-',
+            'info_0005': 'EPgOUHTHcRHuY4uaQ2UMr0SgWWe_i8Vw0LX4tGmNpbCm',
+            'info_0006': 'ENlDE5eJ-HfSSdURrQ8P313-ymKScOeadQEc7T6GSqHj',
+            'info_0007': 'EAkFX_ou2tauGDzxd7rRGehYiq3xRjL5TW7wVzDQ6TAe'
+        }
+        vals = list(infoers.values())
+        for val in vals:  # infoers
+            siter.insert(val)
+
+        assert siter.cntLeaf() == count
+        assert siter.cntNode() == count - 1
+
+        trace, metrics = siter.trace(terse=False)
+        assert trace == \
+        [
+            'left#3=ee8fc4bd560627e1ba3e33ed4072944baf8e933fdc743c32ccf0c8a3d033f09@s2:b.00@s1:b.0@root',
+            'rght#3=3d05ff9c14164230252336772735e5207854ab1299354943b385bbf49757cda6@s2:b.00@s1:b.0@root',
+            'left#3=77e35efae9259e8ae736742eea02125cca5f8d128043dd48fb659e501c8dfa70@s4:b.0111@s1:b.0@root',
+            'rght#3=7ffd88672ca59d90ccfc95ab3a04fe0fbe72ccbbb308ef6d689ae5e901e3266e@s4:b.0111@s1:b.0@root',
+            'left#2=c0f2ebb06d504f2db08af969e214ca0684f7d2f7871fd3f60e1d80067d29c76b@s2:b.11@root',
+            'left#4=e1140255cba4a5b5094fdd7a92a6e4bd6900fb1200daa06b1176915af9cd0f39@s4:b.1110@s3:b.111@s2:b.11@root',
+            'rght#4=efd2967d7e1f40a10aaae753fddb640a890d21f025594e1407f2587ab7dccd3a@s4:b.1110@s3:b.111@s2:b.11@root',
+            'rght#3=f6d55301eacd40026ae43df53bffb7c07f69073d15f35a573363e4664b61cdf8@s3:b.111@s2:b.11@root'
+        ]
+        assert metrics == \
+        {
+            'depthmax': 4,
+            'depthmin': 2,
+            'depthsum': 25,
+            'depthave': 3.125,
+            'leafcount': 8
+        }
+        assert math.log2(metrics['leafcount']) == 3.0
+
+        leaf2 = siter.leafFromInfoer(infoers['info_0002'])
+        assert siter.delete(leaf=leaf2, strict=2)
+
+        leaf3 = siter.leafFromInfoer(infoers['info_0003'])
+        assert siter.delete(leaf=leaf3)
+
+        assert siter.cntLeaf() == 6
+        assert siter.cntNode() == 5
+
+        leafs = [leafage for (saider, leafage) in siter.getLeafItemIter()]  # just values
+        assert len(leafs) == 6
+
+        nodes = [nodage for (saider, nodage) in siter.getNodeItemIter()]  # just values
+        assert len(nodes) == 5
+
+
+        # test metrics same database but different siter with differen tuid
+        # create Siter with store StructSuber
+        #tuid = Noncer(nonce=None).qb64
+        tuid = '0AC1n_H145R9vJf1XK3TBphn'
+        siter = Siter(tuid=tuid, code=code, store=suber)  # same suber different tuid
+        assert siter.tuider.qb64 == tuid
+        assert siter.code == code
+        assert siter.store == suber
+        assert siter.root.part.span.num == 0
+        assert siter.root.part.limb.num == 0
+        assert siter.cntNode() == 1  # only root
+        assert siter.cntLeaf() == 0
+
+
+        # make infoers
+        count = 64
+        infoers = {}
+        for i in range(0, count):
+            key = f"info_{i:04x}"
+            val = Noncer(ser=key.encode(), code=code)
+            infoers[key] = val
+
+        vals = list(infoers.values())
+        for val in vals:
+            siter.insert(val)
+
+        leaves, metrics = siter.trace(terse=False, leafive=False)
+        assert not leaves
+        assert metrics == \
+        {
+            'depthmax': 8,
+            'depthmin': 5,
+            'depthsum': 406,
+            'depthave': 6.34375,
+            'leafcount': 64
+        }
+        assert math.log2(metrics["leafcount"]) == 6.0
+
+    assert not os.path.exists(db.path)
+    assert not db.opened
     """Done Test"""
 
 
@@ -2187,3 +2324,4 @@ if __name__ == "__main__":
     test_delete()
     test_shake()
     test_prove_verify()
+    test_struct_suber_store()

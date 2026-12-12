@@ -720,7 +720,6 @@ class Siter:
             else:
                 tuid = tuid.qb64  # get str as qb64
         self.tuider = Noncer(nonce=tuid)  # None generates crypto random value
-        self.tuidqb2 = self.tuider.qb2  # make qb2 str
 
         self.code = code if code is not None else self.Code
         if self.code not in DigDex:
@@ -944,7 +943,7 @@ class Siter:
             nodage (Nodage): instance whose field values are Matter instances
 
         """
-        return self.store.put((self.tuidqb2, NodeTagQb2, saider.qb2), nodage)
+        return self.store.put((self.tuider, NodeTagger, saider), nodage)
 
 
     def pinNode(self, saider, nodage):
@@ -963,7 +962,7 @@ class Siter:
             nodage (Nodage): instance whose field values are Matter instances
 
         """
-        return self.store.pin((self.tuidqb2, NodeTagQb2, saider.qb2), nodage)
+        return self.store.pin((self.tuider, NodeTagger, saider), nodage)
 
 
     def getNode(self, saider):
@@ -985,7 +984,7 @@ class Siter:
             saider (Diger): instance encoding said of nodage
 
         """
-        return self.store.get((self.tuidqb2, NodeTagQb2, saider.qb2))
+        return self.store.get((self.tuider, NodeTagger, saider))
 
 
     def remNode(self, saider):
@@ -1007,7 +1006,7 @@ class Siter:
             saider (Diger): instance encoding said of nodage
 
         """
-        return self.store.rem((self.tuidqb2, NodeTagQb2, saider.qb2))
+        return self.store.rem((self.tuider, NodeTagger, saider))
 
 
     def cntNode(self):
@@ -1027,7 +1026,7 @@ class Siter:
         Parameters::
         """
         cnt = 0
-        for item in self.store.getTopItemIter(keys=(self.tuidqb2, NodeTagQb2)):
+        for item in self.store.getTopItemIter(keys=(self.tuider, NodeTagger)):
             cnt += 1
         return cnt
 
@@ -1052,7 +1051,7 @@ class Siter:
         Parameters::
 
         """
-        top = (self.tuidqb2, NodeTagQb2)
+        top = (self.tuider, NodeTagger)
         for keys, nodage in self.store.getTopItemIter(keys=top):
             yield (keys[-1], nodage)  # strip of top from keys
 
@@ -1080,7 +1079,7 @@ class Siter:
             leafage (Leafage): instance whose field values are Matter instances
 
         """
-        return self.store.put((self.tuidqb2, LeafTagQb2, saider.qb2), leafage)
+        return self.store.put((self.tuider, LeafTagger, saider), leafage)
 
 
     def pinLeaf(self, saider, leafage):
@@ -1100,7 +1099,7 @@ class Siter:
             leafage (Leafage): instance whose field values are Matter instances
 
         """
-        return self.store.pin((self.tuidqb2, LeafTagQb2, saider.qb2), leafage)
+        return self.store.pin((self.tuider, LeafTagger, saider), leafage)
 
 
     def getLeaf(self, saider):
@@ -1122,7 +1121,7 @@ class Siter:
             saider (Diger): instance encoding said of leafage
 
         """
-        return self.store.get((self.tuidqb2, LeafTagQb2, saider.qb2))
+        return self.store.get((self.tuider, LeafTagger, saider))
 
 
     def get(self):
@@ -1143,7 +1142,7 @@ class Siter:
         Parameters::
 
         """
-        top = (self.tuidqb2, LeafTagQb2)
+        top = (self.tuider, LeafTagger)
         return [leafage for keys, leafage in self.store.getTopItemIter(keys=top)]
 
 
@@ -1166,7 +1165,7 @@ class Siter:
             saider (Diger): instance encoding said of leafage
 
         """
-        return self.store.rem((self.tuidqb2, LeafTagQb2, saider.qb2))
+        return self.store.rem((self.tuider, LeafTagger, saider))
 
 
     def cntLeaf(self):
@@ -1186,7 +1185,7 @@ class Siter:
         Parameters::
         """
         cnt = 0
-        for item in self.store.getTopItemIter(keys=(self.tuidqb2, LeafTagQb2)):
+        for item in self.store.getTopItemIter(keys=(self.tuider, LeafTagger)):
             cnt += 1
         return cnt
 
@@ -1211,7 +1210,7 @@ class Siter:
         Parameters::
 
         """
-        top = (self.tuidqb2, LeafTagQb2)
+        top = (self.tuider, LeafTagger)
         for keys, leafage in self.store.getTopItemIter(keys=top):
             yield (keys[-1], leafage)  # strip of top from keys
 
