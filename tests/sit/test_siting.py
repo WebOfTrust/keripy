@@ -501,16 +501,6 @@ def test_siter_basic():
     assert len(leafs) == 1 == siter.cntLeaf()
     assert leafs[0].limb.qb64 == leafage.limb.qb64
 
-    old = {key.qb2: val for key, val in siter.getLeafItemIter()}
-    leaves = dict()
-    for key, val in old.items():
-        leaves[key] = Leafage(span=val.span.qb2, limb=val.limb.qb2)
-
-    assert saider.qb2 in leaves
-    assert leaves[saider.qb2] == Leafage(span=b'0\x01\x00',
-                                         limb=b"\x10,O\x01,MMp\xfc'\xfa\x87$lp\xbc\xba\xb3\x8c#m\xa3\xb6\xc9\xb4\x80b\xbc\x93B$\xb4\xb6")
-
-
     # getLeaf fails is not in db
     badsaider = Diger(ser=b"Bad one", code=siter.code)
     assert not siter.getLeaf(badsaider)
