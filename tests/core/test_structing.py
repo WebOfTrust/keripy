@@ -17,8 +17,9 @@ from keri.core import (Diger, DigDex, Prefixer, Number, Verser, Labeler, Tagger,
                        SealDigest, SealRoot,SealBack, SealEvent, SealLast,
                        SealSource, SealKind, SealNonce, BlindState, BoundState,
                        BTStates, Blindage, TypeMedia, FirstSeen,
-                       Tabs, Tabage, Nodage, Leafage, FullNode, FullLeaf,
-                       Proofage, Treeage, PartNode, PartLeaf, Infoage,
+                       Tabs, Tabage, Nodage, Leafage, HierLeafage,
+                       Proofage, Treeage, FullNode, FullLeaf, HierFullLeaf,
+                       PartNode, PartLeaf, HierPartLeaf, Infoage,
                        Castage, Codens, CodenToClans, ClanToCodens,
                        TabClanToCodens, TabToClans, ClanToTabs,
                        EmptyClanDom, EmptyCastDom, EClanDom, ECastDom,
@@ -39,10 +40,12 @@ def test_tabs():
     {
         'node': 'nod',
         'leaf': 'lea',
+        'hleaf': 'hfl',
         'proof': 'prf',
         'tree': 'tre',
         'pnode': 'pnd',
         'pleaf': 'plf',
+        'hpleaf': 'hpl',
         'info': 'ifo'
     }
 
@@ -250,6 +253,7 @@ def test_structor_doms():
         'FirstSeen': FirstSeen,
         'Nodage': Nodage,
         'Leafage': Leafage,
+        'HierLeafage': HierLeafage,
     }
 
 
@@ -263,16 +267,21 @@ def test_structor_doms():
                          right=Castage(Noncer, 'nonce')),
         'Leafage': Leafage(span=Castage(Number, 'numh'),
                            limb=Castage(Noncer, 'nonce')),
+        'HierLeafage': HierLeafage(span=Castage(Number, 'numh'),
+                                   limb=Castage(Noncer, 'nonce'),
+                                   stem=Castage(Noncer, 'nonce')),
     }
 
     assert asdict(TClanDom) == \
     {
         'FullNode': FullNode,
         'FullLeaf': FullLeaf,
+        'HierFullLeaf': HierFullLeaf,
         'Proofage': Proofage,
         'Treeage': Treeage,
         'PartNode': PartNode,
         'PartLeaf': PartLeaf,
+        'HierPartLeaf': HierPartLeaf,
         'Infoage': Infoage,
     }
 
@@ -291,6 +300,12 @@ def test_structor_doms():
                              said=Castage(Noncer, 'nonce'),
                              span=Castage(Number, 'numh'),
                              limb=Castage(Noncer, 'nonce')),
+        'HierFullLeaf': HierFullLeaf(tab=Castage(Tagger, 'tag'),
+                                     tuid=Castage(Noncer, 'nonce'),
+                                     said=Castage(Noncer, 'nonce'),
+                                     span=Castage(Number, 'numh'),
+                                     limb=Castage(Noncer, 'nonce'),
+                                     stem=Castage(Noncer, 'nonce')),
         'Proofage': Proofage(tab=Castage(Tagger, 'tag'),
                              tuid=Castage(Noncer, 'nonce'),
                              root=Castage(Noncer, 'nonce'),
@@ -306,6 +321,10 @@ def test_structor_doms():
         'PartLeaf': PartLeaf(tab=Castage(Tagger, 'tag'),
                              span=Castage(Number, 'numh'),
                              limb=Castage(Noncer, 'nonce')),
+        'HierPartLeaf': HierPartLeaf(tab=Castage(Tagger, 'tag'),
+                                     span=Castage(Number, 'numh'),
+                                     limb=Castage(Noncer, 'nonce'),
+                                     stem=Castage(Noncer, 'nonce')),
         'Infoage': Infoage(tab=Castage(Tagger, 'tag'),
                            info=Castage(Noncer, 'nonce')),
     }
@@ -314,20 +333,24 @@ def test_structor_doms():
     {
         TClanDom.FullNode.__name__: Codens.TypedStructs,
         TClanDom.FullLeaf.__name__: Codens.TypedStructs,
+        TClanDom.HierFullLeaf.__name__: Codens.TypedStructs,
         TClanDom.Proofage.__name__: Codens.TypedStructs,
         TClanDom.Treeage.__name__: Codens.TypedStructs,
         TClanDom.PartNode.__name__: Codens.TypedStructs,
         TClanDom.PartLeaf.__name__: Codens.TypedStructs,
+        TClanDom.HierPartLeaf.__name__: Codens.TypedStructs,
         TClanDom.Infoage.__name__: Codens.TypedStructs,
     }
     assert TabClanToCodens == \
     {
         'FullNode': 'TypedStructs',
         'FullLeaf': 'TypedStructs',
+        'HierFullLeaf': 'TypedStructs',
         'Proofage': 'TypedStructs',
         'Treeage': 'TypedStructs',
         'PartNode': 'TypedStructs',
         'PartLeaf': 'TypedStructs',
+        'HierPartLeaf': 'TypedStructs',
         'Infoage': 'TypedStructs',
     }
 
@@ -335,20 +358,24 @@ def test_structor_doms():
     {
         Tabs.node: TClanDom.FullNode.__name__,
         Tabs.leaf: TClanDom.FullLeaf.__name__,
+        Tabs.hleaf: TClanDom.HierFullLeaf.__name__,
         Tabs.proof: TClanDom.Proofage.__name__,
         Tabs.tree: TClanDom.Treeage.__name__,
         Tabs.pnode: TClanDom.PartNode.__name__,
         Tabs.pleaf: TClanDom.PartLeaf.__name__,
+        Tabs.hpleaf: TClanDom.HierPartLeaf.__name__,
         Tabs.info: TClanDom.Infoage.__name__,
     }
     assert TabToClans == \
     {
         'nod': 'FullNode',
         'lea': 'FullLeaf',
+        'hfl': 'HierFullLeaf',
         'prf': 'Proofage',
         'tre': 'Treeage',
         'pnd': 'PartNode',
         'plf': 'PartLeaf',
+        'hpl': 'HierPartLeaf',
         'ifo': 'Infoage',
     }
 
@@ -356,20 +383,24 @@ def test_structor_doms():
     {
         TClanDom.FullNode.__name__: Tabs.node,
         TClanDom.FullLeaf.__name__: Tabs.leaf,
+        TClanDom.HierFullLeaf.__name__: Tabs.hleaf,
         TClanDom.Proofage.__name__: Tabs.proof,
         TClanDom.Treeage.__name__: Tabs.tree,
         TClanDom.PartNode.__name__: Tabs.pnode,
         TClanDom.PartLeaf.__name__: Tabs.pleaf,
+        TClanDom.HierPartLeaf.__name__: Tabs.hpleaf,
         TClanDom.Infoage.__name__: Tabs.info,
     }
     assert ClanToTabs == \
     {
         'FullNode': 'nod',
         'FullLeaf': 'lea',
+        'HierFullLeaf': 'hfl',
         'Proofage': 'prf',
         'Treeage': 'tre',
         'PartNode': 'pnd',
         'PartLeaf': 'plf',
+        'HierPartLeaf': 'hpl',
         'Infoage': 'ifo',
     }
 
@@ -390,12 +421,15 @@ def test_structor_doms():
         'FirstSeen': FirstSeen,
         'Nodage': Nodage,
         'Leafage': Leafage,
+        'HierLeafage': HierLeafage,
         'FullNode': FullNode,
         'FullLeaf': FullLeaf,
+        'HierFullLeaf': HierFullLeaf,
         'Proofage': Proofage,
         'Treeage': Treeage,
         'PartNode': PartNode,
         'PartLeaf': PartLeaf,
+        'HierPartLeaf': HierPartLeaf,
         'Infoage': Infoage,
     }
 
@@ -437,6 +471,9 @@ def test_structor_doms():
                          right=Castage(Noncer, 'nonce')),
         'Leafage': Leafage(span=Castage(Number, 'numh'),
                            limb=Castage(Noncer, 'nonce')),
+        'HierLeafage': HierLeafage(span=Castage(Number, 'numh'),
+                                   limb=Castage(Noncer, 'nonce'),
+                                   stem=Castage(Noncer, 'nonce')),
         'FullNode': FullNode(tab=Castage(Tagger, 'tag'),
                             tuid=Castage(Noncer, 'nonce'),
                             said=Castage(Noncer, 'nonce'),
@@ -449,6 +486,12 @@ def test_structor_doms():
                             said=Castage(Noncer, 'nonce'),
                             span=Castage(Number, 'numh'),
                             limb=Castage(Noncer, 'nonce')),
+        'HierFullLeaf': HierFullLeaf(tab=Castage(Tagger, 'tag'),
+                                     tuid=Castage(Noncer, 'nonce'),
+                                     said=Castage(Noncer, 'nonce'),
+                                     span=Castage(Number, 'numh'),
+                                     limb=Castage(Noncer, 'nonce'),
+                                     stem=Castage(Noncer, 'nonce')),
         'Proofage': Proofage(tab=Castage(Tagger, 'tag'),
                              tuid=Castage(Noncer, 'nonce'),
                              root=Castage(Noncer, 'nonce'),
@@ -464,6 +507,10 @@ def test_structor_doms():
         'PartLeaf': PartLeaf(tab=Castage(Tagger, 'tag'),
                              span=Castage(Number, 'numh'),
                              limb=Castage(Noncer, 'nonce')),
+        'HierPartLeaf': HierPartLeaf(tab=Castage(Tagger, 'tag'),
+                                     span=Castage(Number, 'numh'),
+                                     limb=Castage(Noncer, 'nonce'),
+                                     stem=Castage(Noncer, 'nonce')),
         'Infoage': Infoage(tab=Castage(Tagger, 'tag'),
                            info=Castage(Noncer, 'nonce')),
     }
@@ -525,12 +572,15 @@ def test_structor_class():
         ('f', 'dt'): 'FirstSeen',
         ('span', 'limb', 'left', 'right'): 'Nodage',
         ('span', 'limb'): 'Leafage',
+        ('span', 'limb', 'stem'): 'HierLeafage',
         ('tab', 'tuid', 'said', 'span', 'limb', 'left', 'right'): 'FullNode',
         ('tab', 'tuid', 'said', 'span', 'limb'): 'FullLeaf',
+        ('tab', 'tuid', 'said', 'span', 'limb', 'stem'): 'HierFullLeaf',
         ('tab', 'tuid', 'root', 'kind'): 'Proofage',
         ('tab', 'tuid', 'root'): 'Treeage',
         ('tab', 'span', 'limb', 'left', 'right'): 'PartNode',
         ('tab', 'span', 'limb'): 'PartLeaf',
+        ('tab', 'span', 'limb', 'stem'): 'HierPartLeaf',
         ('tab', 'info'): 'Infoage',
     }
 
@@ -572,30 +622,36 @@ def test_structor_class():
     {
         'FullNode': 'TypedStructs',
         'FullLeaf': 'TypedStructs',
+        'HierFullLeaf': 'TypedStructs',
         'Proofage': 'TypedStructs',
         'Treeage': 'TypedStructs',
         'PartNode': 'TypedStructs',
         'PartLeaf': 'TypedStructs',
+        'HierPartLeaf': 'TypedStructs',
         'Infoage': 'TypedStructs',
     }
     assert Structor.TabClans == TabToClans == \
     {
         'nod': 'FullNode',
         'lea': 'FullLeaf',
+        'hfl': 'HierFullLeaf',
         'prf': 'Proofage',
         'tre': 'Treeage',
         'pnd': 'PartNode',
         'plf': 'PartLeaf',
+        'hpl': 'HierPartLeaf',
         'ifo': 'Infoage',
     }
     assert Structor.ClanTabs == ClanToTabs == \
     {
         'FullNode': 'nod',
         'FullLeaf': 'lea',
+        'HierFullLeaf': 'hfl',
         'Proofage': 'prf',
         'Treeage': 'tre',
         'PartNode': 'pnd',
         'PartLeaf': 'plf',
+        'HierPartLeaf': 'hpl',
         'Infoage': 'ifo',
     }
 

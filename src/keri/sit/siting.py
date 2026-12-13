@@ -12,8 +12,9 @@ from collections import deque
 from .. import Versionage, InvalidCodeError
 from ..help import isNamedtuple
 from ..core import (MtrDex, DigDex, Noncer, Tagger, Number, Truther, Structor,
-                    Tabs, FullNode, FullLeaf, Nodage, Leafage, Proofage, Treeage,
-                    PartNode, PartLeaf, Infoage)
+                    Tabs, Nodage, Leafage, HierLeafage, Proofage, Treeage,
+                    FullNode, FullLeaf, HierFullLeaf,
+                    PartNode, PartLeaf, HierPartLeaf, Infoage)
 
 from ..db.subing import StructSuber
 from .parting import Partage

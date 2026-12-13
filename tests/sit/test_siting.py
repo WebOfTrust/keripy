@@ -11,8 +11,9 @@ from collections import deque
 import pytest
 from keri import Versionage
 from keri.core import (Number, DigDex, Diger, NonceDex, Noncer, Tagger, Structor,
-                       Tabage, Tabs, FullNode, FullLeaf, Nodage,  Leafage,
-                       Proofage, Treeage, PartNode, PartLeaf, Infoage)
+                       Tabage, Tabs, Nodage,  Leafage, HierLeafage,
+                       Proofage, Treeage, FullNode, FullLeaf, HierFullLeaf,
+                       PartNode, PartLeaf, HierPartLeaf, Infoage)
 from keri.sit import (Version, MaxSpan, MaxSpanBytes, Partage, Siter)
 
 from keri.db import (StructSuber, TabStructSuber, openLMDB, LMDBer)
@@ -33,10 +34,12 @@ def test_siting_siter_class():
     {
         'node': 'nod',
         'leaf': 'lea',
+        'hleaf': 'hfl',
         'proof': 'prf',
         'tree': 'tre',
         'pnode': 'pnd',
         'pleaf': 'plf',
+        'hpleaf': 'hpl',
         'info': 'ifo'
     }
 
