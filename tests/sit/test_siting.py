@@ -390,6 +390,7 @@ def test_siter_basic():
     tuid = '0ACiicCYoKAqao8qDdnlFVrY'
     siter = Siter(tuid=tuid)  # Siter with known tuid
     assert siter.tuider.qb64 == tuid
+    assert siter.tuid == tuid
     assert siter.code == DigDex.Blake3_256
     assert siter.root
     rqb64 = Partage(said=siter.root.said.qb64,
