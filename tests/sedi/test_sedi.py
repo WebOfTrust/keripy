@@ -8172,7 +8172,7 @@ def test_bulk_anchor_update():
 
     assert siter.cntLeaf() == 32
 
-    values = [leafage for (saider, leafage) in siter.getLeafItemIter()]  # just values
+    values = [leafage for (keys, leafage) in siter.getLeafItemIter()]  # just values
     for leafer, leaf in zip(sueLeafers, values):
         assert leafer.qb64b == leaf.limb.qb64b
 

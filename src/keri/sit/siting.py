@@ -24,9 +24,8 @@ MaxSpan = 256 # 256 bits or forks == leaf limb span
 MaxSpanBytes = 32  # MaxSpan in bytes equivalent
 
 NodeTagger = Tagger(tag=Tabs.node)  # used in keys to store Nodes
-NodeTagQb2 = NodeTagger.qb2
 LeafTagger = Tagger(tag=Tabs.leaf)  # using in keys to store Leaves
-LeafTagQb2 = LeafTagger.qb2
+
 
 class Siter:
     """Siter manages a SAIDed Info Tree (SIT) that implements a compact optimized
@@ -1205,28 +1204,6 @@ class Siter:
 
         """
         return self.store.get((self.tuider, LeafTagger, saider))
-
-
-    def get(self):
-        """Gets list of leafages from .store at said given by saider.
-
-        Abstract interface to .store storage of Leafage for each leaf indexed
-        by is (tuid, leaf tag, said). Interface uses Matter instances for said
-        and Leafage field values that hide the underlying serialization used
-        by the storage.
-
-        For in memory use compact .qb2 values.
-        For archival on disk use .qb64 values.
-
-        Returns::
-            leafage (Leafage|None): instance whose values are Matter instances.
-                                    None when not found
-
-        Parameters::
-
-        """
-        top = (self.tuider, LeafTagger)
-        return [leafage for keys, leafage in self.store.getTopItemIter(keys=top)]
 
 
     def remLeaf(self, saider):
