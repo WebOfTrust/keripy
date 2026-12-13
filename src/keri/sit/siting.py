@@ -10,6 +10,7 @@ import math
 from collections import deque
 
 from .. import Versionage, InvalidCodeError
+from ..help import isNamedtuple
 from ..core import (MtrDex, DigDex, Noncer, Tagger, Number, Truther, Structor,
                     Tabs, FullNode, FullLeaf, Nodage, Leafage, Proofage, Treeage,
                     PartNode, PartLeaf, Infoage)
@@ -85,9 +86,12 @@ class Siter:
 
     The insert logic is elegantly simple. The tree streches by adding new
     nodes between existing nodes as needed to fit leaves without expanding
-    any branches with nodes with one or more empty children. Because each
-    node includes its prefix, its position within the virtual sparse Merkle
-    tree is fixed. Nodes with different prefixes are placed above or below it.
+    any empty or half-empty ancestor nodes (nodes with two or one empty children).
+
+    Because each node includes its prefix, its position within the virtual
+    sparse Merkle tree is fixed. Nodes with different prefixes are placed above
+    or below it.
+
     This lack of ancestor expansion means that the average depth for any
     given set of leaves is always minimized and for uniformly distributed
     leaf limbs (keys) the average depth always approaches the theoretical
@@ -101,19 +105,33 @@ class Siter:
     is always about log2(L) where L is the number of leaves. The maximizes
     performance for the most common operations.
 
-
     Attributes::
+
+    Properties:
         tuider (Noncer): instance encoding crypto 16 byte4 tree unique identifier
                        this ensures separation of digests within each unique tree.
+        tuid (str): qb64 of .tuider
         code (str): qb64 digest code shared by all node/leaf SAIDs
         root (Partage: instance of root Partage as (said, nodage)) where
                        values are matter instances:
                        said is Diger instance, part is Nodage instance whose
                            values are Matter instances
-        store (Store|StructSuber):  instance of storage interface  either:
+        store (Store|StructSuber):  instance of storage interface adapter either:
                                 Store for fast in memory or
                                 SructSuber for persistent on disk
 
+
+    Hidden Attributes:
+        _tuider (Noncer): instance encoding crypto 16 byte4 tree unique identifier
+                       this ensures separation of digests within each unique tree.
+        _code (str): qb64 digest code shared by all node/leaf SAIDs
+        _root (Partage: instance of root Partage as (said, nodage)) where
+                       values are matter instances:
+                       said is Diger instance, part is Nodage instance whose
+                           values are Matter instances
+        _store (Store|StructSuber):  instance of storage interface adapter either:
+                                Store for fast in memory or
+                                SructSuber for persistent on disk
     """
     Dummy = '#'  # default dummy for computing SAIDs
     Code = MtrDex.Blake3_256  # class default code for computing SAIDs
@@ -716,16 +734,17 @@ class Siter:
         """
         if isinstance(tuid, Noncer):
             if tuid.code == MtrDex.Empty:  # empty so generate from random
+                # None generates crypto random value
                 tuid = Noncer(nonce=None).qb64  # get str as qb64
             else:
                 tuid = tuid.qb64  # get str as qb64
-        self.tuider = Noncer(nonce=tuid)  # None generates crypto random value
+        self._tuider = Noncer(nonce=tuid)
 
-        self.code = code if code is not None else self.Code
+        self._code = code if code is not None else self.Code
         if self.code not in DigDex:
             raise ValueError(f"Invalid digest code={self.code}")
 
-        self.store = store if store is not None else Store()
+        self._store = store if store is not None else Store()
 
         # make and insert root node in .store
         # span is 0, limb is all zeros, left is empty, right is empty
@@ -733,8 +752,72 @@ class Siter:
                          limb=Noncer(raw=bytes(MaxSpanBytes), code=self.code),
                          left=Noncer(nonce=""),
                          right=Noncer(nonce=""))
-        self.root = Partage(self.sayNode(nodage), nodage)
+        self._root = Partage(self.sayNode(nodage), nodage)
         self.pinNode(saider=self.root.said, nodage=self.root.part)
+
+
+    @property
+    def tuider(self):
+        """Property tuider (tree wide tuid)
+
+        Returns:
+            tuider (Noncer): ._tuider of Tree Unique IDentifier (TUID)
+
+        Getter for ._tuider makes it read only
+        """
+        return self._tuider
+
+
+    @property
+    def tuid(self):
+        """Property tuid tree wide tuid)
+
+        Returns:
+            tuid (tre): qb64 of .tuider
+        """
+        return self._tuider.qb64
+
+    @property
+    def code(self):
+        """Property code (tree wide code)
+
+        Returns:
+            code (str): qb64 hard part tree wide digest algorithm code
+
+        Getter for ._code makes it read only
+        """
+        return self._code
+
+    @property
+    def store(self):
+        """Property store, data storage adapter for tree, store nodes and leaves
+
+        Returns:
+            store (Store|StructSuber): instance of storage adapter
+
+        Getter for ._store makes it read only
+        """
+        return self._store
+
+    @property
+    def root(self):
+        """Property root, tree root
+
+        Returns:
+            root (Partage): instance namedtuple (said, nodage)
+
+        Getter for ._root makes it read only unless use setter
+        """
+        return self._root
+
+    @root.setter
+    def root(self, root):
+        """ root property setter"""
+        if (not isNamedtuple(root) or
+                not isinstance(root, Partage) or
+                not isinstance(root.part, Nodage)):
+            raise TypeError(f"Unexpected root type={type(root)}")
+        self._root = root
 
 
     def fullify(self, partage, sayit=False):

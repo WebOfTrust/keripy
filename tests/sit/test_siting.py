@@ -15,7 +15,7 @@ from keri.core import (Number, DigDex, Diger, NonceDex, Noncer, Tagger, Structor
                        Proofage, Treeage, PartNode, PartLeaf, Infoage)
 from keri.sit import (Version, MaxSpan, MaxSpanBytes, Partage, Siter)
 
-from keri.db import (StructSuber, openLMDB, LMDBer)
+from keri.db import (StructSuber, TabStructSuber, openLMDB, LMDBer)
 
 Emptier = Noncer(nonce="")  # empty string
 
@@ -390,6 +390,7 @@ def test_siter_basic():
     tuid = '0ACiicCYoKAqao8qDdnlFVrY'
     siter = Siter(tuid=tuid)  # Siter with known tuid
     assert siter.tuider.qb64 == tuid
+    assert siter.tuid == tuid
     assert siter.code == DigDex.Blake3_256
     assert siter.root
     rqb64 = Partage(said=siter.root.said.qb64,
@@ -2314,6 +2315,178 @@ def test_struct_suber_store():
     """Done Test"""
 
 
+def test_tab_struct_suber_store():
+    """Test Siter with persistant store TagStructSuber
+    For proofs and tree leaf sets
+    """
+    code = DigDex.Blake3_256
+
+
+    with openLMDB() as db:
+        assert isinstance(db, LMDBer)
+        assert db.name == "test"
+        assert db.opened
+
+
+
+        suber = StructSuber(db=db, subkey='sits.')
+        assert isinstance(suber, StructSuber)
+        assert not suber.sdb.flags()["dupsort"]
+        assert suber.clan is None
+        assert not suber.strict
+
+        # create Siter with store StructSuber
+        tuid = '0ACiicCYoKAqao8qDdnlFVrY'
+        siter = Siter(tuid=tuid, code=code, store=suber)
+        assert siter.tuider.qb64 == tuid
+        assert siter.code == code
+        assert siter.store == suber
+        assert siter.root.part.span.num == 0
+        assert siter.root.part.limb.num == 0
+
+        # make infoers
+        count = 8
+        infoers = {}
+        for i in range(0, count):
+            key = f"info_{i:04x}"
+            val = Noncer(ser=key.encode(), code=code)
+            infoers[key] = val
+
+        infoersqb64 = {key: val.qb64 for key, val in infoers.items()}
+        assert infoersqb64 == \
+        {
+            'info_0000': 'EPEyrH2H4BwnYnoBMa1f_BgOUGkjbgb4401f74WkXiq9',
+            'info_0001': 'EBg0nWFi_-_5S_qmdHAMuHEN5S5lR3BWRmX9q27O8Sdj',
+            'info_0002': 'EBnVf13snqclzWJ6TRZJ2IpBu_YlHBMD0v4urifXoCNF',
+            'info_0003': 'ECwvvGbzhpdbKnM-PCYaDFi984QYP5jH_1nto6O8xSzR',
+            'info_0004': 'EHFqFW8w0TUZTs53RdI5CH5nLMGDN_laoKTqJd444tK-',
+            'info_0005': 'EPgOUHTHcRHuY4uaQ2UMr0SgWWe_i8Vw0LX4tGmNpbCm',
+            'info_0006': 'ENlDE5eJ-HfSSdURrQ8P313-ymKScOeadQEc7T6GSqHj',
+            'info_0007': 'EAkFX_ou2tauGDzxd7rRGehYiq3xRjL5TW7wVzDQ6TAe'
+        }
+        vals = list(infoers.values())
+        for val in vals:  # infoers
+            siter.insert(val)
+
+        assert siter.cntLeaf() == count
+        assert siter.cntNode() == count - 1
+
+        trace, metrics = siter.trace(terse=False)
+        assert trace == \
+        [
+            'left#3=ee8fc4bd560627e1ba3e33ed4072944baf8e933fdc743c32ccf0c8a3d033f09@s2:b.00@s1:b.0@root',
+            'rght#3=3d05ff9c14164230252336772735e5207854ab1299354943b385bbf49757cda6@s2:b.00@s1:b.0@root',
+            'left#3=77e35efae9259e8ae736742eea02125cca5f8d128043dd48fb659e501c8dfa70@s4:b.0111@s1:b.0@root',
+            'rght#3=7ffd88672ca59d90ccfc95ab3a04fe0fbe72ccbbb308ef6d689ae5e901e3266e@s4:b.0111@s1:b.0@root',
+            'left#2=c0f2ebb06d504f2db08af969e214ca0684f7d2f7871fd3f60e1d80067d29c76b@s2:b.11@root',
+            'left#4=e1140255cba4a5b5094fdd7a92a6e4bd6900fb1200daa06b1176915af9cd0f39@s4:b.1110@s3:b.111@s2:b.11@root',
+            'rght#4=efd2967d7e1f40a10aaae753fddb640a890d21f025594e1407f2587ab7dccd3a@s4:b.1110@s3:b.111@s2:b.11@root',
+            'rght#3=f6d55301eacd40026ae43df53bffb7c07f69073d15f35a573363e4664b61cdf8@s3:b.111@s2:b.11@root'
+        ]
+        assert metrics == \
+        {
+            'depthmax': 4,
+            'depthmin': 2,
+            'depthsum': 25,
+            'depthave': 3.125,
+            'leafcount': 8
+        }
+        assert math.log2(metrics['leafcount']) == 3.0
+
+        # Create tree leaf set
+        tree = []
+        treeage = Treeage(tab=Tagger(tag=Tabs.tree),
+                          tuid=siter.tuider,
+                          root=siter.root.said)
+        structor = Structor(data=treeage)
+        assert structor.qb64 == 'Xtre0ACiicCYoKAqao8qDdnlFVrYEA-D34EzjC3qDfmm1mX9iMEOqnoZFLpjpyTK6QT7CMSK'
+
+        tree.append(treeage)
+        for val in infoers.values():
+            tree.append(Infoage(tab=Tagger(tag=Tabs.info), info=val))
+        assert len(tree) == count + 1
+
+        treeqb64 = [Structor(data=part).qb64 for part in tree]
+        assert treeqb64 == \
+        [
+            'Xtre0ACiicCYoKAqao8qDdnlFVrYEA-D34EzjC3qDfmm1mX9iMEOqnoZFLpjpyTK6QT7CMSK',
+            'XifoEPEyrH2H4BwnYnoBMa1f_BgOUGkjbgb4401f74WkXiq9',
+            'XifoEBg0nWFi_-_5S_qmdHAMuHEN5S5lR3BWRmX9q27O8Sdj',
+            'XifoEBnVf13snqclzWJ6TRZJ2IpBu_YlHBMD0v4urifXoCNF',
+            'XifoECwvvGbzhpdbKnM-PCYaDFi984QYP5jH_1nto6O8xSzR',
+            'XifoEHFqFW8w0TUZTs53RdI5CH5nLMGDN_laoKTqJd444tK-',
+            'XifoEPgOUHTHcRHuY4uaQ2UMr0SgWWe_i8Vw0LX4tGmNpbCm',
+            'XifoENlDE5eJ-HfSSdURrQ8P313-ymKScOeadQEc7T6GSqHj',
+            'XifoEAkFX_ou2tauGDzxd7rRGehYiq3xRjL5TW7wVzDQ6TAe'
+        ]
+
+        # create proof
+        proof0, kind0 = siter.prove(info=infoers['info_0001'], full=False)
+        assert len(proof0) == 5
+
+        proof0qb64 = [Structor(data=part).qb64 for part in proof0]
+        assert proof0qb64 == \
+        [
+            'Xprf0ACiicCYoKAqao8qDdnlFVrYEA-D34EzjC3qDfmm1mX9iMEOqnoZFLpjpyTK6QT7CMSK1AAM',
+            'XpndMAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEKWV7AyWmy-xjc91ZOGFnLK5uXiiI9Qa8PmnJ3wyQJCyEJmPlwM5xVs1gTjThbOzJFakg7Yc3Rkg_STXdBij_Hql',
+            'XpndMAABEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEOAiYcixsvqU78wMLQKDiwWQakrtbxQ5II-JlNsfx8YIENZyOoW5-efLbtrx8fIf3FmgA7sDpndDsceaDsafslFi',
+            'XpndMAACEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEPFA7TpL4woxbIRKdxJ2-_v2QlrO1Zc9YpqkMC8OmqEgEJrK2x7ojZE3vo4cCkTzDTyGJyZTqxa15BHv_QQu5Od0',
+            'XplfMAEAEA7o_EvVYGJ-G6PjPtQHKUS6-Okz_cdDwyzPDIo9Az8J'
+        ]
+
+        # create proof
+        proof1, kind1 = siter.prove(info=infoers['info_0003'], full=False)
+        assert len(proof0) == 5
+
+        proof1qb64 = [Structor(data=part).qb64 for part in proof1]
+        assert proof1qb64 == \
+        [
+            'Xprf0ACiicCYoKAqao8qDdnlFVrYEA-D34EzjC3qDfmm1mX9iMEOqnoZFLpjpyTK6QT7CMSK1AAM',
+            'XpndMAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEKWV7AyWmy-xjc91ZOGFnLK5uXiiI9Qa8PmnJ3wyQJCyEJmPlwM5xVs1gTjThbOzJFakg7Yc3Rkg_STXdBij_Hql',
+            'XpndMAACEMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAg8rh4JTPDkkqlGcOJ4tAFWc-2NDttU4Fx0JFVrVH6kEDSEOA9-ztycBFsZuq_kZd8PVAH-JQLWHHRrleSYuH5V',
+            'XpndMAADEOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEJ9q5kEGv5ftf2z0BJT-kV8UiK89khKSwklDZuKdyeVQEA7Xgl10wbxYKC8VQ5R6ERNT9TABtSaRmL6fyCE6oAU1',
+            'XpndMAAEEOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBEhinYWICSacLzrFrbGBoZX1VaEZBz50-0vuSAKRS9EELLHZlyYW_se8wUIqFQDO15X2DnAFmNZTcwN_2iDEUuD',
+            'XplfMAEAEO_Sln1-H0ChCqrnU_3bZAqJDSHwJVlOFAfyWHq33M06'
+        ]
+
+        # now make a place to store proofs and trees as leaf sets
+        tabsuber = TabStructSuber(db=db, subkey='pofs.')
+        assert isinstance(tabsuber, TabStructSuber)
+        assert not tabsuber.sdb.flags()["dupsort"]
+        assert tabsuber.cnt() == 0
+
+        # store tree
+        # (tree tuid, tree tab, tree root)
+        treekeys = (tree[0].tuid, tree[0].tab, tree[0].root)
+        assert tabsuber.put(treekeys, tree)
+        assert tabsuber.cnt() == 1
+        rtree = tabsuber.get(treekeys)  # roundtrip of tree
+        rtreeqb64 = [Structor(data=part).qb64 for part in rtree]
+        assert rtreeqb64 == treeqb64
+
+        # store proof0
+        # (proof tree tuid, proof tab, proof tree root, proof kind, proven leaf limb)
+        proofkeys = (proof0[0].tuid, proof0[0].tab, proof0[0].root, proof0[0].kind, proof0[-1].limb)
+        assert tabsuber.put(proofkeys, proof0)
+        assert tabsuber.cnt() == 2
+        rproof = tabsuber.get(proofkeys)  # roundtrip of proof
+        rproof0qb64 = [Structor(data=part).qb64 for part in rproof]
+        assert rproof0qb64 == proof0qb64
+
+        # store proof1
+        # (proof tree tuid, proof tab, proof tree root, proof kind, proven leaf limb)
+        proofkeys = (proof1[0].tuid, proof1[0].tab, proof1[0].root, proof1[0].kind, proof1[-1].limb)
+        assert tabsuber.put(proofkeys, proof1)
+        assert tabsuber.cnt() == 3
+        rproof = tabsuber.get(proofkeys)  # roundtrip of proof
+        rproof1qb64 = [Structor(data=part).qb64 for part in rproof]
+        assert rproof1qb64 == proof1qb64
+
+
+    assert not os.path.exists(db.path)
+    assert not db.opened
+    """Done Test"""
+
 
 if __name__ == "__main__":
     test_siting_siter_class()
@@ -2325,3 +2498,4 @@ if __name__ == "__main__":
     test_shake()
     test_prove_verify()
     test_struct_suber_store()
+    test_tab_struct_suber_store()

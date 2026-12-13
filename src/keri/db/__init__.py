@@ -23,4 +23,4 @@ from .subing import (SuberBase, Suber, OnSuberBase, OnSuber,
                      SchemerSuber, DupSuber, CesrDupSuber,
                      CatCesrDupSuber, IoDupSuber, B64IoDupSuber,
                      OnIoDupSuber, B64OnIoDupSuber, OnIoSetSuber,
-                     B64OnIoSetSuber, StructSuber)
+                     B64OnIoSetSuber, StructSuber, TabStructSuber)

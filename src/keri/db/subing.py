@@ -100,13 +100,14 @@ from collections.abc import Iterable
 
 from hio.help import ogler
 
+from ..kering import InvalidValueError
 from ..help import helping, NonStringIterable, isNamedtuple
 from .dbing import LMDBer
 
 if TYPE_CHECKING:
     from ..core import coring, scheming, serdering, signing
 
-from keri.core.coring import Matter, Noncer
+from keri.core.coring import Matter, Noncer, Tagger
 from keri.core.structing import Structor
 
 logger = ogler.getLogger()
@@ -957,7 +958,7 @@ class StructSuberBase(SuberBase):
     Automatically serializes and deserializes from qb64b to/from Structor managed
     namedtuple instance. The deserialized field values are matter instances as
     per Structor.data and the input namedtuple to be serialized may be either
-    Matter instances or castable qb64 values as per Structor.crew.
+    Matter instances or castable qb64 values as per Structor.gang.
 
 
     ._ser override .put .set input value to be concatenated serialized fields
@@ -1078,9 +1079,6 @@ class StructSuberBase(SuberBase):
         if self.strict and not isinstance(val, self.clan):
             raise TypeError(f"Expected {self.clan}, got {type(val)}.")
 
-        # we could make StructSuber more general by allowing the val's class
-        # be looked up and use it instead of .clan then .clan is the default
-        # but not forced
         clan = val.__class__
         if clan not in Structor.Clans:
             raise TypeError(f"Invalid type of {clan=} for {val=}")
@@ -1169,6 +1167,221 @@ class StructSuber(StructSuberBase, Suber):
                 False means do not reverify. Default False
             clan (Type[NamedTuple]): namedtuple class object reference of data
                                     from Structor.Clans/Structor.Casts
+            strict (bool): True means enforce val isinstance of .clan
+                           False means do not enforce. Default False
+        """
+        super().__init__(*pa, **kwa)
+
+
+class TabStructSuberBase(SuberBase):
+    """Subclass of SuberBase where its database value is the concatenated
+    .qb64 of the fields in a Structor managed typed attributed block (TAB)
+    namedtuple whose class is a member of core.structing Structor.TClans or
+    Structor.TCasts. The leading field of a TAG is a Tagger instance that indicates
+    the class of TAB. This is mapped via Structure.TabClans and .ClanTabs to
+    get the correct namedtuple class needed to ser/des. the fields.
+
+    Automatically serializes and deserializes from qb64b to/from Structor managed
+    namedtuple instance. The deserialized field values are matter instances as
+    per Structor.data and the input namedtuple to be serialized may be either
+    Matter instances or castable qb64 values as per Structor.gang.
+
+    ._ser override .put .set input value to be concatenated serialized fields
+    defined by namedtuple
+
+    Inherited Class Attributes:
+        Sep (str): separator for combining key iterables. Default is '.'
+
+    Inherited Attributes:
+        db (LMDBer): base LMDB db
+        sdb (lmdb._Database): instance of lmdb named sub db for this Suber
+        sep (str): separator for combining keys tuple of strs into key bytes
+                   .sep must not be Base64 character.
+        verify (bool): True means reverify when ._des from db when applicable
+            False means do not reverify. Default False
+
+    Attributes:
+
+    Assumes dupsort==False
+    """
+
+    def __init__(self, *pa, **kwa):
+        """Initialize instance
+        Inherited Parameters:
+            db (LMDBer): base db
+            subkey (str):  LMDB sub database key
+            dupsort (bool): True means enable duplicates at each key
+                False (default) means do not enable duplicates at
+                each key
+            sep (str): separator to convert keys iterator to key bytes for db key
+                default is self.Sep == '.'
+            verify (bool): True means reverify when ._des from db when applicable
+                False means do not reverify. Default False
+
+        Parameters:
+
+        """
+        super().__init__(*pa, **kwa)
+
+
+
+    def _tokey(self, keys: Matter|str|bytes|memoryview|Iterable, topive: bool=False):
+        """Converts keys to key bytes with proper separators and returns key bytes.
+        If keys is already str or bytes or memoryview then returns key bytes.
+        Else If keys is iterable (non-str) of strs or bytes then joins with
+        separator converts to key bytes and returns. When keys is iterable and
+        topive is True then enables partial key from top branch of key space given
+        by partial keys by appending separator to end of partial key
+
+        Returns:
+            key (bytes): each element of keys is joined by .sep. If topive then
+                last char of key is .sep
+
+        Parameters:
+            keys (Matter|str|bytes|memoryview|Iterable[str|bytes|memoryview]): db key or
+                Iterable of (str|bytes|memoryview) to form key.
+            topive (bool): True means treat as partial key tuple from top branch of
+                key space given by partial keys. Resultant key ends in .sep
+                character.
+                False means treat as full branch in key space. Resultant key
+                does not end in .sep character.
+                When last item in keys is empty str then will treat as
+                partial ending in sep regardless of topive value
+        """
+        if isinstance(keys, NonStringIterable):
+            keys = tuple(key.qb64 if isinstance(key, Matter) else key for key in keys)
+        elif isinstance(keys, Matter):
+            keys = (keys.qb64, )
+        return super()._tokey(keys=keys, topive=topive)
+
+
+    def _tokeys(self, key: str|bytes|memoryview):
+        """Converts key bytes to keys tuple of strs by decoding and then splitting
+        at separator .sep.
+
+        Returns:
+            keys (tuple[str]): makes tuple by splitting key at sep
+
+        Parameters:
+            key (str|bytes|memoryview): db key.
+        """
+        keys = super()._tokeys(key=key)
+        return tuple(Matter(qb64b=key) for key in keys)
+
+
+    def _ser(self, val: NamedTuple):
+        """Serialize val to bytes to store in db where val is which either
+        a single TAB namedtuple instance or an iterable of TAB namedtuples. The
+        serialization is the concatenated .qb64 of each TAB. Each tab's first
+        field is the tab which provides the type of TAB class obtains from the
+        mappings Structor.TabClans and .ClanTabs
+
+        Returns:
+            bytes: serialized qb64b bytes suitable for db storage.
+
+        Parameters:
+            val (NamedTuple|Iterable[NamedTuple]): instance element's class is
+                                                   in Structor.TClan
+        Raises:
+            TypeError: wrong instance class
+        """
+        if not isinstance(val, NonStringIterable):
+            val = (val, )  # make iterable
+
+        ser = bytearray()  # build serialization
+        for v in val:
+            if not isNamedtuple(v):
+                raise TypeError(f"Invalid type={type(v)} not NamedTuple")
+
+            clan = v.__class__
+            if clan not in Structor.TClans:
+                raise TypeError(f"Invalid type of {clan=} for {v=}, not TAB")
+
+            if isinstance(getattr(v, v._fields[0]), str):
+                structor = Structor(gang=v, clan=clan)
+            else:
+                structor = Structor(data=v, clan=clan)
+            ser.extend(structor.qb64b)
+
+        return bytes(ser)
+
+
+    def _des(self, val: memoryview|bytes|str):
+        """Deserialize val from db to Iterable of NamedTuple instances using
+        Structor.TabClans, .ClanTabs mapping to lookup TAB namedtuple class
+        from serialized tag field at Tagger.qb64. Each namedtuple class must
+        be in Structor.TClans
+
+        Returns:
+            vals [Iterable[NamedTuple]]: TAB namedtuple instances from
+                                         Structor.TClans
+
+
+        Parameters:
+            val (memoryview|bytes|str): convertable to Iterable of Structor data
+                                    TAB namedtuples whose classes are in in
+                                    Structor.TClans
+        """
+        if isinstance(val, memoryview):  # memoryview is always bytes
+            val = bytes(val)  # convert to bytes
+        if hasattr(val, "encode"):  # str
+            val = val.encode()  # convert to bytes
+
+        val = bytearray(val)  # make bytearray copy so can strip
+        tabs = list()
+        while val:
+            tagger = Tagger(qb64b=val)  # peek at tagger no strip
+            if tagger.tag not in Structor.TabClans:
+                raise InvalidValueError(f"Invalid TAB tab={tagger.tag} tag "
+                                        f"while extracting")
+            clan = Structor.TClans[Structor.TabClans[tagger.tag]]
+            tabs.append(Structor(clan=clan, qb64b=val, strip=True).data)
+
+        return tabs
+
+
+class TabStructSuber(TabStructSuberBase, Suber):
+    """Subclass of TabStructSuberBase and Suber where its database value is the
+    concatenated .qb64 of the fields of an Iterable Structor managed TABs
+    (typed attribute block) namedtuples whose classes are members of
+    core.structing Structor.TClans or Structor.TCasts.
+
+    The leading field of a TAG is a Tagger instance that indicates
+    the class of TAB. This is mapped via Structure.TabClans and .ClanTabs to
+    get the correct namedtuple class needed to ser/des. the fields.
+
+    Automatically serializes and deserializes from qb64b to/from Structor managed
+    namedtuple instance. The deserialized field values are matter instances as
+    per Structor.data and the input namedtuple to be serialized may be either
+    Matter instances or castable qb64 values as per Structor.gang.
+
+    Inherited Class Attributes:
+        Sep (str): separator for combining key iterables. Defalut is '.'
+
+    Inherited Attributes:
+        db (LMDBer): base LMDB db
+        sdb (lmdb._Database): instance of lmdb named sub db for this Suber
+        sep (str): separator for combining keys tuple of strs into key bytes
+                   .sep must not be Base64 character.
+        verify (bool): True means reverify when ._des from db when applicable
+            False means do not reverify. Default False
+
+    Assumes dupsort==False
+    """
+
+    def __init__(self, *pa, **kwa):
+        """Initialize instance
+
+        Inherited Parameters:
+            db (LMDBer): base db
+            subkey (str):  LMDB sub database key
+            dupsort (bool): True means enable duplicates at each key
+                False (default) means do not enable duplicates at
+                each key
+            sep (str): separator to convert keys iterator to key bytes for db key
+                default is self.Sep == '.'
+            verify (bool): True means reverify when ._des from db when applicable
+                False means do not reverify. Default False
         """
         super().__init__(*pa, **kwa)
 
