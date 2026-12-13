@@ -5,8 +5,8 @@ tests.sit.test_storing module
 """
 import pytest
 
-from keri.core import (MtrDex, Noncer, Number, Tagger, Structor,
-                       Nodage, Leafage, Tabs)
+from keri.core import (MtrDex, Noncer, Number, Tagger, Structor, Tabs,
+                       Nodage, Leafage)
 from keri.sit import Partage, Store
 
 
