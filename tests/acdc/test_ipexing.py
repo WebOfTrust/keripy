@@ -24,7 +24,7 @@ from keri.core import (Aggor, Blinder, Codens, Compactor, Counter, Diger, GenDex
 from keri.db import reopenDB
 from keri.acdc import chaining
 from keri.acdc.chaining import Verdicts
-from keri.kering import Colds, MissingSignatureError, sniff
+from keri.kering import Colds, InvalidCredentialStateError, MissingSignatureError, sniff
 from keri.help import helping
 from keri.peer import Exchanger, cloneMessage, serializeMessage
 from keri.recording import TxnMsgCacheRecord
@@ -162,7 +162,7 @@ def test_ipex_v2_builders_parse_happypath():
         # Build artifacts
         registry = regcept(israid=hab.pre)
         acdc = acdcmap(israid=hab.pre,
-                       attribute=dict(d="", LEI="254900OPPU84GM83MG36"),
+                       attribute=dict(d="", role="member"),
                        iseaid=hab.pre)
         # Extract schema from acdc
         schema = acdc.sad["s"]["$id"]
@@ -175,7 +175,7 @@ def test_ipex_v2_builders_parse_happypath():
                                           ax=[False],
                                           modifiers=dict(dp=[[[schema, "/", ["a/role"]]]]))
 
-        # Build Offer message chained to apply 
+        # Build Offer message chained to apply
         offerExn, offerAtc = ipexOffer(hab=hab,
                                        message="Here is the offered credential",
                                        origin=acdc,
@@ -191,11 +191,15 @@ def test_ipex_v2_builders_parse_happypath():
         grantExn, grantAtc = ipexGrant(hab=hab,
                                           recp=hab.pre,
                                           message="Here is the granted credential",
-                                          origin=acdc,
+                                          origin=_signed(acdc, hab),
                                           ax=[False],
                                           agree=agreeExn)
 
         # Build the admit chained to the grant
+        loadHandlers(hby=hby, exc=hby.exc, notifier=Recorder())
+        for exn, atc in ((applyExn, applyAtc), (offerExn, offerAtc),
+                         (agreeExn, agreeAtc), (grantExn, grantAtc)):
+            hby.psr.parse(ims=bytearray(exn.raw) + atc, framed=False)
         admitExn, admitAtc = ipexAdmit(hab=hab,
                                           message="Thanks for the credential",
                                           grant=grantExn)
@@ -297,7 +301,7 @@ def test_ipex_v2_builders_parse_happypath():
         assert agreeResult.serder.ked["a"] == agreeExn.ked["a"]
         assert agreeResult.serder.ked["p"] == offerExn.said
         assert agreeResult.nests == []
-        
+
         # Grant
         grantIms = bytearray(grantExn.raw)
         grantIms.extend(grantAtc)
@@ -399,8 +403,8 @@ def test_ipex_v2_ax_public_parameter_validation():
                 processive=False)[0]
             assert result.sscs == []
             assert len(result.tsgs) == 1
-        
-        # Test malformed ax values 
+
+        # Test malformed ax values
         malformed = ([], [True, False], True, ["true"])
         for ax in malformed:
             with pytest.raises(ValueError):
@@ -422,10 +426,10 @@ def test_ipex_v2_ax_public_parameter_validation():
                           message="Malformed anchoring preference",
                           origin=acdc,
                           ax=ax)
-        
+
         # ax is a reserved attribute and cannot be set in attrs
         with pytest.raises(ValueError):
-            # Validate Apply 
+            # Validate Apply
             ipexApply(hab=hab,
                       recp=recipient.pre,
                       message="Reserved attribute",
@@ -516,9 +520,13 @@ def test_ipex_v2_ax_echo_and_anchor_construction():
         grantExn, grantAtc = ipexGrant(hab=grantor,
                                        recp=applicant.pre,
                                        message="Anchored grant",
-                                       origin=acdc,
+                                       origin=_signed(acdc, grantor),
                                        agree=agreeExn,
                                        ax=[True])
+        loadHandlers(hby=hby, exc=hby.exc, notifier=Recorder())
+        for exn, atc in ((applyExn, applyAtc), (offerExn, offerAtc),
+                         (agreeExn, agreeAtc), (grantExn, grantAtc)):
+            hby.psr.parse(ims=bytearray(exn.raw) + atc, framed=False)
         admitExn, admitAtc = ipexAdmit(hab=applicant,
                                        message="Anchored admission",
                                        grant=grantExn)
@@ -4643,20 +4651,16 @@ def test_ipex_v2_dispatch_linear_and_spurn():
                                         message="Here is the granted credential",
                                         origin=_signed(acdc, hab),
                                         agree=agree0)
-        admit0, admit0Atc = ipexAdmit(hab=hab,
-                                        message="Thanks for the credential",
-                                        grant=grant0)
-
         # Try to parse the offer before apply
         offer0Ims = bytearray(offer0.raw)
         offer0Ims.extend(offer0Atc)
         Parser().parse(ims=offer0Ims, framed=False, exc=exc)
         assert offer0Ims == bytearray()
-        
+
         # Assert it was rejected and not stored in db since its prior was not accepted yet
         assert hby.db.exns.get(keys=(offer0.said,)) is None
 
-        # Parse the apply first 
+        # Parse the apply first
         apply0Ims = bytearray(apply0.raw)
         apply0Ims.extend(apply0Atc)
         Parser().parse(ims=apply0Ims, framed=False, exc=exc)
@@ -4685,6 +4689,9 @@ def test_ipex_v2_dispatch_linear_and_spurn():
         Parser().parse(ims=grant0Ims, framed=False, exc=exc)
         assert grant0Ims == bytearray()
 
+        admit0, admit0Atc = ipexAdmit(hab=hab,
+                                     message="Thanks for the credential",
+                                     grant=grant0)
         admit0Ims = bytearray(admit0.raw)
         admit0Ims.extend(admit0Atc)
         Parser().parse(ims=admit0Ims, framed=False, exc=exc)
@@ -4736,7 +4743,7 @@ def test_ipex_v2_dispatch_linear_and_spurn():
         Parser().parse(ims=dupSpurnIms, framed=False, exc=exc)
         assert dupSpurnIms == bytearray()
 
-        # Assert it was not accepted 
+        # Assert it was not accepted
         assert hby.db.exns.get(keys=(dupSpurn.said,)) is None
 
         # Agree-backed grants are not spurnable, so callers now fail fast.
@@ -4806,7 +4813,7 @@ def test_ipex_v2_dispatch_linear_and_spurn():
         assert hby.db.exns.get(keys=(offer1.said,)) is not None
         assert hby.db.exns.get(keys=(spurn2.said,)) is not None
 
-        # Assert routes and their coressponding message  
+        # Assert routes and their coressponding message
         routes = {item["r"] for item in recorder.items}
         assert routes == {
             "/xip/ipex/apply",
@@ -4833,7 +4840,7 @@ def test_ipex_v2_dispatch_linear_and_spurn():
 
 def test_ipex_v2_nontransferable_nested_artifacts():
     """Exercise the cigar signing path with nested IPEX artifacts."""
-    
+
     # Set up non-transferable hab, recorder, exchanger and load IPEX handlers
     with openHby(name="ipex-v2-nontrans",
                  base="test") as hby:
@@ -4940,7 +4947,7 @@ def test_ipex_v2_rejects_offer_without_dp():
                  version=Vrsn_2_0) as hby:
         # Create one local AID that acts as both sender and receiver for the EXN
         hab = hby.makeHab(name="test")
-        
+
         # Set up recorder, exchanger and load IPEX Handlers
         recorder = Recorder()
         exc = Exchanger(hby=hby, handlers=[])
@@ -5195,7 +5202,7 @@ def test_ipex_v2_rejects_grant_without_origin_nested_artifact():
         ims = bytearray(exn.raw)
         ims.extend(atc)
 
-        # Parse through the exchanger/IPEX route 
+        # Parse through the exchanger/IPEX route
         Parser().parse(ims=ims, framed=False, exc=exc)
 
         # The parser should drain the input even though the IPEX handler rejects it
@@ -5267,14 +5274,13 @@ def test_ipex_v2_responders_set_receiver():
         holder = hby.makeHab(name="holder")
         verifier = hby.makeHab(name="verifier")
 
-        registry = regcept(israid=holder.pre)
         acdc = acdcmap(israid=holder.pre,
-                       attribute=dict(d="", LEI="254900OPPU84GM83MG36"),
+                       attribute=dict(d="", role="member"),
                        iseaid=holder.pre)
         schema = acdc.sad["s"]["$id"]
 
         # verifier applies to holder
-        applyExn, _ = ipexApply(hab=verifier,
+        applyExn, applyAtc = ipexApply(hab=verifier,
                                 recp=holder.pre,
                                 message="Prove over-21",
                                 attrs=dict(role="member"),
@@ -5283,7 +5289,7 @@ def test_ipex_v2_responders_set_receiver():
         assert applyExn.ked["ri"] == holder.pre
 
         # holder offers, addressing the applicant (apply's sender) by derivation
-        offerExn, _ = ipexOffer(hab=holder,
+        offerExn, offerAtc = ipexOffer(hab=holder,
                                 message="Here are the terms",
                                 origin=acdc,
                                 apply=applyExn)
@@ -5291,20 +5297,25 @@ def test_ipex_v2_responders_set_receiver():
         assert offerExn.ked["ri"] == verifier.pre
 
         # verifier agrees, addressing the holder (offer's sender)
-        agreeExn, _ = ipexAgree(hab=verifier,
+        agreeExn, agreeAtc = ipexAgree(hab=verifier,
                                 message="I agree",
                                 offer=offerExn)
         assert agreeExn.ked["ri"] == holder.pre
 
         # holder grants to verifier
-        grantExn, _ = ipexGrant(hab=holder,
+        grantExn, grantAtc = ipexGrant(hab=holder,
                                 recp=verifier.pre,
                                 message="Disclosure",
-                                origin=acdc,
+                                origin=_signed(acdc, holder),
                                 agree=agreeExn)
         assert grantExn.ked["ri"] == verifier.pre
 
         # verifier admits, addressing the holder (grant's sender)
+        loadHandlers(hby=hby, exc=hby.exc, notifier=Recorder())
+        for exn, atc in ((applyExn, applyAtc), (offerExn, offerAtc),
+                         (agreeExn, agreeAtc), (grantExn, grantAtc)):
+            hby.psr.parseOneBare(ims=bytearray(exn.raw) + atc, framed=False)
+            assert hby.db.exns.get(keys=(exn.said,)) is not None, exn.route
         admitExn, _ = ipexAdmit(hab=verifier,
                                 message="Thanks",
                                 grant=grantExn)
@@ -6024,11 +6035,11 @@ def test_ipex_v2_blindable_registry_roundtrip():
             assert len(parsed[0].bsqs) == 1
             proof = parsed[0].bsqs[0]
             assert proof[0].qb64 == issuedBlinder.said
-            assert proof[1].nonce == issuedBlinder.uuid
+            assert proof[1].nonce == issuedBlinder.ue
             assert proof[2].nonce == acdc.said
             assert proof[3].text == "issued"
             unblinder = Blinder.unblind(said=proof[0].qb64,
-                                        uuid=proof[1].nonce,
+                                        ue=proof[1].nonce,
                                         acdc=acdc.said,
                                         states=["issued", "revoked"])
             assert unblinder is not None
@@ -6047,11 +6058,11 @@ def test_ipex_v2_blindable_registry_roundtrip():
             assert len(results[0].nests[0].bsqs) == 1
             proof = results[0].nests[0].bsqs[0]
             assert proof[0].qb64 == issuedBlinder.said
-            assert proof[1].nonce == issuedBlinder.uuid
+            assert proof[1].nonce == issuedBlinder.ue
             assert proof[2].nonce == acdc.said
             assert proof[3].text == "issued"
             unblinder = Blinder.unblind(said=proof[0].qb64,
-                                        uuid=proof[1].nonce,
+                                        ue=proof[1].nonce,
                                         acdc=acdc.said,
                                         states=["issued", "revoked"])
             assert unblinder is not None
@@ -6127,16 +6138,16 @@ def test_ipex_v2_bound_registry_proof_roundtrip():
             # These fields are the on-wire bound disclosure tuple:
             # blid, uuid, transaction ACDC said, state, bound sn, bound said.
             assert proof[0].qb64 == boundBlinder.said
-            assert proof[1].nonce == boundBlinder.uuid
+            assert proof[1].nonce == boundBlinder.ue
             assert proof[2].nonce == acdc.said
             assert proof[3].text == "issued"
             assert proof[4].snh == boundBlinder.bnh
             assert proof[5].nonce == boundBlinder.bd
-            
+
             # Unblind from the stored tuple to prove the bsss data round-trips
             # through IPEX storage and serialization without losing meaning.
             unblinder = Blinder.unblind(said=proof[0].qb64,
-                                        uuid=proof[1].nonce,
+                                        ue=proof[1].nonce,
                                         acdc=acdc.said,
                                         states=["issued", "revoked"],
                                         bound=True,
@@ -6353,6 +6364,7 @@ def test_ipex_v2_blind_registry_update_roundtrip():
                  base="test",
                  version=Vrsn_2_0) as hby:
         hab = hby.makeHab(name="test")
+        verifier = hby.makeHab(name="verifier")
         rgy = Regery(hby=hby, name="ipex-v2-blind-registry", temp=True)
         try:
             # Create and anchor a real registry so the blind update can be accepted into the TEL
@@ -6388,38 +6400,37 @@ def test_ipex_v2_blind_registry_update_roundtrip():
             exc = Exchanger(hby=hby, handlers=[])
             loadHandlers(hby=hby, exc=exc, notifier=recorder, rgy=rgy)
 
-            applyExn, applyAtc = ipexApply(hab=hab,
+            applyExn, applyAtc = ipexApply(hab=verifier,
                                            recp=hab.pre,
-                                           message="Please issue the blind credential",
+                                           message="Please present the blind credential",
                                            attrs=dict(flow="blind"),
                                            modifiers=dict(dp=[[[schema, "/", [""]]]]))
             offerExn, offerAtc = ipexOffer(hab=hab,
                                            message="Here is the blind credential",
                                            origin=acdc,
                                            apply=applyExn)
-            agreeExn, agreeAtc = ipexAgree(hab=hab,
+            agreeExn, agreeAtc = ipexAgree(hab=verifier,
                                            message="I agree to the blind credential",
                                            offer=offerExn)
             grantExn, grantAtc = ipexGrant(hab=hab,
-                                           recp=hab.pre,
+                                           recp=verifier.pre,
                                            message="Here is the blind registry disclosure",
                                            origin=_proofed(acdc, blinder),
                                            agree=agreeExn)
-            admitExn, admitAtc = ipexAdmit(hab=hab,
-                                           message="Thanks for the blind credential",
-                                           grant=grantExn)
-
-            # Parse and dispatch the full exchange in order so the accepted IPEX chain is stored
             for exn, atc in ((applyExn, applyAtc),
                              (offerExn, offerAtc),
                              (agreeExn, agreeAtc),
-                             (grantExn, grantAtc),
-                             (admitExn, admitAtc)):
+                             (grantExn, grantAtc)):
                 ims = bytearray(exn.raw)
                 ims.extend(atc)
                 Parser(version=Vrsn_2_0).parse(ims=ims, framed=False, exc=exc)
                 assert ims == bytearray()
 
+            admitExn, admitAtc = ipexAdmit(hab=verifier,
+                                           message="Thanks for the blind credential",
+                                           grant=grantExn)
+            Parser(version=Vrsn_2_0).parse(ims=bytearray(admitExn.raw) + admitAtc,
+                                            framed=False, exc=exc)
             # All accepted EXNs should now exist in the exchange database
             for serder in (applyExn, offerExn, agreeExn, grantExn, admitExn):
                 assert hby.db.exns.get(keys=(serder.said,)) is not None
@@ -6444,11 +6455,11 @@ def test_ipex_v2_blind_registry_update_roundtrip():
             assert len(results[0].nests[0].bsqs) == 1
             proof = results[0].nests[0].bsqs[0]
             assert proof[0].qb64 == blinder.said
-            assert proof[1].nonce == blinder.uuid
+            assert proof[1].nonce == blinder.ue
             assert proof[2].nonce == acdc.said
             assert proof[3].text == "revoked"
             unblinder = Blinder.unblind(said=proof[0].qb64,
-                                        uuid=proof[1].nonce,
+                                        ue=proof[1].nonce,
                                         acdc=acdc.said,
                                         states=["issued", "revoked"])
             assert unblinder is not None
@@ -6456,7 +6467,7 @@ def test_ipex_v2_blind_registry_update_roundtrip():
 
             # The notifier should report the accepted linear IPEX exchange in send order
             assert [(item["r"], item["m"]) for item in recorder.items] == [
-                ("/xip/ipex/apply", "Please issue the blind credential"),
+                ("/xip/ipex/apply", "Please present the blind credential"),
                 ("/exn/ipex/offer", "Here is the blind credential"),
                 ("/exn/ipex/agree", "I agree to the blind credential"),
                 ("/exn/ipex/grant", "Here is the blind registry disclosure"),
@@ -6752,11 +6763,11 @@ def test_ipex_v2_blind_registry_update_roundtrip_through_kram(fakeHelpingClock):
                 assert len(grantResults[0].nests[0].bsqs) == 1
                 proof = grantResults[0].nests[0].bsqs[0]
                 assert proof[0].qb64 == issuedBlinder.said
-                assert proof[1].nonce == issuedBlinder.uuid
+                assert proof[1].nonce == issuedBlinder.ue
                 assert proof[2].nonce == acdc.said
                 assert proof[3].text == "issued"
                 unblinder = Blinder.unblind(said=proof[0].qb64,
-                                            uuid=proof[1].nonce,
+                                            ue=proof[1].nonce,
                                             acdc=acdc.said,
                                             states=["issued", "revoked"])
                 assert unblinder is not None
@@ -7457,7 +7468,7 @@ def test_ipex_v2_blind_registry_update_roundtrip_through_kram_two_haberies(fakeH
                 assert said.qb64 == issuedBlinder.blid
                 carriedBup = recipientRgy.store.seqEvent(registry.regk, 1)
                 unblinder = Blinder.unblind(said=carriedBup.sad["b"],
-                                            uuid=uuid.nonce,
+                                            ue=uuid.nonce,
                                             acdc=replay.nests[0].serder.said,
                                             states=["issued", "revoked"])
                 assert unblinder is not None
@@ -7678,7 +7689,7 @@ def test_ipex_v2_two_node_registry_dag_roundtrip_through_kram_two_haberies(fakeH
                 offerResults = Parser(version=Vrsn_2_0).parse(ims=offerWire,
                                                               framed=False,
                                                               processive=False)
-                
+
                 # Offer remains SAID-only through the full roundtrip.
                 assert len(offerResults) == 1
                 assert offerResults[0].nests == []
@@ -7746,11 +7757,11 @@ def test_ipex_v2_two_node_registry_dag_roundtrip_through_kram_two_haberies(fakeH
                 assert len(grantResults[0].nests[0].bsqs) == 1
                 proof = grantResults[0].nests[0].bsqs[0]
                 assert proof[0].qb64 == issuedBlinder.said
-                assert proof[1].nonce == issuedBlinder.uuid
+                assert proof[1].nonce == issuedBlinder.ue
                 assert proof[2].nonce == origin.said
                 assert proof[3].text == "issued"
                 unblinder = Blinder.unblind(said=proof[0].qb64,
-                                            uuid=proof[1].nonce,
+                                            ue=proof[1].nonce,
                                             acdc=origin.said,
                                             states=["issued", "revoked"])
                 assert unblinder is not None
@@ -7905,10 +7916,14 @@ def test_ipex_v2_offer_starts_flow_with_xip_through_kram(fakeHelpingClock):
                                                origin=_proofed(acdc, issuedBlinder),
                                                agree=agreeExn,
                                                dt=grantStamp)
+                for exn, atc in ((offerExn, offerAtc), (agreeExn, agreeAtc),
+                                 (grantExn, grantAtc)):
+                    Parser(version=Vrsn_2_0).parse(ims=bytearray(exn.raw) + atc, kvy=kvy)
                 admitExn, admitAtc = ipexAdmit(hab=recipient,
                                                message="Thanks for the offer-first blind credential",
                                                grant=grantExn,
                                                dt=admitStamp)
+                Parser(version=Vrsn_2_0).parse(ims=bytearray(admitExn.raw) + admitAtc, kvy=kvy)
 
                 # Offer-first means the offer is the XIP whose SAID identifies
                 # the transaction carried by every subsequent EXN.
@@ -7921,19 +7936,8 @@ def test_ipex_v2_offer_starts_flow_with_xip_through_kram(fakeHelpingClock):
 
                 # Every accepted exn in the chain should keep the same xid and
                 # land inside both the timeliness and exchange-lifetime windows.
-                accepted = (
-                    (offerExn, offerAtc, offerStamp),
-                    (agreeExn, agreeAtc, agreeStamp),
-                    (grantExn, grantAtc, grantStamp),
-                    (admitExn, admitAtc, admitStamp),
-                )
-
-                for exn, atc, stamp in accepted:
-                    ims = bytearray(exn.raw)
-                    ims.extend(atc)
-                    Parser(version=Vrsn_2_0).parse(ims=ims, kvy=kvy)
-                    assert ims == bytearray()
-
+                for exn, stamp in ((offerExn, offerStamp), (agreeExn, agreeStamp),
+                                   (grantExn, grantStamp), (admitExn, admitStamp)):
                     # Once KRAM accepts the message, the IPEX exchanger should
                     # persist the exn body and preserve the exchange id.
                     stored = hby.db.exns.get(keys=(exn.said,))
@@ -7977,11 +7981,11 @@ def test_ipex_v2_offer_starts_flow_with_xip_through_kram(fakeHelpingClock):
                 assert len(grantResults[0].nests[0].bsqs) == 1
                 proof = grantResults[0].nests[0].bsqs[0]
                 assert proof[0].qb64 == issuedBlinder.said
-                assert proof[1].nonce == issuedBlinder.uuid
+                assert proof[1].nonce == issuedBlinder.ue
                 assert proof[2].nonce == acdc.said
                 assert proof[3].text == "issued"
                 unblinder = Blinder.unblind(said=proof[0].qb64,
-                                            uuid=proof[1].nonce,
+                                            ue=proof[1].nonce,
                                             acdc=acdc.said,
                                             states=["issued", "revoked"])
                 assert unblinder is not None
@@ -8156,10 +8160,12 @@ def test_ipex_v2_grant_starts_flow_with_xip_through_kram(fakeHelpingClock):
                                                message="Grant starts the blind credential flow",
                                                origin=_proofed(acdc, issuedBlinder),
                                                dt=grantStamp)
+                Parser(version=Vrsn_2_0).parse(ims=bytearray(grantExn.raw) + grantAtc, kvy=kvy)
                 admitExn, admitAtc = ipexAdmit(hab=recipient,
                                                message="Thanks for the grant-first blind credential",
                                                grant=grantExn,
                                                dt=admitStamp)
+                Parser(version=Vrsn_2_0).parse(ims=bytearray(admitExn.raw) + admitAtc, kvy=kvy)
 
                 # Grant-first means the grant is the XIP whose SAID identifies
                 # the transaction carried by the subsequent Admit EXN.
@@ -8171,17 +8177,7 @@ def test_ipex_v2_grant_starts_flow_with_xip_through_kram(fakeHelpingClock):
 
                 # Every accepted exn in the chain should keep the same xid and
                 # land inside both the timeliness and exchange-lifetime windows.
-                accepted = (
-                    (grantExn, grantAtc, grantStamp),
-                    (admitExn, admitAtc, admitStamp),
-                )
-
-                for exn, atc, stamp in accepted:
-                    ims = bytearray(exn.raw)
-                    ims.extend(atc)
-                    Parser(version=Vrsn_2_0).parse(ims=ims, kvy=kvy)
-                    assert ims == bytearray()
-
+                for exn, stamp in ((grantExn, grantStamp), (admitExn, admitStamp)):
                     # Once KRAM accepts the message, the IPEX exchanger should
                     # persist the exn body and preserve the exchange id.
                     stored = hby.db.exns.get(keys=(exn.said,))
@@ -8220,11 +8216,11 @@ def test_ipex_v2_grant_starts_flow_with_xip_through_kram(fakeHelpingClock):
                 assert len(grantResults[0].nests[0].bsqs) == 1
                 proof = grantResults[0].nests[0].bsqs[0]
                 assert proof[0].qb64 == issuedBlinder.said
-                assert proof[1].nonce == issuedBlinder.uuid
+                assert proof[1].nonce == issuedBlinder.ue
                 assert proof[2].nonce == acdc.said
                 assert proof[3].text == "issued"
                 unblinder = Blinder.unblind(said=proof[0].qb64,
-                                            uuid=proof[1].nonce,
+                                            ue=proof[1].nonce,
                                             acdc=acdc.said,
                                             states=["issued", "revoked"])
                 assert unblinder is not None
@@ -8293,20 +8289,20 @@ def test_ipex_v2_successive_blind_registry_updates_roundtrip():
                                                        message="Here is the issued blind registry disclosure",
                                                        origin=_proofed(acdc, issuedBlinder),
                                                        agree=issuedAgreeExn)
-            issuedAdmitExn, issuedAdmitAtc = ipexAdmit(hab=hab,
-                                                       message="Thanks for the issued blind credential",
-                                                       grant=issuedGrantExn)
-
             for exn, atc in ((issuedApplyExn, issuedApplyAtc),
                              (issuedOfferExn, issuedOfferAtc),
                              (issuedAgreeExn, issuedAgreeAtc),
-                             (issuedGrantExn, issuedGrantAtc),
-                             (issuedAdmitExn, issuedAdmitAtc)):
+                             (issuedGrantExn, issuedGrantAtc)):
                 ims = bytearray(exn.raw)
                 ims.extend(atc)
                 Parser(version=Vrsn_2_0).parse(ims=ims, framed=False, exc=exc)
                 assert ims == bytearray()
 
+            issuedAdmitExn, issuedAdmitAtc = ipexAdmit(hab=hab,
+                                                       message="Thanks for the issued blind credential",
+                                                       grant=issuedGrantExn)
+            Parser(version=Vrsn_2_0).parse(ims=bytearray(issuedAdmitExn.raw) + issuedAdmitAtc,
+                                            framed=False, exc=exc)
             for serder in (issuedApplyExn, issuedOfferExn, issuedAgreeExn, issuedGrantExn, issuedAdmitExn):
                 assert hby.db.exns.get(keys=(serder.said,)) is not None
 
@@ -8327,11 +8323,11 @@ def test_ipex_v2_successive_blind_registry_updates_roundtrip():
             assert len(issuedResults[0].nests[0].bsqs) == 1
             proof = issuedResults[0].nests[0].bsqs[0]
             assert proof[0].qb64 == issuedBlinder.said
-            assert proof[1].nonce == issuedBlinder.uuid
+            assert proof[1].nonce == issuedBlinder.ue
             assert proof[2].nonce == acdc.said
             assert proof[3].text == "issued"
             unblinder = Blinder.unblind(said=proof[0].qb64,
-                                        uuid=proof[1].nonce,
+                                        ue=proof[1].nonce,
                                         acdc=acdc.said,
                                         states=["issued", "revoked"])
             assert unblinder is not None
@@ -8349,7 +8345,7 @@ def test_ipex_v2_successive_blind_registry_updates_roundtrip():
             assert revoked.sad["p"] == issued.said
             assert revoked.sad["b"] == revokedBlinder.said
 
-            # Then disclose the later revoked-state snapshot through its own full linear IPEX exchange
+            # The later revoked-state disclosure can authenticate but blocks issuance Admit.
             revokedApplyExn, revokedApplyAtc = ipexApply(hab=hab,
                                                          recp=hab.pre,
                                                          message="Please issue the revoked blind credential",
@@ -8367,22 +8363,19 @@ def test_ipex_v2_successive_blind_registry_updates_roundtrip():
                                                          message="Here is the revoked blind registry disclosure",
                                                          origin=_proofed(acdc, revokedBlinder),
                                                          agree=revokedAgreeExn)
-            revokedAdmitExn, revokedAdmitAtc = ipexAdmit(hab=hab,
-                                                         message="Thanks for the revoked blind credential",
-                                                         grant=revokedGrantExn)
-
             for exn, atc in ((revokedApplyExn, revokedApplyAtc),
                              (revokedOfferExn, revokedOfferAtc),
                              (revokedAgreeExn, revokedAgreeAtc),
-                             (revokedGrantExn, revokedGrantAtc),
-                             (revokedAdmitExn, revokedAdmitAtc)):
+                             (revokedGrantExn, revokedGrantAtc)):
                 ims = bytearray(exn.raw)
                 ims.extend(atc)
                 Parser(version=Vrsn_2_0).parse(ims=ims, framed=False, exc=exc)
                 assert ims == bytearray()
 
-            for serder in (revokedApplyExn, revokedOfferExn, revokedAgreeExn, revokedGrantExn, revokedAdmitExn):
+            for serder in (revokedApplyExn, revokedOfferExn, revokedAgreeExn, revokedGrantExn):
                 assert hby.db.exns.get(keys=(serder.said,)) is not None
+            with pytest.raises(InvalidCredentialStateError, match="requires issued state"):
+                ipexAdmit(hab=hab, message="Cannot admit issuance", grant=revokedGrantExn)
 
             revokedStoredGrant = hby.db.exns.get(keys=(revokedGrantExn.said,))
             assert revokedStoredGrant.ked["p"] == revokedAgreeExn.said
@@ -8401,11 +8394,11 @@ def test_ipex_v2_successive_blind_registry_updates_roundtrip():
             assert len(revokedResults[0].nests[0].bsqs) == 1
             proof = revokedResults[0].nests[0].bsqs[0]
             assert proof[0].qb64 == revokedBlinder.said
-            assert proof[1].nonce == revokedBlinder.uuid
+            assert proof[1].nonce == revokedBlinder.ue
             assert proof[2].nonce == acdc.said
             assert proof[3].text == "revoked"
             unblinder = Blinder.unblind(said=proof[0].qb64,
-                                        uuid=proof[1].nonce,
+                                        ue=proof[1].nonce,
                                         acdc=acdc.said,
                                         states=["issued", "revoked"])
             assert unblinder is not None
@@ -8422,7 +8415,6 @@ def test_ipex_v2_successive_blind_registry_updates_roundtrip():
                 ("/exn/ipex/offer", "Here is the revoked blind credential"),
                 ("/exn/ipex/agree", "I agree to the revoked blind credential"),
                 ("/exn/ipex/grant", "Here is the revoked blind registry disclosure"),
-                ("/exn/ipex/admit", "Thanks for the revoked blind credential"),
             ]
         finally:
             rgy.close()

@@ -9,23 +9,26 @@ IPEx protocol service support (Issuance and Presentation Exchange)
 from collections import namedtuple
 from collections.abc import Mapping
 from copy import deepcopy
+from datetime import timedelta
 
 from hio.help import ogler
 
 from .. import Kinds, Protocols
-from . import chaining
+from . import auxing, chaining, regeventing
 from .evaluating import (EdgeEvaluator, MissingEdgeNodeError, SchemaEvaluator,
                          verifyExpandedSection)
-from ..kering import (Colds, DuplicitousRegistryError, Ilks, KeriError,
+from ..kering import (Colds, DuplicitousRegistryError, Ilks,
+                      InvalidCredentialStateError, KeriError,
                       MisanchorError, MisbindingError,
                       MissingAnchorError, MissingChainError, MissingSchemaError,
                       MissingSenderKeyStateError, MisdigestError, MisregistryError,
                       MissequenceError, RootSealError, UnverifiedBlindError,
-                      Vrsn_2_0, sniff)
-from ..core import (Aggor, BlindState, Blinder, BoundState, Compactor, Counter,
+                      ValidationError, Vrsn_2_0, sniff)
+from ..core import (Aggor, Blinder, Compactor, Counter,
                     Codens, Diger, GenDex, Number, Pather, Prefixer, Parser,
                     Saider, Schemer, SealEvent, SealSource, Serdery, Texter, exchange,
                     exchept, messagize)
+from ..help import helping
 from ..peer.exchanging import (cloneMessage, loadParsedNestedSubstreams,
                                verifyAttachments)
 from ..recording import ExchangeRegistryStateRecord
@@ -454,6 +457,10 @@ def _sign(hab, serder, *, nests=None, anchor=False, endorsers=None,
                      gvrsn=gvrsn)
 
 
+class MissingIssuerRegistryProofError(MissingChainError):
+    """An authenticated Grant can obtain its missing proof through IPEX."""
+
+
 class IpexHandler:
     """Verify and handle a linear V2 IPEX ``xip``/``exn`` workflow."""
 
@@ -498,6 +505,7 @@ class IpexHandler:
         self.hby = hby
         self.notifier = notifier
         self.rgy = rgy
+        self.auxiliary = None
         self.schemaEvaluator = SchemaEvaluator(hby.db)
         self.edgeEvaluator = EdgeEvaluator(
             schemaEvaluator=self.schemaEvaluator,
@@ -734,11 +742,23 @@ class IpexHandler:
                 # origin is where the answer is read, and its own node verdict sits
                 # outside every Edge-group reduction because no edge points at it.
                 records = {}
+                pending = None
+                if self.auxiliary is not None and self.rgy is not None:
+                    pending = self.auxiliary.grants.get(serder.said)
+                    if pending is not None and helping.nowUTC() > pending.deadline:
+                        return False
+                    store = self.rgy.store if pending is not None else None
+                    blinders = self.auxiliary.issuerBlinders(serder, store=store)
+                    for said, nest in grantNodes.items():
+                        parsed = nest if isinstance(nest, dict) else vars(nest)
+                        if parsed["serder"].regid:
+                            grantNodes[said] = dict(parsed, issuerBlinders=blinders)
                 verdict = self.edgeEvaluator.evaluate(
                     origins[0], nodes=grantNodes, records=records)
                 if verdict is None:  # malformed shape somewhere in the disclosed DAG
                     return False
 
+                pendingProof = None
                 if verdict.verdict != chaining.Verdicts.valid:
                     # An unknown the recipient can still resolve -- a registry whose
                     # TEL has not replicated, a pinned schema not yet cached -- keeps
@@ -759,8 +779,13 @@ class IpexHandler:
                         for cause in verdict.causes:
                             if isinstance(cause, MissingSchemaError):
                                 raise cause
-                        raise MissingChainError(verdict.reason)
-                    return False
+                        pendingProof = next(
+                            (cause for cause in verdict.causes
+                             if isinstance(cause, MissingIssuerRegistryProofError)), None)
+                        if pendingProof is None:
+                            raise MissingChainError(verdict.reason)
+                    else:
+                        return False
 
                 try:
                     tsgs, cigars, extraSeals = evidence
@@ -813,6 +838,15 @@ class IpexHandler:
                     candidates = (serder.pre, origin.iseaid, origin.israid)
                     if not any(aid and aid in anchorers for aid in candidates):
                         return False
+
+                if pendingProof is not None:
+                    if pending is None:
+                        self.auxiliary.pruneGrants()
+                        deadline = helping.nowUTC() + self.auxiliary.grantProofTimeout
+                    else:
+                        deadline = pending.deadline
+                    self.auxiliary.grants[serder.said] = auxing.PendingGrant(serder, tuple(nests), deadline)
+                    raise pendingProof
 
                 # The grant is accepted, so keep what each disclosed node's registry
                 # said about it for whoever judges acceptability. Written only
@@ -1292,7 +1326,7 @@ class IpexHandler:
         try:
             authenticated, record = self._authenticateIssuer(serder=serder, nest=nest)
         except MissingChainError as ex:
-            return chaining.unknown(str(ex), retryable=True)
+            return chaining.unknown(str(ex), retryable=True, cause=ex)
 
         if not authenticated:
             return chaining.invalid(f"node {serder.said} issuer-auth proof refused")
@@ -1322,10 +1356,12 @@ class IpexHandler:
         # First check if a registry was declared, if so verify it
         regk = serder.sad.get("rd")
         if regk:
+            extras = nest.get("issuerBlinders") if isinstance(nest, dict) else None
             record = self._vetRegistry(regk=regk,
-                                       proofs=self._blindProofs(nest),
+                                       proofs=self._blindProofs(nest, extra=extras),
                                        target=serder.said,
-                                       acdc=serder)
+                                       acdc=serder,
+                                       awaitProof=extras is not None)
             return record is not None, record
 
         # An inner rd without a top-level rd selects the unsupported hidden
@@ -1440,26 +1476,17 @@ class IpexHandler:
         return bool(validTsgs or validCigars), None
 
     @staticmethod
-    def _blindProofs(nest):
-        """Rebuild all parsed node-local blind disclosures as Blinders."""
-        # Read sequenced blind disclosures from the parsed node.
-        bsqs = nest.get("bsqs", []) if isinstance(nest, dict) else nest.bsqs
+    def _blindProofs(nest, *, extra=None):
+        """Combine the node's attached and supplemental blind disclosures."""
+        if isinstance(nest, dict):
+            proofs = regeventing.loadBlindProofs(nest.get("bsqs"), nest.get("bsss"))
+        else:
+            proofs = regeventing.loadBlindProofs(nest.bsqs, nest.bsss)
 
-        # Read bound blind disclosures from the parsed node.
-        bsss = nest.get("bsss", []) if isinstance(nest, dict) else nest.bsss
-
-        # Rebuild each sequenced disclosure as a BlindState proof.
-        proofs = []
-        for proof in bsqs:
-            stream = b''.join(item.qb64b for item in proof)
-            proofs.append(Blinder(clan=BlindState, qb64=stream))
-
-        # Rebuild each bound disclosure as a BoundState proof.
-        for proof in bsss:
-            stream = b''.join(item.qb64b for item in proof)
-            proofs.append(Blinder(clan=BoundState, qb64=stream))
-
-        # Return every proof attached to this one ACDC node.
+        # Supplemental proofs can overlap the original Grant attachments.
+        if extra:
+            attached = {proof.said for proof in proofs}
+            proofs.extend(proof for proof in extra if proof.said not in attached)
         return proofs
 
     def _registryEvidence(self, regk):
@@ -1494,16 +1521,29 @@ class IpexHandler:
         return rip, updates
 
     def _vetRegistry(self, regk, proofs, target, controller=None, acdc=None,
-                     cutoff=None, sourceSeals=None, requireSource=False):
+                     cutoff=None, sourceSeals=None, requireSource=False, awaitProof=False):
         """Vet one issuer or presentation registry using matching BLIDs."""
 
-        # Require disclosed proofs and a locally available TEL chain.
-        if not proofs or (evidence := self._registryEvidence(regk)) is None:
+        if not proofs and not awaitProof:
+            return None
+        try:
+            evidence = self._registryEvidence(regk)
+        except MissingChainError as ex:
+            if awaitProof:
+                raise MissingIssuerRegistryProofError(str(ex)) from ex
+            raise
+        if evidence is None:
             return None
 
-        # Import lazily to avoid the ACDC module cycle.
-        from . import regeventing
         try:
+            if awaitProof:
+                rip, updates = evidence
+                if rip.said != regk or rip.sad["i"] != acdc.israid:
+                    return None
+                if not updates:
+                    regeventing.vet(rip=rip, db=self.hby.db)
+                    raise MissingIssuerRegistryProofError(f"registry {regk} has no state update")
+
             # Resolve node-local source triples into exact TEL anchor claims.
             sources = {}
             unresolved = False
@@ -1592,13 +1632,19 @@ class IpexHandler:
 
         # Missing KEL anchors can be resolved by later evidence retrieval.
         except MissingAnchorError as ex:
-            raise MissingChainError(f"registry {regk} is missing anchored TEL evidence") from ex
+            error = MissingIssuerRegistryProofError if awaitProof else MissingChainError
+            raise error(f"registry {regk} is missing anchored TEL evidence") from ex
 
         # An unresolved attached source may later prove the selected binding.
         except MisanchorError as ex:
             if requireSource and unresolved:
                 raise MissingChainError(
                     f"missing presentation anchor source for registry {regk}") from ex
+            return None
+
+        except regeventing.MissingBlindError as ex:
+            if awaitProof:
+                raise MissingIssuerRegistryProofError(str(ex)) from ex
             return None
 
         # Structurally invalid or misbound TEL evidence fails permanently.
@@ -1824,6 +1870,19 @@ class IpexHandler:
 
         return None
 
+    def proofEscrowExpired(self, said, *, now):
+        """Check the IPEX deadline and clear auxiliary state at expiry.
+
+        Return None for exchanges that use the Exchanger's signature timeout.
+        """
+        pending = self.auxiliary.grants.get(said) if self.auxiliary is not None else None
+        if pending is None:
+            return None
+        if now <= pending.deadline:
+            return False
+        self.auxiliary.clear(pending.grant)
+        return True
+
     def handle(self, serder, attachments=None, nests=None, sscs=None):
         """Emit a notifier record for an accepted IPEX message.
 
@@ -1839,6 +1898,13 @@ class IpexHandler:
             None
         """
         attrs = serder.ked["a"]
+        if self.auxiliary is not None:
+            self.auxiliary.grants.pop(serder.said, None)
+        if serder.ked["r"] in ("/ipex/admit", "/ipex/spurn"):
+            prior = self.hby.db.exns.get(keys=(serder.ked.get("p", ""),))
+            if prior is not None and prior.ked.get("r") == "/ipex/grant":
+                auxing.clearAuxiliary(self.hby, prior)
+
         self.notifier.add(attrs=dict(
             r=f"/{serder.ilk}{serder.ked['r']}",
             d=serder.said,
@@ -2273,8 +2339,15 @@ def grant(hab, recp, message, origin=None, artifacts=None, agree=None,
     return serder, atc
 
 
-def admit(hab, message, grant, recp=None, dt=None, kind=None, gvrsn=None):
+def admit(hab, message, grant, recp=None, dt=None, kind=None, gvrsn=None, *,
+          blinders=(), returnStates=False):
     """Create a signed V2 IPEX ``admit`` exchange.
+
+    A Grant with disclosures must be locally accepted. Verify each disclosed
+    issuer registry against the local TEL before signing, and require issued
+    state for newly issued credentials. The local TEL must include updates
+    disclosed in a retained unblind reply. For presentations the caller
+    chooses whether to admit the verified state.
 
     Parameters:
         hab (Hab): Habitat creating and signing the exchange.
@@ -2285,10 +2358,17 @@ def admit(hab, message, grant, recp=None, dt=None, kind=None, gvrsn=None):
         dt (str | None): Optional RFC-3339 timestamp override.
         kind (str | None): Optional serialization kind override.
         gvrsn (Versionage | None): Optional CESR genus version override.
+        blinders (Iterable[Blinder]): Locally unblinded registry state blocks,
+            for example after in-band or out-of-band key agreement. Received
+            auxiliary unblinding replies supply their proofs automatically.
+        returnStates (bool): Include the final verified registry states in the
+            result, keyed by disclosed ACDC SAID.
 
     Returns:
-        tuple[Serder, bytearray]: Outer exchange serder and detached attachment
-            bytes for the signed V2 stream.
+        tuple: Outer exchange serder and detached attachment bytes. When
+            ``returnStates`` is True, the third item is a dict of ACDC SAIDs to
+            RegStateRecords verified against the local TEL and KEL. A newer
+            update verified using auxiliary proof determines the returned state.
     """
     if not grant.ked.get("ri", ""):
         raise ValueError("prior exchange has no explicit receiver")
@@ -2296,6 +2376,57 @@ def admit(hab, message, grant, recp=None, dt=None, kind=None, gvrsn=None):
         raise ValueError("sender does not match prior exchange receiver")
     if recp is not None and recp != grant.ked["i"]:
         raise ValueError("recp does not match prior exchange sender")
+
+    states = {}
+
+    origins = grant.ked["a"].get("o")
+    if origins:
+        blinders = tuple(blinders)
+        if any(not isinstance(proof, Blinder) for proof in blinders):
+            raise ValidationError("Admit blinders must be Blinder instances")
+
+        # Give a pending Grant a chance to use the available auxiliary proofs.
+        auxiliary = getattr(hab.kvy.queryHandler, "__self__", None)
+        handler = None
+        if isinstance(auxiliary, auxing.AuxiliaryHandler) and auxiliary.exc is not None:
+            handler = auxiliary.exc.routes["/ipex/grant"]
+            auxiliary.retryGrant(grant, blinders=blinders)
+            store = handler.rgy.store if handler.rgy is not None else None
+            try:
+                supplemental = auxiliary.issuerBlinders(grant, extra=blinders, store=store)
+            except MissingChainError as ex:
+                raise ValidationError(str(ex)) from ex
+
+        # Use the accepted Grant's disclosures to verify the current registry states.
+        stored = hab.db.exns.get(keys=(grant.said,))
+        if stored is None or stored.raw != grant.raw:
+            raise ValidationError("Admit requires a locally accepted Grant and its disclosed credentials")
+
+        nests = loadParsedNestedSubstreams(hab, grant.said)
+        if not nests or not nests[0].serder.compare(origins[0]):
+            raise ValidationError("Admit requires the Grant's disclosed credentials")
+
+        origin = nests[0].serder
+        issuance = origin.israid == grant.pre and origin.iseaid == hab.pre
+        for nest in nests:
+            acdc = nest.serder
+            if not acdc.regid:
+                continue
+            record = None
+            if handler is not None:
+                try:
+                    record = handler._vetRegistry(
+                        regk=acdc.regid, target=acdc.said, acdc=acdc,
+                        proofs=handler._blindProofs(nest, extra=supplemental))
+                except MissingChainError as ex:
+                    raise ValidationError(f"Admit requires verified state for registry {acdc.regid}") from ex
+            if record is None:
+                raise ValidationError(f"Admit requires verified state for registry {acdc.regid}")
+
+            if (issuance and acdc.israid == grant.pre and acdc.iseaid == hab.pre and record.state != "issued"):
+                raise InvalidCredentialStateError(f"Admit requires issued state for {acdc.said}")
+            states[acdc.said] = record
+
     receiver = grant.ked["i"]
     xid = grant.said if grant.ilk == Ilks.xip else grant.ked.get("x", "")
     grantAx = grant.ked.get("a", {}).get("ax", [False])
@@ -2319,6 +2450,8 @@ def admit(hab, message, grant, recp=None, dt=None, kind=None, gvrsn=None):
     atc = bytearray(_sign(hab=hab, serder=serder,
                           anchor=grantRequiresAnchor, gvrsn=gvrsn))
     del atc[:serder.size]
+    if returnStates:
+        return serder, atc, states
     return serder, atc
 
 
@@ -2366,7 +2499,7 @@ def spurn(hab, message, spurned, recp=None, dt=None, kind=None, gvrsn=None):
     return serder, atc
 
 
-def loadHandlers(hby, exc, notifier, rgy=None):
+def loadHandlers(hby, exc, notifier, rgy=None, *, grantProofTimeout=None):
     """Register handlers for the six V2 IPEX verb routes.
 
     Parameters:
@@ -2375,13 +2508,27 @@ def loadHandlers(hby, exc, notifier, rgy=None):
         notifier: Notifier-like object passed through to each handler.
         rgy (Regery | None): Optional local registry manager reused by every
             IPEX handler for verifier-side registry proof checks.
+        grantProofTimeout (timedelta | None): How long an authenticated Grant
+            can wait for issuer registry proof. Defaults to exc.delta.
 
     Returns:
-        None
+        AuxiliaryHandler: Runtime handler for auxiliary IPEX messages.
     """
+    grantProofTimeout = exc.delta if grantProofTimeout is None else grantProofTimeout
+    if not isinstance(grantProofTimeout, timedelta) or grantProofTimeout <= timedelta(0):
+        raise ValueError("Grant proof timeout must be a positive timedelta")
+
     exc.addHandler(IpexHandler(resource="/ipex/apply", hby=hby, notifier=notifier, rgy=rgy))
     exc.addHandler(IpexHandler(resource="/ipex/offer", hby=hby, notifier=notifier, rgy=rgy))
     exc.addHandler(IpexHandler(resource="/ipex/agree", hby=hby, notifier=notifier, rgy=rgy))
-    exc.addHandler(IpexHandler(resource="/ipex/grant", hby=hby, notifier=notifier, rgy=rgy))
+    grantHandler = IpexHandler(resource="/ipex/grant", hby=hby, notifier=notifier, rgy=rgy)
+    exc.addHandler(grantHandler)
     exc.addHandler(IpexHandler(resource="/ipex/admit", hby=hby, notifier=notifier, rgy=rgy))
     exc.addHandler(IpexHandler(resource="/ipex/spurn", hby=hby, notifier=notifier, rgy=rgy))
+
+    # Auxiliary qry/rpy messages remain outside the hash-chained IPEX log.
+    auxiliary = auxing.loadAuxiliaryHandlers(hby=hby)
+    auxiliary.exc = exc
+    auxiliary.grantProofTimeout = grantProofTimeout
+    grantHandler.auxiliary = auxiliary
+    return auxiliary

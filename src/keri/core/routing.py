@@ -49,14 +49,15 @@ class Router:
             Route(regex=regex, fields=fields, resource=resource, suffix=suffix)
         )
 
-    def dispatch(self, serder, diger, cigars, tsgs):
+    def dispatch(self, serder, diger, cigars, tsgs, **kwa):
         """
 
         Parameters:
             serder:
             diger:
             cigars:
-            tsgs:"""
+            tsgs:
+            kwa: Additional parsed attachments for handlers that opt in."""
         ked = serder.ked
         # Dispatch based on route
         r = ked["r"]
@@ -74,7 +75,9 @@ class Router:
                 raise ValidationError(f"parameter {name} not found in route {r}")
 
         fn = getattr(route.resource, fname, self.processRouteNotFound)
-        fn(serder=serder, diger=diger, route=r, cigars=cigars, tsgs=tsgs, **kwargs)
+        if not getattr(route.resource, "acceptsAttachments", False):
+            kwa = {}
+        fn(serder=serder, diger=diger, route=r, cigars=cigars, tsgs=tsgs, **kwa, **kwargs)
 
     def _find(self, route):
         """Linear seach thru added routes, returning the first one that matchs
@@ -176,7 +179,7 @@ class Revery:
             raise ValidationError(f"Invalid said for reply msg={serder.ked}.")
 
         diger = Diger(qb64=serder.said)
-        self.rtr.dispatch(serder=serder, diger=diger, cigars=cigars, tsgs=tsgs)
+        self.rtr.dispatch(serder=serder, diger=diger, cigars=cigars, tsgs=tsgs, **kwa)
 
     def acceptReply(
         self, serder, saider, route, aid, osaider=None, cigars=None, tsgs=None

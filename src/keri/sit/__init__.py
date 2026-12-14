@@ -9,5 +9,6 @@ SAIDed Info Tree
 
 from .siting import (Version, MaxSpan, MaxSpanBytes, Siter)
 
-from .parting import (Emptier, EmptyQb2, EmptyQb64, Kithage, Kiths,
-                      NodeSaidage, Nodage, LeafSaidage, Leafage, Partage)
+from .parting import Partage
+
+from .storing import Store
