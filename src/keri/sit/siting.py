@@ -395,16 +395,18 @@ class Siter:
 
     @staticmethod
     def fullize(part, tuid, code):
-        """Populates and saidifys an appropriate FullNode or FullLeaf derived
-        from part where part is respectively a PartNode or PartLeaf
+        """Populates and saidifys an appropriate FullNode, FullLeaf, or HierFullLeaf
+        derived from part where part is respectively a PartNode, PartLeaf, or
+        HierPartLeaf
 
         Returns::
-            full (FullNode|FullLeaf): instance where said is computed
+            full (FullNode|FullLeaf|HierFullLeaf): instance where said is computed
                     from full tabbed namedtuple (typed attribute block) as derived
                     from part with code
 
         Parameters::
-            part (PartNode|PartLeaf): instance with Matter instance field values
+            part (PartNode|PartLeaf|HierPartLeaf): instance with Matter instance
+                                                   field values
             tuid (str): qb64 of tree wide tuid
             code (str): tree wide digest code for computing said digest
         """
@@ -423,6 +425,13 @@ class Siter:
                             said=Noncer(nonce=""),
                             span=part.span,
                             limb=part.limb)
+        elif isinstance(part, HierPartLeaf):
+            full = HierFullLeaf(tab=Tagger(tag=Tabs.leaf),
+                                tuid=Noncer(nonce=tuid),
+                                said=Noncer(nonce=""),
+                                span=part.span,
+                                limb=part.limb,
+                                stem=part.stem)
 
         else:
             raise ValueError(f"Unrecognized {part=} class")
@@ -439,8 +448,8 @@ class Siter:
                                  False if proof does not verify as kind for leaf
                                  None if problem with proof verification
         Parameters::
-            proof (iterable[FullNode|FullLeaf|PartNode|PartLeaf|Proofage]): of
-                parts of branch (full or not) from  root down to bottom.
+            proof (iterable[FullNode|FullLeaf|HierFullLeaf|PartNode|PartLeaf|HierPartLeaf|Proofage]):
+                of parts of branch (full or not) from  root down to bottom.
                 first element of proof may be a Proofage that
                 provides tree wide tuid and digest code as well as proof kind
             kind (bool|None): of proof True means inclusion False meams exclusion
@@ -472,7 +481,10 @@ class Siter:
 
         FullNode = (tab, tuid, said, span, limb, left, right)
         FullLeaf = (tab, tuid, said, span, limb)
-
+        HierFullLeaf = (tab, tuid, said, span, limb, stem)
+        PartNode = (tab, span, limb, left, right)
+        PartLeaf = (tab, span, limb)
+        HierPartLeaf = (tab, span, limb, stem)
         """
         code = None
 
@@ -578,8 +590,8 @@ class Siter:
 
 
         Parameters::
-            proof (deque[FullNode|FullLeaf]): of parts of branch after
-                        node down to bottom with last part leaf target
+            proof (deque[FullNode|FullLeaf|HierFullLeaf|PartNode|PartLeaf|HierPartLeaf|Proofize]):
+                of parts of branch after node down to bottom with last part leaf target
             kind (bool): of proof True means inclusion False meams exclusion
             node (FullNode): current node
             leafer(Noncer): instance of target leaf said
@@ -589,6 +601,10 @@ class Siter:
 
         FullNode = (tab, tuid, said, span, limb, left, right)
         FullLeaf = (tab, tuid, said, span, limb)
+        HierFullLeaf = (tab, tuid, said, span, limb, stem)
+        PartNode = (tab, span, limb, left, right)
+        PartLeaf = (tab, span, limb)
+        HierPartLeaf = (tab, span, limb, stem)
         """
         # get childer on side of node that matches limb of leafer
         try:
@@ -627,7 +643,7 @@ class Siter:
         child = proof.popleft()
         if child.limb.code != code:
             return None  # mismatch limb code with tree wide code
-        if isinstance(child, (PartNode, PartLeaf)):
+        if isinstance(child, (PartNode, PartLeaf, HierPartLeaf)):
             child = Siter.fullize(part=child, tuid=tuid, code=code)  # computes said
         else:
             if child.tuid.qb64 != tuid:
@@ -649,7 +665,7 @@ class Siter:
                 if last.limb.code != code or last.limb.qb64 != leafer.qb64:
                     # last limb not tree wide code or not match target
                     return None  # bad proof
-                if isinstance(last, (PartNode, PartLeaf)):
+                if isinstance(last, (PartNode, PartLeaf, HierPartLeaf)):
                     last = Siter.fullize(part=last, tuid=tuid, code=code)  # computes said
                 else:
                     if last.tuid.qb64 != tuid:
@@ -687,7 +703,7 @@ class Siter:
                     if last.limb.code != code or last.limb.qb64 != leafer.qb64:
                         # last limb not tree wide code or not match target
                         return None  # bad proof
-                    if isinstance(last, (PartNode, PartLeaf)):
+                    if isinstance(last, (PartNode, PartLeaf, HierPartLeaf)):
                         last = Siter.fullize(part=last, tuid=tuid, code=code)  # computes said
                     else:
                         if last.tuid.qb64 != tuid:
@@ -1924,12 +1940,13 @@ class Siter:
                               Otherwise use Leafage
             full (boolean): True (default) means use FullNode and FullLeaf for
                                 proof elements
-                            False means use the more compact PartNode and PartLeaf
-                                proof components with a header Proofage to supply
-                                the tree wide tuid, root, and proof kind. The
-                                root's code also provides the tree wide code. The
-                                latter enables more compact serializations of the
-                                proofs that are sent over the wire.
+                            False means use the more compact PartNode, PartLeaf
+                                or HierPartLeaf proof components with a header
+                                Proofage to supply the tree wide tuid, root,
+                                and proof kind. The root's code also provides
+                                the tree wide code. The latter enables more
+                                compact serializations of the proofs that are
+                                sent over the wire.
         """
         # setup for ._prove
         try:
