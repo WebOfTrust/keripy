@@ -10,3 +10,5 @@ SAIDed Info Tree
 from .siting import (Version, MaxSpan, MaxSpanBytes, Siter)
 
 from .parting import Partage
+
+from .storing import Store

@@ -117,7 +117,8 @@ from keri.core.coring import MtrDex, NonceDex, Verser
 from keri.core.eventing import incept
 from keri.kering import Vrsn_2_0
 from keri.acdc import regcept, blindate, acdcmap, acdcagg
-from keri.core.structing import Blinder, BlindState, Sealer, SealKind, SealRoot
+from keri.core.structing import (Blinder, BlindState, Sealer, SealKind, SealRoot,
+                                 Leafage)
 
 
 # --- Reproducible example actors (see module docstring). ---
@@ -1300,7 +1301,7 @@ def test_precreg_whitening_round_JSON():
     # another round does not.
     tree, sealer = bulk.tree, bulk.sealer
     assert sealer.clan is SealKind and sealer.crew.d == tree.root
-    assert len(tree.leaves) == WHITEN_QUOTA
+    assert len(tree.leaves) == WHITEN_QUOTA  # tree.cntLeaf()
     for event in bulk.real + bulk.padding:
         assert _verify_anchored(event.said, tree, sealer)
     otherRound = _BatchTree(_batch([Diger(ser=b'some other round').qb64]))
@@ -1313,7 +1314,8 @@ def test_precreg_whitening_round_JSON():
     # the L/R path bits their proofs disclose.
     proof = tree.prove(bulk.idIssues[0].said)
     material = "".join(sibling for sibling, _ in proof)
-    assert all(said not in material for said in tree.leaves
+
+    assert all(said not in material for said in tree.leaves  #
                if said != bulk.idIssues[0].said)
     assert all(bulk.pool.rd(i) not in material for i in bulk.idIdx)
     positions = sorted(tree.leaves.index(e.said) for e in bulk.alice)
