@@ -73,7 +73,7 @@ def selenium_keri(selenium):
             selenium.load_package(dependency)
         selenium.load_package(name)
 
-    for package in ("micropip", "packaging", "jsonschema", "pyyaml", "sortedcontainers",
+    for package in ("micropip", "packaging", "jsonschema", "sortedcontainers",
                     "wcwidth", "cffi"):
         load_package(package)
     install_keri(selenium)
@@ -257,6 +257,51 @@ async def test_webdber_prefix_iteration(selenium_keri):
 
     assert dber.cntAll(sdb) == 3
     assert dber.cntTop(sdb, top=b"alpha.") == 2
+
+
+@run_in_pyodide
+async def test_siter_storage(selenium_keri):
+    """Reopen tree parts and verify a persisted hierarchical proof."""
+    from keri.db import StructSuber, TabStructSuber, WebDBer
+    from keri.core import Noncer, Structor
+    from keri.sit import Siter
+    from keri.sit.siting import LeafTagger, NodeTagger
+    from webbasing_fixtures import FakeStorageBackend
+
+    backend = FakeStorageBackend()
+    stores = ["sits.", "pofs."]
+    db = await WebDBer.open(name="sit", stores=stores, storageOpener=backend.open)
+    parts = StructSuber(db=db, subkey="sits.")
+    artifacts = TabStructSuber(db=db, subkey="pofs.")
+    base = Siter(tuid="0ACiicCYoKAqao8qDdnlFVrY", store=parts)
+    for i in range(8):
+        assert base.insert(info=Noncer(ser=f"info_{i:04x}".encode(), code=base.code))
+    assert base.root.said.qb64 == "EA-D34EzjC3qDfmm1mX9iMEOqnoZFLpjpyTK6QT7CMSK"
+
+    top = Siter(tuid="0ADwcJSfDSq2j4lLMtLqFDxc", store=parts)
+    limb = Noncer(num=0, code=top.code)
+    leaf = top.insert(leaf=limb, stem=base.root.said)
+    assert top.cntLeaf() == 1
+    assert base.cntLeaf() == 8
+
+    proof, kind = top.prove(leaf=limb, stem=base.root.said, full=False)
+    assert kind is True
+    header = proof[0]
+    keys = (header.tuid, header.tab, header.root, header.kind, limb)
+    assert artifacts.put(keys, proof)
+    assert not artifacts.put(keys, proof)
+    await db.flush()
+    db.close()
+
+    db = await WebDBer.open(name="sit", stores=stores, storageOpener=backend.open)
+    parts = StructSuber(db=db, subkey="sits.")
+    artifacts = TabStructSuber(db=db, subkey="pofs.")
+    node = parts.get((base.tuider, NodeTagger, base.root.said))
+    assert Structor(data=node).qb64 == Structor(data=base.root.part).qb64
+    saved = parts.get((top.tuider, LeafTagger, leaf.said))
+    assert saved.stem.qb64 == base.root.said.qb64
+    assert Siter.verify(artifacts.get(keys), kind=True, root=top.root.said, leaf=limb)
+    db.close()
 
 
 @run_in_pyodide

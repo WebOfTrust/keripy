@@ -4,6 +4,7 @@ keri.core.parsing module
 
 message stream parsing support
 """
+from typing import NamedTuple
 import copy
 import logging
 from dataclasses import dataclass, field, astuple, asdict
@@ -15,17 +16,18 @@ from hio.help import ogler
 from ..kering import (Colds, sniff, Vrsn_2_0, Ilks,
                       UnexpectedCountCodeError, MaterialError, ValidationError,
                       QueryNotFoundError, ExtractionError, ShortageError,
-                      ColdStartError, InvalidVersionError,
+                      ColdStartError, InvalidVersionError, InvalidValueError,
                       SizedGroupError, TopLevelStreamError)
 
 from .coring import (Seqner, Cigar, Diger, Noncer, Labeler, Number, Verser,
-                     Dater, Verfer, Prefixer, Saider, Texter)
+                     Dater, Verfer, Prefixer, Saider, Texter, Tagger, Truther)
 from .indexing import Siger
 from .counting import Counter, Codens, CtrDex_1_0, CtrDex_2_0, GenDex
 from .serdering import Serdery, Serder, SerderKERI, SerderACDC
-from .structing import (SealSource, SealEvent, SealKind, BlindState, BoundState,
-                        TypeMedia, FirstSeen, TransSigs,
-                        TransLastSigs)
+from .structing import (Structor, SealSource, SealEvent, SealKind,
+                        BlindState, BoundState, TypeMedia, FirstSeen,
+                        TransSigs, TransLastSigs,
+                        TabToClans, TCastDom)
 
 logger = ogler.getLogger()
 
@@ -59,6 +61,7 @@ class MsgParseDom:
     bsqs:   list[BlindState] = field(default_factory=list)  # BlindedStateQuadruples BlindState (diger, noncer, noncer, labeler)
     bsss:   list[BoundState] = field(default_factory=list)  # BoundStateSextuples BoundState (diger, noncer, noncer, labeler, number, noncer)
     tmqs:   list[TypeMedia] = field(default_factory=list)  # TypedMediaQuadruples TypeMedia (diger, noncer, labeler, texter)
+    tabs:   list[list[NamedTuple]] = field(default_factory=list)  # TypedAttributeBlocks TypeStructs (tagger+...)
     essrs:  list[Texter] = field(default_factory=list)  # ESSR encapsulations as Texters
     ptds:   list[bytes] = field(default_factory=list)  # PathedMaterialCouples (path, text) -> concat path+text
     nests:  list[dict] = field(default_factory=list)  # asdict(MsgParseDOM) instance dicts recursively nested
@@ -166,6 +169,9 @@ class Parser:
 
     Methods[2][0][Codens.TypedMediaQuadruples] = "_TypedMediaQuadruples"
     Methods[2][0][Codens.BigTypedMediaQuadruples] = "_TypedMediaQuadruples"
+
+    Methods[2][0][Codens.TypedStructs] = "_TypedStructs"
+    Methods[2][0][Codens.BigTypedStructs] = "_TypedStructs"
 
     Methods[1][0][Codens.PathedMaterialCouples] = "_PathedMaterialCouples"
     Methods[1][0][Codens.BigPathedMaterialCouples] = "_PathedMaterialCouples"
@@ -1104,25 +1110,26 @@ class Parser:
             exts (dict): parsed msg+attachments substream. Result is suitable
                 for ** expansion as keywords to subsequent processing
                 of the msg substream. The dict is the asdict() of
-                MsgParseDom dataclass
-            serder (Serder): message instance SerderKERI or SerderACDC
-            sigers (list[Siger]): ControllerIdxSigs
-            wigers (list[Siger]): WitnessIdxSigs
-            cigars (list[Cigar]): NonTransReceiptCouples cigar with verfer from (pre+sig)
-            tsgs   (list[TransSigs]):TransIdxSigGroups (prefixer, number, diger, [sigers])
-            lsgs   (list[TransLastSigs]): TransLastIdxSigGroups (prefixer,[sigers]) (was tsgs)
-            frcs   (list[FirstSeen]): FirstSeenReplayCouples (number, dater)
-            sscs   (list[SealSource]): SealSourceCouples (number, diger) sealing or sealed event
-            ssts   (list[SealEvent]): SealSourceTriples (prefixer, number, diger) sealing or sealed event
-            tdcs   (list[SealKind]): TypedDigestSealCouples SealKind (verser, noncer)
-            bsqs   (list[BlindState]): BlindedStateQuadruples BlindState (diger, noncer, noncer, labeler)
-            bsss   (list[BoundState]): BoundStateSextuples BoundState (diger, noncer, noncer, labeler, number, noncer)
-            tmqs   (list[TypeMedia]): TypedMediaQuadruples TypeMedia (diger, noncer, labeler, texter)
-            essrs  (list[Texter]): ESSR encapsulations as Texters
-            ptds   (list[bytes]): PathedMaterialCouples (path, text) -> concat path+text
-            nests  (list[dict]): asdict(MsgParseDOM) instance dicts recursively nested
-            local  (bool): True means treat as local source controller context for processing
-                False means treat as remote controller context for processing
+                MsgParseDom dataclass with fields
+                    serder (Serder): message instance SerderKERI or SerderACDC
+                    sigers (list[Siger]): ControllerIdxSigs
+                    wigers (list[Siger]): WitnessIdxSigs
+                    cigars (list[Cigar]): NonTransReceiptCouples cigar with verfer from (pre+sig)
+                    tsgs   (list[TransSigs]):TransIdxSigGroups (prefixer, number, diger, [sigers])
+                    lsgs   (list[TransLastSigs]): TransLastIdxSigGroups (prefixer,[sigers]) (was tsgs)
+                    frcs   (list[FirstSeen]): FirstSeenReplayCouples (number, dater)
+                    sscs   (list[SealSource]): SealSourceCouples (number, diger) sealing or sealed event
+                    ssts   (list[SealEvent]): SealSourceTriples (prefixer, number, diger) sealing or sealed event
+                    tdcs   (list[SealKind]): TypedDigestSealCouples SealKind (verser, noncer)
+                    bsqs   (list[BlindState]): BlindedStateQuadruples BlindState (diger, noncer, noncer, labeler)
+                    bsss   (list[BoundState]): BoundStateSextuples BoundState (diger, noncer, noncer, labeler, number, noncer)
+                    tmqs   (list[TypeMedia]): TypedMediaQuadruples TypeMedia (diger, noncer, labeler, texter)
+                    tabs   (list[list[NamedTuple]]): TypedAttributeBlocks TypeStructs (tagger+...)
+                    essrs  (list[Texter]): ESSR encapsulations as Texters
+                    ptds   (list[bytes]): PathedMaterialCouples (path, text) -> concat path+text
+                    nests  (list[dict]): asdict(MsgParseDOM) instance dicts recursively nested
+                    local  (bool): True means treat as local source controller context for processing
+                        False means treat as remote controller context for processing
 
         Parameters:
             ims (bytearray): serialized incoming message stream.
@@ -1498,25 +1505,26 @@ class Parser:
             exts (dict): parsed msg+attachments substream. Result is suitable
                 for ** expansion as keywords to subsequent processing
                 of the msg substream. The dict is the asdict() of
-                MsgParseDom dataclass
-            serder (Serder): message instance SerderKERI or SerderACDC
-            sigers (list[Siger]): ControllerIdxSigs
-            wigers (list[Siger]): WitnessIdxSigs
-            cigars (list[Cigar]): NonTransReceiptCouples cigar with verfer from (pre+sig)
-            tsgs   (list[TransSigs]):TransIdxSigGroups (prefixer, number, diger, [sigers])
-            lsgs   (list[TransLastSigs]): TransLastIdxSigGroups (prefixer,[sigers]) (was tsgs)
-            frcs   (list[FirstSeen]): FirstSeenReplayCouples (number, dater)
-            sscs   (list[SealSource]): SealSourceCouples (number, diger) sealing or sealed event
-            ssts   (list[SealEvent]): SealSourceTriples (prefixer, number, diger) sealing or sealed event
-            tdcs   (list[SealKind]): TypedDigestSealCouples SealKind (verser, noncer)
-            bsqs   (list[BlindState]): BlindedStateQuadruples BlindState (diger, noncer, noncer, labeler)
-            bsss   (list[BoundState]): BoundStateSextuples BoundState (diger, noncer, noncer, labeler, number, noncer)
-            tmqs   (list[TypeMedia]): TypedMediaQuadruples TypeMedia (diger, noncer, labeler, texter)
-            essrs  (list[Texter]): ESSR encapsulations as Texters
-            ptds   (list[bytes]): PathedMaterialCouples (path, text) -> concat path+text
-            nests  (list[dict]): asdict(MsgParseDOM) instance dicts recursively nested
-            local  (bool): True means treat as local source controller context for processing
-                False means treat as remote controller context for processing
+                MsgParseDom dataclass with fields
+                    serder (Serder): message instance SerderKERI or SerderACDC
+                    sigers (list[Siger]): ControllerIdxSigs
+                    wigers (list[Siger]): WitnessIdxSigs
+                    cigars (list[Cigar]): NonTransReceiptCouples cigar with verfer from (pre+sig)
+                    tsgs   (list[TransSigs]):TransIdxSigGroups (prefixer, number, diger, [sigers])
+                    lsgs   (list[TransLastSigs]): TransLastIdxSigGroups (prefixer,[sigers]) (was tsgs)
+                    frcs   (list[FirstSeen]): FirstSeenReplayCouples (number, dater)
+                    sscs   (list[SealSource]): SealSourceCouples (number, diger) sealing or sealed event
+                    ssts   (list[SealEvent]): SealSourceTriples (prefixer, number, diger) sealing or sealed event
+                    tdcs   (list[SealKind]): TypedDigestSealCouples SealKind (verser, noncer)
+                    bsqs   (list[BlindState]): BlindedStateQuadruples BlindState (diger, noncer, noncer, labeler)
+                    bsss   (list[BoundState]): BoundStateSextuples BoundState (diger, noncer, noncer, labeler, number, noncer)
+                    tmqs   (list[TypeMedia]): TypedMediaQuadruples TypeMedia (diger, noncer, labeler, texter)
+                    tabs   (list[list[NamedTuple]]): TypedAttributeBlocks TypeStructs (tagger+...)
+                    essrs  (list[Texter]): ESSR encapsulations as Texters
+                    ptds   (list[bytes]): PathedMaterialCouples (path, text) -> concat path+text
+                    nests  (list[dict]): asdict(MsgParseDOM) instance dicts recursively nested
+                    local  (bool): True means treat as local source controller context for processing
+                        False means treat as remote controller context for processing
 
             kvy (Kevery): route KERI KEL message types to this instance
             tvy (Tevery): route TEL message types to this instance
@@ -2468,8 +2476,9 @@ class Parser:
                     group is at top level of stream not enclosed in
                     another already extracted group.
 
-        Returns:
-            tmqs (list[tuple]): [(diger, noncer, labeler, texter)]"""
+        Updates:
+            exts.tmqs (list[tuple]): [(diger, noncer, labeler, texter)]
+        """
         gs = ctr.byteCount(cold=cold)
         while len(ims) < gs:
             if abort:  # assumes already full frame extracted unexpected problem
@@ -2490,6 +2499,59 @@ class Parser:
             exts.tmqs.extend(tmqs)
         except KeyError:
             exts.tmqs = tmqs
+
+
+    def _TypedStructs(self, exts, ims, ctr, cold, abort):
+        """Generator to extract and strip CESRv2 TypedStructs group for mixed
+        list of TypedAttributeBlocks TABs as serialized namedtuples with first
+        field tab as type tag.
+
+        Parameters:
+            exts (dict): of extracted group elements for keyword args.
+            ims (bytearray): of serialized incoming message stream.
+            ctr (Counter): instance of CESR v1 Counter of code .ControllerIdxSigs
+            cold (Coldage): assumes str value is either Colds.txt or Colds.bny
+            abort (bool): True means abort if not enough bytes in ims. Use when
+                    this group is enclosed in another group that has
+                    already been extracted from stream
+                False yield if not enough bytes in ims. Use when this
+                    group is at top level of stream not enclosed in
+                    another already extracted group.
+
+        Updates:
+            ext.tabs (list[list[NamedTuple]]): [(tagger+...)]
+        """
+        gs = ctr.byteCount(cold=cold)
+        while len(ims) < gs:
+            if abort:  # assumes already full frame extracted unexpected problem
+                raise ShortageError(f"Unexpected stream shortage on enclosed "
+                                    f"group code={ctr.qb64}")
+            yield  # wait until have full group size
+
+        gims = ims[:gs]  # copy out group sized substream
+        del ims[:gs]  # strip off from ims
+        tabs = []  # group of tabs
+        while gims:   # extract each attached group and strip from gims
+            fields = {}  # dict of of fields for namedtuple TAB
+            tagger = self.extract(ims=gims, klas=Tagger, cold=cold)
+            # based on tagger get set of field cast types from castage
+            if tagger.tag not in TabToClans:
+                raise InvalidValueError(f"Invalid TAB tab={tagger.tag} tag "
+                                        f"while extracting")
+            cast = TCastDom[TabToClans[tagger.tag]]  # cast classes of tab members
+            labels = cast._fields  # labels in namedtuple type of TAB
+            fields[labels[0]] = tagger  # zeroth field
+            for i in range(1, len(cast)):  # iterate over remaining fields after tab
+                cstg = cast[i]  # primitive class is cstg.kls
+                fields[labels[i]] = self.extract(ims=gims, klas=cstg.kls, cold=cold)
+            if fields:  # cast.__class__ is TAB namedtuple type for tab tag
+                tabs.append(cast.__class__(**fields))  # create and append TAB )
+
+        try:
+            if tabs:
+                exts.tabs.append(tabs)  # append not extend, tabs is list of lists
+        except KeyError:  # exts does not have a tabs attribute
+            exts.tabs = [tabs]  # list of lists
 
 
     def _PathedMaterialCouples(self, exts, ims, ctr, cold, abort):
@@ -2514,7 +2576,8 @@ class Parser:
                     another already extracted group.
 
         Returns:
-            pims (list[bytes]): [gims]"""
+            pims (list[bytes]): [gims]
+        """
         gs = ctr.byteCount(cold=cold)
         while len(ims) < gs:
             if abort:  # assumes already full frame extracted unexpected problem

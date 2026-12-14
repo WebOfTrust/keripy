@@ -5,6 +5,7 @@ tests.help.test_helping module
 """
 import pytest
 
+from collections import namedtuple
 import datetime
 import fractions
 import time
@@ -15,6 +16,7 @@ from keri import kering
 from keri.help import (isign, sceil, extractValues, dictify, datify, klasify,
                         intToB64, intToB64b, b64ToInt, B64_CHARS, fromIso8601,
                         codeB64ToB2, codeB2ToB64, Reb64, nabSextets,
+                        isNamedtuple,
                         nowIso8601, toIso8601, Reatt, Repath)
 
 def test_utilities():
@@ -54,6 +56,17 @@ def test_utilities():
     assert sceil(fractions.Fraction(0)) == 0
 
 
+def test_instancetypes():
+    """Test functions and classes for determining if obj is a type"""
+
+    Testage = namedtuple("Testage", "x y")
+    test = Testage(x=1, y='b')
+    assert isNamedtuple(test)
+
+    test = (1, 'b')
+    assert isinstance(test, tuple)
+    assert not isNamedtuple(test)
+    """Done Test"""
 
 def test_datify():
     """
@@ -499,6 +512,7 @@ def test_repath():
 
 if __name__ == "__main__":
     test_utilities()
+    test_instancetypes()
     test_datify()
     test_dictify()
     test_klasify()

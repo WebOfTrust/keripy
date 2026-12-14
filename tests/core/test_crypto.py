@@ -3,15 +3,23 @@
 tests.core.test_coring module
 
 """
+from base64 import urlsafe_b64encode as encodeB64
+from base64 import urlsafe_b64decode as decodeB64
+
 import pytest
 import pysodium
 import blake3
 import hashlib
 
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from cryptography.hazmat.primitives.asymmetric import ec, utils
+from cryptography.hazmat.primitives.asymmetric import ed448
+from cryptography.hazmat.primitives.asymmetric import mldsa
 from cryptography.hazmat.primitives import hashes
 from cryptography import exceptions
+
+from keri.core import MtrDex, IdrDex
 
 
 def test_pysodium():
@@ -399,7 +407,7 @@ def test_blake3_modes():
     assert keydig != vmdig
     assert keydig != msgdig
 
-    # HDKeychain mode,  uses context as hdkey path and and data as salt
+    # KDF mode, HDKeyChain mode, high entropy salt goes into data and hdkey path goes into context
     context = '0_0'
     hierdig = blake(verkey, derive_key_context=context).digest()
     assert hierdig == (b'XU\xe7\\\x96\x12\xe2\xaej.q\x199Ok\xd2W\xdf\xfb\x03\xc5w\x07M.\x9d\xefX'
@@ -513,52 +521,6 @@ def test_blake3_modes():
     """Done Test"""
 
 
-def test_bext_b3():
-    """BEXT-B3 key exchange protocol from
-    https://www.researchgate.net/publication/394046262_Boolean_semiring_key-exchange_with_BLAKE3_security_BKEX-B3
-    https://github.com/BLAKE3-team/BLAKE3/
-
-    """
-     # python code for BEXT-B3
-    from blake3 import blake3
-
-    p = 2**256 - 2**32 - 2**9 - 2**8 - 2**7 - 2**6 - 2**4 - 1
-    xA = 1234567890123456789123456789012345678901234567890123456789012345
-    yA = 9876543210987654321098765432109876543210987654321098765432109876
-
-    xB = 2234567890123456789223456789012345678922345678901234567890123456
-    yB = 8876543210987654321988765432109876543210988765432109876543210987
-
-    def enbool(x, y, p):
-        a = ((x ^ y) & (x | y)) ^ ( ~x & ~y)
-        b = ((x & y) | (x ^ ~y))
-        g = (a * b) ^ ((x << 3) | ( y << 2))
-        return g % p
-
-    kA = enbool(xA, yA, p)
-    kB = enbool(xB, yB, p)
-
-    kAb = kA.to_bytes(32)
-    kBb = kB.to_bytes(32)
-
-    HkAb = blake3(kAb).digest()
-    HkBb = blake3(kBb).digest()
-
-    HkA = int.from_bytes(HkAb)
-    HkB = int.from_bytes(HkBb)
-
-    c1 = (kA ^ HkB) % p
-    c1b = c1.to_bytes(32)
-    sA = blake3(c1b).digest()
-
-    c2 = (kB ^ HkA) % p
-    c2b = c2.to_bytes(32)
-    sB = blake3(c2b).digest()
-
-    assert sA != sB  # why is this not == ?
-
-    """Done Test"""
-
 
 def test_blake2b():
     """
@@ -592,9 +554,7 @@ def test_blake2b():
     assert len(digbig) == 64
     assert digbig == digestbig
 
-    """
-    Done Test
-    """
+    """Done Test"""
 
 def test_blake2s():
     """
@@ -612,9 +572,7 @@ def test_blake2s():
     assert dig ==  (b'E(\x89\xec\xfc\xe4\x02\xba\x05\xcc\xf35=\xfa\xfa\xb1\x87\t\x99\xd0Q:\t\x80f^\xe4J\x17\xe9\x9d\x1a')
     assert len(dig) == 32
 
-    """
-    Done Test
-    """
+    """Done Test"""
 
 
 def test_sha2():
@@ -647,16 +605,11 @@ def test_sha2():
     assert len(digbig) == 64
     assert digbig == digestbig
 
+    """Done Test"""
 
-    """
-    Done Test
-    """
 
 def test_sha3():
-    """
-    Used pysoidium.crypto_hash_sha256(message)
-
-    """
+    """Test Sha3  uses hashlib"""
     # create keypair without seed
     verkey,  sigkey = pysodium.crypto_sign_keypair()
     assert len(verkey) == 32 == pysodium.crypto_sign_PUBLICKEYBYTES
@@ -676,73 +629,12 @@ def test_sha3():
 
     # assert digbig[:32] == dig  # not true for sha256 sha512
 
-    """
-    Done Test
-    """
+    """Done Test"""
 
-
-def test_secp256r1():
-    """
-    test secp256r1
-
-    https://cryptography.io/en/latest/hazmat/primitives/asymmetric/ec/
-    """
-
-    # create keypair without seed
-    private_key = ec.generate_private_key(ec.SECP256R1())
-    assert isinstance(private_key.curve, ec.SECP256R1)
-    assert private_key.key_size == 256     # for the secp256r1 curve, the private key is 256-bit integer (32 bytes)
-
-    public_key = private_key.public_key()
-    assert isinstance(public_key.curve, ec.SECP256R1)
-    assert public_key.key_size == 256
-
-    ser = b'abcdefghijklmnopqrstuvwxyz0123456789'
-    signature = private_key.sign(ser, ec.ECDSA(hashes.SHA256()))
-    try:
-        public_key.verify(signature, ser, ec.ECDSA(hashes.SHA256()))
-    except Exception as exc:
-        assert False, f"signature verification, raised an exception {exc}"
-
-    # compress public key to bytes
-    verkey = public_key.public_bytes(encoding=Encoding.X962, format=PublicFormat.CompressedPoint) # compressed public key is 257-bit integer (~ 33 bytes)
-    assert len(verkey) == 33
-
-    # convert back to public key and verify
-    public_key = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), verkey)
-    try:
-        public_key.verify(signature, ser, ec.ECDSA(hashes.SHA256()))
-    except Exception as exc:
-        assert False, f"signature verification, raised an exception {exc}"
-
-    # decode Ecdsa-Sig-Value signature to tuple (r, s)
-    # https://cryptography.io/en/latest/hazmat/primitives/asymmetric/utils/#cryptography.hazmat.primitives.asymmetric.utils.decode_dss_signature
-    (r, s) = utils.decode_dss_signature(signature)
-    sig = bytearray(r.to_bytes(32, "big"))
-    sig.extend(s.to_bytes(32, "big"))
-
-    # encode signature to encoded Ecdsa-Sig-Value from raw r and s values
-    # https://cryptography.io/en/latest/hazmat/primitives/asymmetric/utils/#cryptography.hazmat.primitives.asymmetric.utils.encode_dss_signature
-    r = int.from_bytes(sig[:32], "big")
-    s = int.from_bytes(sig[32:], "big")
-    der = utils.encode_dss_signature(r, s)
-    #  verify der
-    try:
-        public_key.verify(der, ser, ec.ECDSA(hashes.SHA256()))
-    except Exception as exc:
-        assert False, f"signature verification, raised an exception {exc}"
-
-    with pytest.raises(exceptions.InvalidSignature):
-        public_key.verify(b'XYZ', ser, ec.ECDSA(hashes.SHA256()))
-
-    """
-    Done Test
-    """
 
 
 def test_secp256k1():
-    """
-    test secp256k1
+    """test secp256k1
 
     https://cryptography.io/en/latest/hazmat/primitives/asymmetric/ec/
     """
@@ -794,9 +686,579 @@ def test_secp256k1():
     with pytest.raises(exceptions.InvalidSignature):
         public_key.verify(b'XYZ', ser, ec.ECDSA(hashes.SHA256()))
 
+    """Done Test"""
+
+
+def test_secp256r1():
+    """test secp256r1
+
+    https://cryptography.io/en/latest/hazmat/primitives/asymmetric/ec/
     """
-    Done Test
+
+    # create keypair without seed
+    private_key = ec.generate_private_key(ec.SECP256R1())
+    assert isinstance(private_key.curve, ec.SECP256R1)
+    assert private_key.key_size == 256  # 32 bytes Base64 1 pad char
+
+    public_key = private_key.public_key()
+    assert isinstance(public_key.curve, ec.SECP256R1)
+    assert public_key.key_size == 256  # this is private key size
+
+    ser = b'abcdefghijklmnopqrstuvwxyz0123456789'
+    signature = private_key.sign(ser, ec.ECDSA(hashes.SHA256()))
+    try:
+        public_key.verify(signature, ser, ec.ECDSA(hashes.SHA256()))
+    except Exception as exc:
+        assert False, f"signature verification, raised an exception {exc}"
+
+    # build private key from random seed
+    seed = blake3.blake3(b"fakesalt", derive_key_context="test").digest(length=32)
+    assert len(seed) == 32
+    d = int.from_bytes(seed, byteorder="big")
+    sigkey = ec.derive_private_key(d, ec.SECP256R1())
+    #sigkeyraw = seed
+    # now sign
+    der = sigkey.sign(ser, ec.ECDSA(hashes.SHA256()))
+    # decode Ecdsa-Sig-Value signature to tuple (r, s)
+    # https://cryptography.io/en/latest/hazmat/primitives/asymmetric/utils/#cryptography.hazmat.primitives.asymmetric.utils.decode_dss_signature
+    (r, s) = utils.decode_dss_signature(der)
+    sig = bytearray(r.to_bytes(32, "big"))
+    sig.extend(s.to_bytes(32, "big"))  # compressed signature bytes
+    assert len(sig) == 64  # signature size
+
+    # create verkey from sigkey and then create verkeyraw compressed
+    verkey = sigkey.public_key()
+    # compress public key to bytes
+    # compressed public key is 257-bit integer (~ 33 bytes)
+    verkeyraw = verkey.public_bytes(encoding=Encoding.X962,
+                                     format=PublicFormat.CompressedPoint)
+    assert len(verkeyraw) == 33  # 24 bit aligned base64 no pad bytes
+
+    # convert verkeyraw back to public key
+    verkey = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(),
+                                                          verkeyraw)
+    # convert sig bytes back to signature and verify
+    # encode signature to encoded Ecdsa-Sig-Value from raw r and s values
+    # https://cryptography.io/en/latest/hazmat/primitives/asymmetric/utils/#cryptography.hazmat.primitives.asymmetric.utils.encode_dss_signature
+    r = int.from_bytes(sig[:32], "big")
+    s = int.from_bytes(sig[32:], "big")
+    der = utils.encode_dss_signature(r, s)
+
+    try: # verify der
+        verkey.verify(der, ser, ec.ECDSA(hashes.SHA256()))
+    except Exception as exc:
+        assert False, f"signature verification, raised an exception {exc}"
+
+    with pytest.raises(exceptions.InvalidSignature):
+        public_key.verify(b'XYZ', ser, ec.ECDSA(hashes.SHA256()))
+
+    """Done Test"""
+
+
+
+
+def test_ed448():
+    """test ed448 using cryptography library
+
+    https://cryptography.io/en/latest/hazmat/primitives/asymmetric/ed448
     """
+    MtrDex.Ed448_Seed
+    MtrDex.Ed448
+    MtrDex.Ed448N
+    MtrDex.Ed448_Sig
+
+    # create keypair without seed
+    sigkey = ed448.Ed448PrivateKey.generate()
+    sigkeyraw =  sigkey.private_bytes_raw()
+    assert len(sigkeyraw) == 57
+    verkey = sigkey.public_key()
+    verkeyraw = verkey.public_bytes_raw()
+    assert len(verkeyraw) == 57
+
+    # for testing manually assign raw
+    # 57 bytes is 24 bit aligned so no pad characters
+    sigkeyb64 = b'SFxDCFFm9w2R7gZjO1oBcDmOJL8q_IaX5_tyRyzAdQafRfdznv3FecQa1QQnN2h98OwT46_HHVMr'
+    sigkeyraw = decodeB64(sigkeyb64)
+    assert sigkeyraw == (b'H\\C\x08Qf\xf7\r\x91\xee\x06c;Z\x01p9\x8e$\xbf*\xfc\x86\x97\xe7\xfbrG'
+                         b",\xc0u\x06\x9fE\xf7s\x9e\xfd\xc5y\xc4\x1a\xd5\x04'7h}\xf0\xec\x13\xe3"
+                         b'\xaf\xc7\x1dS+')
+    sigkey = ed448.Ed448PrivateKey.from_private_bytes(sigkeyraw)
+    assert encodeB64(sigkey.private_bytes_raw()) == sigkeyb64  # round trips
+
+    # test roudtrip sigkey generate using random salt derivation HDK
+    seed = blake3.blake3(b"fakesalt", derive_key_context="test").digest(length=57)
+    assert len(seed) == 57  # 24 bit aligned so no pad characters
+    seedb64 = encodeB64(seed)
+    assert seedb64 == b'7cKwNMF4Mh-VclwfLst23_g_xOjqI1b00Hgbe1720LXBel45d54nwpyDZTNdjmJMRzpgK3B5PWsP'
+    sigkey = ed448.Ed448PrivateKey.from_private_bytes(seed)
+    sigkeyraw =  sigkey.private_bytes_raw()
+    assert sigkeyraw == seed
+    assert encodeB64(sigkeyraw) == seedb64
+
+    # test roundtrip verkey from HDK generated sigkey
+    verkey = sigkey.public_key()
+    verkeyraw = verkey.public_bytes_raw()
+    assert len(verkeyraw) == 57  # aligned on 24 bit boundary
+    verkeyb64 = encodeB64(verkeyraw)  # no pad chars
+    assert verkeyb64 == b'StDVrH3462Np8T4Fohu9moCo6VRps80FGjnwt6KWbnYKGuPAu-upLRxAwvFYztqQE0tYdxdAQtsA'
+    verkey = ed448.Ed448PublicKey.from_public_bytes(verkeyraw)
+    assert verkey.public_bytes_raw() == verkeyraw
+    assert encodeB64(verkey.public_bytes_raw()) == verkeyb64
+
+    # test sign and verify
+    ser = b'abcdefghijklmnopqrstuvwxyz0123456789'
+    sig = sigkey.sign(ser)
+    assert len(sig) == 114  # 114 is aligned on 24 bit boundaries
+    sigb64 = encodeB64(sig)
+    assert sigb64 == (b'-jPQzlgKuNgmEltgisvU1K-1ijfprCdLd0fN2ne-2vwVxg2WbngQ1VH38FyluuUzNFmhnDVPnfCA'
+                      b'YJSdl935XqppB-lCsxN3POgwR_xjSXb_HsGlSj7e1CtXf-_j_bUFUMJqGDew0EoUBOn7D7nT1wMA')
+
+    result = True
+    try:
+        verkey.verify(sig, ser)
+    except InvalidSignature:
+        result = False
+    assert result
+
+    badser = b'0123456789abcdefghijklmnopqrstuvwxyz'
+    result = True
+    try:
+        verkey.verify(sig, badser)
+    except InvalidSignature:
+        result = False
+    assert not result
+
+    badsigb64 = (b'-jPQzlgKuNgmEltgisvU1K-1ijfprCdLd0fN2ne-2vwVxg2WbngQ1VH38FyluuUzNFmhnDVPnfCA'
+                b'qGDew0EoUBOn7D7nT1wMAYJSdl935XqppB-lCsxN3POgwR_xjSXb_HsGlSj7e1CtXf-_j_bUFUMJ')
+    badsig = decodeB64(badsigb64)
+    assert len(badsig) == 114
+    result = True
+    try:
+        verkey.verify(badsig, ser)
+    except InvalidSignature:
+        result = False
+    assert not result
+
+    #verfer = Verfer(raw=verkeyraw, code=MtrDex.Ed448)
+    """Done Test"""
+
+
+def test_secp384r1():
+    """test secp384r1
+
+    https://cryptography.io/en/latest/hazmat/primitives/asymmetric/ec/
+    """
+    # create keypair without seed
+    private_key = ec.generate_private_key(ec.SECP384R1())
+    assert isinstance(private_key.curve, ec.SECP384R1)
+    assert private_key.key_size == 384  # 48 bytes Base64 no pad chars
+
+    public_key = private_key.public_key()
+    assert isinstance(public_key.curve, ec.SECP384R1)
+    assert public_key.key_size == 384  # this is private key size
+
+    ser = b'abcdefghijklmnopqrstuvwxyz0123456789'
+    signature = private_key.sign(ser, ec.ECDSA(hashes.SHA384()))
+    try:
+        public_key.verify(signature, ser, ec.ECDSA(hashes.SHA384()))
+    except Exception as exc:
+        assert False, f"signature verification, raised an exception {exc}"
+
+    # build private key from random seed
+    while True:
+        seed = blake3.blake3(b"fakesalt", derive_key_context="test").digest(length=48)
+        assert len(seed) == 48
+        if seed:  # must be > 0
+            break
+    d = int.from_bytes(seed, byteorder="big")
+    sigkey = ec.derive_private_key(d, ec.SECP384R1())
+
+    # for test repeatability
+    seedb64 = b'7cKwNMF4Mh-VclwfLst23_g_xOjqI1b00Hgbe1720LXBel45d54nwpyDZTNdjmJM'
+    seed = decodeB64(seedb64)
+    assert len(seed) == 48
+    d = int.from_bytes(seed)
+    assert 0 < d
+    sigkey = ec.derive_private_key(d, ec.SECP384R1())
+
+    #sigkeyraw = seed
+    # now sign
+    der = sigkey.sign(ser, ec.ECDSA(hashes.SHA384()))
+    # decode Ecdsa-Sig-Value signature to tuple (r, s)
+    # https://cryptography.io/en/latest/hazmat/primitives/asymmetric/utils/#cryptography.hazmat.primitives.asymmetric.utils.decode_dss_signature
+    (r, s) = utils.decode_dss_signature(der)
+    sig = bytearray(r.to_bytes(48, "big"))
+    sig.extend(s.to_bytes(48, "big"))  # compressed signature bytes
+    assert len(sig) == 96  # signature size no pad chars Base64
+
+    # create verkey from sigkey and then create verkeyraw compressed
+    verkey = sigkey.public_key()
+    # compress public key to bytes
+    # compressed public key is 385-bit integer (~ 49 bytes)
+    verkeyraw = verkey.public_bytes(encoding=Encoding.X962,
+                                     format=PublicFormat.CompressedPoint)
+    assert len(verkeyraw) == 49  # Base64 2 pad chars
+
+    # convert verkeyraw back to public key
+    verkey = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP384R1(),
+                                                          verkeyraw)
+    # convert sig bytes back to signature and verify
+    # encode signature to encoded Ecdsa-Sig-Value from raw r and s values
+    # https://cryptography.io/en/latest/hazmat/primitives/asymmetric/utils/#cryptography.hazmat.primitives.asymmetric.utils.encode_dss_signature
+    r = int.from_bytes(sig[:48], "big")
+    s = int.from_bytes(sig[48:], "big")
+    der = utils.encode_dss_signature(r, s)
+
+    try: # verify der
+        verkey.verify(der, ser, ec.ECDSA(hashes.SHA384()))
+    except Exception as exc:
+        assert False, f"signature verification, raised an exception {exc}"
+
+    with pytest.raises(exceptions.InvalidSignature):
+        public_key.verify(b'XYZ', ser, ec.ECDSA(hashes.SHA384()))
+
+    """Done Test"""
+
+
+def test_secp521r1():
+    """test secp521r1
+
+    https://cryptography.io/en/latest/hazmat/primitives/asymmetric/ec/
+    """
+    CurveOrderP521 = 0x01FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFA51868783BF2F966B7FCC0148F709A5D03BB5C9B8899C47AEBB6FB71E91386409
+
+    # create keypair without seed
+    private_key = ec.generate_private_key(ec.SECP521R1())
+    assert isinstance(private_key.curve, ec.SECP521R1)
+    assert private_key.key_size == 521  # 65 bytes + 1 bit = 66 bytes Base64 no pad chars
+
+    public_key = private_key.public_key()
+    assert isinstance(public_key.curve, ec.SECP521R1)
+    assert public_key.key_size == 521  # this is private key size
+
+    ser = b'abcdefghijklmnopqrstuvwxyz0123456789'
+    signature = private_key.sign(ser, ec.ECDSA(hashes.SHA512()))
+    try:
+        public_key.verify(signature, ser, ec.ECDSA(hashes.SHA512()))
+    except Exception as exc:
+        assert False, f"signature verification, raised an exception {exc}"
+
+    # build private key from random seed  66 bytes with 7 MSbits set to 0
+    while True:
+        seed = blake3.blake3(b"fakesalt", derive_key_context="test").digest(length=66)
+        assert len(seed) == 66  # 528 bits  66 bytes no pad chars in Base64
+        d = int.from_bytes(seed, byteorder="big")
+        d = (d & ((1 << 521) - 1))  # mask off 7 MSbs
+        if 0 < d < CurveOrderP521:  # must be in range
+            break
+    sigkey = ec.derive_private_key(d, ec.SECP521R1())
+
+    # for test repeatability
+    seedb64 = b'AcKwNMF4Mh-VclwfLst23_g_xOjqI1b00Hgbe1720LXBel45d54nwpyDZTNdjmJMRzpgK3B5PWsPfSzRSCCu_bXx'
+    seed = decodeB64(seedb64)
+    assert len(seed) == 66
+    d = int.from_bytes(seed)
+    md = (d & ((1 << 521) - 1))  # mask off 7 MSbs
+    assert md == d  # d was valid
+    assert 0 < d < CurveOrderP521
+    sigkey = ec.derive_private_key(d, ec.SECP521R1())
+
+    # now sign
+    der = sigkey.sign(ser, ec.ECDSA(hashes.SHA512()))
+    # decode Ecdsa-Sig-Value signature to tuple (r, s)
+    # https://cryptography.io/en/latest/hazmat/primitives/asymmetric/utils/#cryptography.hazmat.primitives.asymmetric.utils.decode_dss_signature
+    (r, s) = utils.decode_dss_signature(der)
+    sig = bytearray(r.to_bytes(66, "big"))
+    sig.extend(s.to_bytes(66, "big"))  # compressed signature bytes
+    assert len(sig) == 132  # signature size no pad chars in Base64
+
+    # create verkey from sigkey and then create verkeyraw compressed
+    verkey = sigkey.public_key()
+    # compress public key to bytes
+    # compressed public key is 385-bit integer (~ 49 bytes)
+    verkeyraw = verkey.public_bytes(encoding=Encoding.X962,
+                                     format=PublicFormat.CompressedPoint)
+    assert len(verkeyraw) == 67  # 2 pad chars in Base64
+
+    # convert verkeyraw back to public key
+    verkey = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP521R1(),
+                                                          verkeyraw)
+    # convert sig bytes back to signature and verify
+    # encode signature to encoded Ecdsa-Sig-Value from raw r and s values
+    # https://cryptography.io/en/latest/hazmat/primitives/asymmetric/utils/#cryptography.hazmat.primitives.asymmetric.utils.encode_dss_signature
+    r = int.from_bytes(sig[:66], "big")
+    s = int.from_bytes(sig[66:], "big")
+    der = utils.encode_dss_signature(r, s)
+
+    try: # verify der
+        verkey.verify(der, ser, ec.ECDSA(hashes.SHA512()))
+    except Exception as exc:
+        assert False, f"signature verification, raised an exception {exc}"
+
+    with pytest.raises(exceptions.InvalidSignature):
+        public_key.verify(b'XYZ', ser, ec.ECDSA(hashes.SHA512()))
+    """Done Test"""
+
+
+def test_mldsa_44():
+    """test mldsa44 using cryptography library
+
+    https://cryptography.io/en/latest/hazmat/primitives/asymmetric/mldsa
+    """
+    MtrDex.MLDSA_44_Seed  # 32 bytes 1 pad
+    MtrDex.MLDSA_44_Sig  # 2420 Bytes 1 pad
+    MtrDex.MLDSA_44N  # 1312 bytes 2 pad
+    MtrDex.MLDSA_44  # 1312 bytes 2 pad
+    IdrDex.MLDSA_44_Sig  # 2420 Bytes 1 pad
+    IdrDex.MLDSA_44_Crt_Sig  # 2420 Bytes 1 pad
+    IdrDex.MLDSA_44_Big_Sig  # 2420 Bytes 1 pad
+    IdrDex.MLDSA_44_Big_Crt_Sig # 2420 Bytes 1 pad
+
+
+    # create keypair without seed
+    sigkey = mldsa.MLDSA44PrivateKey.generate()
+    sigkeyraw =  sigkey.private_bytes_raw()
+    assert len(sigkeyraw) == 32  # 1 pad char when Base64
+    verkey = sigkey.public_key()
+    verkeyraw = verkey.public_bytes_raw()
+    assert len(verkeyraw) == 1312  # 2 pad chars when Base64
+
+    # for testing manually assign raw
+    # test roudtrip sigkey generate using random salt derivation HDK
+    sigkeyraw = blake3.blake3(b"fakesalt", derive_key_context="test").digest(length=32)
+    assert sigkeyraw == (b'\xed\xc2\xb04\xc1x2\x1f\x95r\\\x1f.\xcbv\xdf\xf8?\xc4\xe8\xea#V\xf4'
+                         b'\xd0x\x1b{^\xf6\xd0\xb5')
+    sigkey = mldsa.MLDSA44PrivateKey.from_seed_bytes(sigkeyraw)
+    assert sigkey.private_bytes_raw() == sigkeyraw  # round trips
+
+    # test roundtrip verkey from HDK generated sigkey
+    verkey = sigkey.public_key()
+    verkeyraw = verkey.public_bytes_raw()
+    assert len(verkeyraw) == 1312  # 2 pad chars when Base64
+    verkey = mldsa.MLDSA44PublicKey.from_public_bytes(verkeyraw)
+    assert verkey.public_bytes_raw() == verkeyraw
+
+    # test sign and verify
+    ser = b'abcdefghijklmnopqrstuvwxyz0123456789'
+    sig = sigkey.sign(ser)
+    assert len(sig) == 2420  # 1 pad char when Base64
+
+    result = True
+    try:
+        verkey.verify(sig, ser)
+    except InvalidSignature:
+        result = False
+    assert result
+
+    badser = b'0123456789abcdefghijklmnopqrstuvwxyz'
+    result = True
+    try:
+        verkey.verify(sig, badser)
+    except InvalidSignature:
+        result = False
+    assert not result
+
+    badsig = b'f' + sig[1:]
+    assert len(badsig) == 2420
+    result = True
+    try:
+        verkey.verify(badsig, ser)
+    except InvalidSignature:
+        result = False
+    assert not result
+
+    #verfer = Verfer(raw=verkeyraw, code=MtrDex.Ed448)
+    """Done Test"""
+
+
+def test_mldsa_65():
+    """test mldsa65 using cryptography library
+
+    https://cryptography.io/en/latest/hazmat/primitives/asymmetric/mldsa
+    """
+    MtrDex.MLDSA_65_Seed  # 32 bytes 1 pad
+    MtrDex.MLDSA_65_Sig  # 3309 Bytes 0 pad
+    MtrDex.MLDSA_65N  # 1952 bytes 1 pad
+    MtrDex.MLDSA_65  # 1952 bytes 1 pad
+    IdrDex.MLDSA_65_Sig  # 3309 Bytes 0 pad
+    IdrDex.MLDSA_65_Crt_Sig  # 3309 Bytes 0 pad
+    IdrDex.MLDSA_65_Big_Sig  # 3309 Bytes 0 pad
+    IdrDex.MLDSA_65_Big_Crt_Sig # 3309 Bytes 0 pad
+
+
+    # create keypair without seed
+    sigkey = mldsa.MLDSA65PrivateKey.generate()
+    sigkeyraw =  sigkey.private_bytes_raw()
+    assert len(sigkeyraw) == 32  # 1 pad char when Base64
+    verkey = sigkey.public_key()
+    verkeyraw = verkey.public_bytes_raw()
+    assert len(verkeyraw) == 1952  # 1 pad chars when Base64
+
+    # for testing manually assign raw
+    # test roudtrip sigkey generate using random salt derivation HDK
+    sigkeyraw = blake3.blake3(b"fakesalt", derive_key_context="test").digest(length=32)
+    assert sigkeyraw == (b'\xed\xc2\xb04\xc1x2\x1f\x95r\\\x1f.\xcbv\xdf\xf8?\xc4\xe8\xea#V\xf4'
+                         b'\xd0x\x1b{^\xf6\xd0\xb5')
+    sigkey = mldsa.MLDSA65PrivateKey.from_seed_bytes(sigkeyraw)
+    assert sigkey.private_bytes_raw() == sigkeyraw  # round trips
+
+    # test roundtrip verkey from HDK generated sigkey
+    verkey = sigkey.public_key()
+    verkeyraw = verkey.public_bytes_raw()
+    assert len(verkeyraw) == 1952  # 1 pad chars when Base64
+    verkey = mldsa.MLDSA65PublicKey.from_public_bytes(verkeyraw)
+    assert verkey.public_bytes_raw() == verkeyraw
+
+    # test sign and verify
+    ser = b'abcdefghijklmnopqrstuvwxyz0123456789'
+    sig = sigkey.sign(ser)
+    assert len(sig) == 3309  # 0 pad char when Base64
+
+    result = True
+    try:
+        verkey.verify(sig, ser)
+    except InvalidSignature:
+        result = False
+    assert result
+
+    badser = b'0123456789abcdefghijklmnopqrstuvwxyz'
+    result = True
+    try:
+        verkey.verify(sig, badser)
+    except InvalidSignature:
+        result = False
+    assert not result
+
+    badsig = b'f' + sig[1:]
+    assert len(badsig) == 3309
+    result = True
+    try:
+        verkey.verify(badsig, ser)
+    except InvalidSignature:
+        result = False
+    assert not result
+
+    #verfer = Verfer(raw=verkeyraw, code=MtrDex.Ed448)
+    """Done Test"""
+
+
+def test_mldsa_87():
+    """test mldsa87 using cryptography library
+
+    https://cryptography.io/en/latest/hazmat/primitives/asymmetric/mldsa
+    """
+    MtrDex.MLDSA_87_Seed  # 32 bytes 1 pad
+    MtrDex.MLDSA_87_Sig  # 4627 Bytes 2 pad
+    MtrDex.MLDSA_87N  # 2592 bytes 0 pad
+    MtrDex.MLDSA_87  # 2592 bytes 0 pad
+    IdrDex.MLDSA_87_Sig  # 4627 Bytes 2 pad
+    IdrDex.MLDSA_87_Crt_Sig  # 4627 Bytes 2 pad
+    IdrDex.MLDSA_87_Big_Sig  # 4627 Bytes 2 pad
+    IdrDex.MLDSA_87_Big_Crt_Sig # 4627 Bytes 2 pad
+
+
+    # create keypair without seed
+    sigkey = mldsa.MLDSA87PrivateKey.generate()
+    sigkeyraw =  sigkey.private_bytes_raw()
+    assert len(sigkeyraw) == 32  # 1 pad char when Base64
+    verkey = sigkey.public_key()
+    verkeyraw = verkey.public_bytes_raw()
+    assert len(verkeyraw) == 2592  # 0 pad chars when Base64
+
+    # for testing manually assign raw
+    # test roudtrip sigkey generate using random salt derivation HDK
+    sigkeyraw = blake3.blake3(b"fakesalt", derive_key_context="test").digest(length=32)
+    assert sigkeyraw == (b'\xed\xc2\xb04\xc1x2\x1f\x95r\\\x1f.\xcbv\xdf\xf8?\xc4\xe8\xea#V\xf4'
+                         b'\xd0x\x1b{^\xf6\xd0\xb5')
+    sigkey = mldsa.MLDSA87PrivateKey.from_seed_bytes(sigkeyraw)
+    assert sigkey.private_bytes_raw() == sigkeyraw  # round trips
+
+    # test roundtrip verkey from HDK generated sigkey
+    verkey = sigkey.public_key()
+    verkeyraw = verkey.public_bytes_raw()
+    assert len(verkeyraw) == 2592  # 0 pad chars when Base64
+    verkey = mldsa.MLDSA87PublicKey.from_public_bytes(verkeyraw)
+    assert verkey.public_bytes_raw() == verkeyraw
+
+    # test sign and verify
+    ser = b'abcdefghijklmnopqrstuvwxyz0123456789'
+    sig = sigkey.sign(ser)
+    assert len(sig) == 4627  # 0 pad char when Base64
+
+    result = True
+    try:
+        verkey.verify(sig, ser)
+    except InvalidSignature:
+        result = False
+    assert result
+
+    badser = b'0123456789abcdefghijklmnopqrstuvwxyz'
+    result = True
+    try:
+        verkey.verify(sig, badser)
+    except InvalidSignature:
+        result = False
+    assert not result
+
+    badsig = b'f' + sig[1:]
+    assert len(badsig) == 4627
+    result = True
+    try:
+        verkey.verify(badsig, ser)
+    except InvalidSignature:
+        result = False
+    assert not result
+
+    #verfer = Verfer(raw=verkeyraw, code=MtrDex.Ed448)
+    """Done Test"""
+
+
+
+def test_bext_b3():
+    """BEXT-B3 key exchange protocol from
+    https://www.researchgate.net/publication/394046262_Boolean_semiring_key-exchange_with_BLAKE3_security_BKEX-B3
+    https://github.com/BLAKE3-team/BLAKE3/
+
+    """
+     # python code for BEXT-B3
+    from blake3 import blake3
+
+    p = 2**256 - 2**32 - 2**9 - 2**8 - 2**7 - 2**6 - 2**4 - 1
+    xA = 1234567890123456789123456789012345678901234567890123456789012345
+    yA = 9876543210987654321098765432109876543210987654321098765432109876
+
+    xB = 2234567890123456789223456789012345678922345678901234567890123456
+    yB = 8876543210987654321988765432109876543210988765432109876543210987
+
+    def enbool(x, y, p):
+        a = ((x ^ y) & (x | y)) ^ ( ~x & ~y)
+        b = ((x & y) | (x ^ ~y))
+        g = (a * b) ^ ((x << 3) | ( y << 2))
+        return g % p
+
+    kA = enbool(xA, yA, p)
+    kB = enbool(xB, yB, p)
+
+    kAb = kA.to_bytes(32)
+    kBb = kB.to_bytes(32)
+
+    HkAb = blake3(kAb).digest()
+    HkBb = blake3(kBb).digest()
+
+    HkA = int.from_bytes(HkAb)
+    HkB = int.from_bytes(HkBb)
+
+    c1 = (kA ^ HkB) % p
+    c1b = c1.to_bytes(32)
+    sA = blake3(c1b).digest()
+
+    c2 = (kB ^ HkA) % p
+    c2b = c2.to_bytes(32)
+    sB = blake3(c2b).digest()
+
+    assert sA != sB  # why is this not == ?
+
+    """Done Test"""
 
 
 
@@ -804,4 +1266,16 @@ if __name__ == "__main__":
     test_pysodium()
     test_blake3()
     test_blake3_modes()
+    test_blake2b()
+    test_blake2s()
+    test_sha2()
+    test_sha3()
+    test_secp256k1()
+    test_secp256r1()
+    test_ed448()
+    test_secp384r1()
+    test_secp521r1()
+    test_mldsa_44()
+    test_mldsa_65()
+    test_mldsa_87()
     test_bext_b3()
