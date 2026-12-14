@@ -17,7 +17,7 @@ from keri.help import (isign, sceil, extractValues, dictify, datify, klasify,
                         intToB64, intToB64b, b64ToInt, B64_CHARS, fromIso8601,
                         codeB64ToB2, codeB2ToB64, Reb64, nabSextets,
                         isNamedtuple,
-                        nowIso8601, toIso8601, Reatt, Repath)
+                        nowIso8601, toIso8601, Reld, Reatt, Repath)
 
 def test_utilities():
     """
@@ -67,6 +67,7 @@ def test_instancetypes():
     assert isinstance(test, tuple)
     assert not isNamedtuple(test)
     """Done Test"""
+
 
 def test_datify():
     """
@@ -195,8 +196,6 @@ def test_klasify():
     """Done Test"""
 
 
-
-
 def test_extractvalues():
     """
     Test function extractValues
@@ -233,6 +232,7 @@ def test_extractvalues():
     assert ser == ('KERI10JSON0000fb_icp1DAuhyBcPZEZLK-fcw5tzHn2N46wRCG_ZOoeKtW'
                    'TOunRAEGAPkzNZMtX-QiVgbRbyAIZGoXvbGv9IPb0foWTZvI_40EO')
     """End Test"""
+
 
 def test_iso8601():
     """
@@ -287,11 +287,85 @@ def test_iso8601():
     dt = fromIso8601(dts)
     dts1 = toIso8601(dt)
     assert dts1 == dts
-
-
-
     """ End Test """
 
+
+def test_legaldate_regex():
+    """Test using the Reld legal date regex
+
+    Statutory Legal Date
+    LDREX0 = (rb'(?P<year0>[0-9]{4})-(?P<month0>[0-9]{2})-(?P<day0>[0-9]{2})\Z')
+    LDREX1 = (rb'__(?P<year1>[0-9]{4})(?P<month1>[0-9]{2})(?P<day1>[0-9]{2})\Z')
+    LDREX2 = (rb'(?P<year2>[0-9]{4})(?P<month2>[0-9]{2})(?P<day2>[0-9]{2})\Z')
+    LDREX = LDREX0 + rb'|' + LDREX1 + rb'|' + LDREX2
+    Reld = re.compile(LDREX)
+    three formats  2026-12-01, __20261201, 20261201
+    match = Reld.prefixmatch(b"20261201")
+    match.groupdict()
+    """
+    match = Reld.match("2026-12-01")
+    assert match
+    assert match.groupdict() == \
+    {
+        'year0': '2026',
+        'month0': '12',
+        'day0': '01',
+        'year1': None,
+        'month1': None,
+        'day1': None,
+        'year2': None,
+        'month2': None,
+        'day2': None
+    }
+    match = Reld.match("__20261201")
+    assert match
+    assert match.groupdict() == \
+    {
+        'year0': None,
+        'month0': None,
+        'day0': None,
+        'year1': '2026',
+        'month1': '12',
+        'day1': '01',
+        'year2': None,
+        'month2': None,
+        'day2': None
+    }
+    match = Reld.match("20261201")
+    assert match
+    assert match.groupdict() == \
+    {
+        'year0': None,
+        'month0': None,
+        'day0': None,
+        'year1': None,
+        'month1': None,
+        'day1': None,
+        'year2': '2026',
+        'month2': '12',
+        'day2': '01'
+    }
+    match = Reld.match("05160621")
+    assert match
+    assert match.groupdict() == \
+    {
+        'year0': None,
+        'month0': None,
+        'day0': None,
+        'year1': None,
+        'month1': None,
+        'day1': None,
+        'year2': '0516',
+        'month2': '06',
+        'day2': '21'
+    }
+
+    assert not Reld.match("020261201")
+    assert not Reld.match("_20261201")
+    assert not Reld.match("2026-12-1")
+    assert not Reld.match("2026-1-01")
+    assert not Reld.match("26-12-01")
+    """Done Test"""
 
 
 def test_b64_conversions():
@@ -518,6 +592,7 @@ if __name__ == "__main__":
     test_klasify()
     test_extractvalues()
     test_iso8601()
+    test_legaldate_regex()
     test_b64_conversions()
     test_reatt()
     test_repath()

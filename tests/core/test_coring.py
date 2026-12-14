@@ -3,6 +3,7 @@
 tests.core.test_coring module
 
 """
+import datetime
 from dataclasses import dataclass, asdict, astuple
 import hashlib
 import json
@@ -26,7 +27,7 @@ from keri.kering import (EmptyMaterialError, RawMaterialError, ShortageError,
                          InvalidSoftError, InvalidCodeError, Version, Vrsn_1_0, Vrsn_2_0,
                          Protocols, Ilks, TraitDex, Kinds, versify)
 
-from keri.help import sceil, intToB64, codeB64ToB2, DTS_BASE_0, DTS_BASE_1
+from keri.help import sceil, intToB64, codeB64ToB2, DTS_BASE_0, DTS_BASE_1, Reld
 
 from keri.core import (Saids, Tholder, Seqner, NumDex, Number, Decimer, DecDex,
                        Dater, Bexter, Texter, TagDex, Tagger, Ilker, Traitor,
@@ -238,6 +239,7 @@ def test_matter_class():
         'ECDSA_384r1': '0Q',
         'ECDSA_521r1N': '0R',
         'ECDSA_521r1': '0S',
+        'LegalDate': '0T',
         'ECDSA_256k1N': '1AAA',
         'ECDSA_256k1': '1AAB',
         'Ed448N': '1AAC',
@@ -370,6 +372,7 @@ def test_matter_class():
         '0Q': 'ECDSA_384r1',
         '0R': 'ECDSA_521r1N',
         '0S': 'ECDSA_521r1',
+        '0T': 'LegalDate',
         '1AAA': 'ECDSA_256k1N',
         '1AAB': 'ECDSA_256k1',
         '1AAC': 'Ed448N',
@@ -516,6 +519,7 @@ def test_matter_class():
         '0Q': Sizage(hs=2, ss=0, xs=0, fs=68, ls=0),
         '0R': Sizage(hs=2, ss=0, xs=0, fs=92, ls=0),
         '0S': Sizage(hs=2, ss=0, xs=0, fs=92, ls=0),
+        '0T': Sizage(hs=2, ss=10, xs=0, fs=12, ls=0),
         '1AAA': Sizage(hs=4, ss=0, xs=0, fs=48, ls=0),
         '1AAB': Sizage(hs=4, ss=0, xs=0, fs=48, ls=0),
         '1AAC': Sizage(hs=4, ss=0, xs=0, fs=80, ls=0),
@@ -3961,7 +3965,8 @@ def test_dater():
     """
     Test Dater date time subclass of Matter
     """
-    dater = Dater()  # defaults to now
+    # test datetime stamps
+    dater = Dater()  # defaults to now as datetime stampe
     assert dater.code == MtrDex.DateTime
     assert len(dater.raw) == 24
     assert len(dater.qb64) == 36
@@ -4068,6 +4073,60 @@ def test_dater():
 
     assert dater1.datetime < dater2.datetime
     assert dater4.datetime > dater3.datetime
+
+    # Test Legal "Statutory" dates
+    dater = Dater(code=MtrDex.LegalDate)  # default is today
+    assert dater.ld == datetime.date.today().isoformat()
+
+    date0 = "2026-12-01"
+    dater = Dater(ld=date0)
+    assert dater.ld == date0
+    assert dater.ldb == date0.encode()
+    assert dater.date == datetime.date(2026, 12, 1)
+    assert dater.qb64 == '0T2026-12-01'
+    assert dater.qb2 == b'\xd1=\xb4\xdb\xaf\xb5\xdb\xed5'
+    assert dater.dts == '2026-12-01T00:00:00.000000+00:00'
+    assert dater.datetime == datetime.datetime(2026, 12, 1, 0, 0, tzinfo=datetime.timezone.utc)
+
+    date1 = "__20261201"
+    dateical1 = "20261201"
+
+    dater = Dater(ld=date1)
+    assert dater.ld == dateical1
+    assert dater.ldb == dateical1.encode()
+    assert dater.date == datetime.date(2026, 12, 1)
+    assert dater.qb64 == '0T__20261201'
+    assert dater.qb2 == b'\xd1?\xff\xdbM\xba\xd7m5'
+    assert dater.dts == '2026-12-01T00:00:00.000000+00:00'
+    assert dater.datetime == datetime.datetime(2026, 12, 1, 0, 0, tzinfo=datetime.timezone.utc)
+
+    dater = Dater(ld=dateical1)
+    assert dater.ld == dateical1
+    assert dater.ldb == dateical1.encode()
+    assert dater.date == datetime.date(2026, 12, 1)
+    assert dater.qb64 == '0T__20261201'
+    assert dater.qb2 == b'\xd1?\xff\xdbM\xba\xd7m5'
+    assert dater.dts == '2026-12-01T00:00:00.000000+00:00'
+    assert dater.datetime == datetime.datetime(2026, 12, 1, 0, 0, tzinfo=datetime.timezone.utc)
+
+    # Test mixed mode  dts to ld and ld to dts
+    dtsld = '2026-12-01T00:00:00.000000+00:00'  # zero time datetime
+
+    dater = Dater(dts=dtsld)
+    assert dater.code == MtrDex.DateTime
+    assert dater.dts == dtsld
+    assert dater.datetime == datetime.datetime(2026, 12, 1, 0, 0, tzinfo=datetime.timezone.utc)
+    assert dater.qb64 == '1AAG2026-12-01T00c00c00d000000p00c00'
+    assert dater.ld == date0
+    assert dater.date == datetime.date(2026, 12, 1)
+
+    dater = Dater(dts=dts1)  # non zero time datetime
+    assert dater.dts == dts1
+    assert dater.datetime == datetime.datetime(2020, 8, 22, 17, 50, 9, 988921, tzinfo=datetime.timezone.utc)
+    assert dater.qb64 == '1AAG2020-08-22T17c50c09d988921p00c00'
+    assert dater.ld == '2020-08-22'
+    assert dater.date == datetime.date(2020, 8, 22)
+
 
     """ Done Test """
 

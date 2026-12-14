@@ -38,7 +38,9 @@ VERRAWSIZE1 = 6  # hex characters in raw serialization size in version string
 # version string in JSON, CBOR, or MGPK field map serialization version 1
 VER1FULLSPAN = 17  # number of characters in full version string
 VER1TERM = b'_'
-VEREX1 = b'(?P<proto1>[A-Z]{4})(?P<major1>[0-9a-f])(?P<minor1>[0-9a-f])(?P<kind1>[A-Z]{4})(?P<size1>[0-9a-f]{6})_'
+VEREX1 = (b'(?P<proto1>[A-Z]{4})'
+          b'(?P<major1>[0-9a-f])(?P<minor1>[0-9a-f])'
+          b'(?P<kind1>[A-Z]{4})(?P<size1>[0-9a-f]{6})_')
 
 # version string in JSON, CBOR, or MGPK field map serialization version 2
 #VER2FULLSPAN = 16  # number of characters in full version string
