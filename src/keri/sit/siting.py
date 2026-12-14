@@ -426,7 +426,7 @@ class Siter:
                             span=part.span,
                             limb=part.limb)
         elif isinstance(part, HierPartLeaf):
-            full = HierFullLeaf(tab=Tagger(tag=Tabs.leaf),
+            full = HierFullLeaf(tab=Tagger(tag=Tabs.hleaf),
                                 tuid=Noncer(nonce=tuid),
                                 said=Noncer(nonce=""),
                                 span=part.span,
@@ -657,7 +657,7 @@ class Siter:
             # full provided as next proof part so branch broken
             return None  # bad proof
 
-        if child.tab.tag == Tabs.leaf:  # child is leaf not node
+        if child.tab.tag in (Tabs.leaf, Tabs.hleaf):  # child is leaf not node
             if not kind:  # exclusion get last as target leaf
                 if not proof:  # missing last so bad proof
                     return None
@@ -871,7 +871,7 @@ class Siter:
                                limb=partage.part.limb)
 
         elif isinstance(partage.part, HierLeafage):
-            full = HierFullLeaf(tab=Tagger(tag=Tabs.leaf),
+            full = HierFullLeaf(tab=Tagger(tag=Tabs.hleaf),
                                 tuid=self.tuider,
                                 said=partage.said,
                                 span=partage.part.span,
@@ -923,7 +923,7 @@ class Siter:
                             limb=partage.part.limb)
 
         elif isinstance(partage.part, HierLeafage):
-            part = HierPartLeaf(tab=Tagger(tag=Tabs.pleaf),
+            part = HierPartLeaf(tab=Tagger(tag=Tabs.hpleaf),
                                 span=partage.part.span,
                                 limb=partage.part.limb,
                                 stem=partage.part.stem)
@@ -1012,7 +1012,7 @@ class Siter:
                                span=leafage.span,
                                limb=leafage.limb)
         elif isinstance(leafage, HierLeafage):
-            full = HierFullLeaf(tab=Tagger(tag=Tabs.leaf),
+            full = HierFullLeaf(tab=Tagger(tag=Tabs.hleaf),
                                tuid=self.tuider,
                                said=Noncer(nonce=""),
                                span=leafage.span,
