@@ -7,15 +7,17 @@ Registrar service support for managing Registries of ACDC state
 
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from hio.help import ogler
 
 from ..core import (BlindState, Blinder, BoundState, Diger, Infoage, Noncer,
-                    Number, SealSource, Tagger, Tabs, Treeage, messagize, reply)
+                    Number, Parser, SealSource, Tagger, Tabs, Treeage,
+                    messagize, reply)
 from ..kering import (ClosedError, ConfigurationError, Ilks, MisanchorError,
                       MissingAnchorError, ValidationError, Vrsn_2_0)
 from ..sit import Siter
+from ..sit.parting import Partage
 from . import messaging, regeventing
 from .registering import RegistryStore, openRegistry
 
@@ -74,6 +76,50 @@ class _BulkState:
     batches: dict[str, PublishedBatch]
 
 
+class _StagedSitStore:
+    """Keep Siter edits separate from the last committed StructSuber root."""
+
+    def __init__(self, base):
+        self.base = base
+        self.changed = {}
+        self.removed = set()
+
+    def get(self, keys):
+        key = self.base._tokey(keys)
+        if key in self.changed:
+            return self.base._des(self.changed[key])
+        return None if key in self.removed else self.base.get(keys)
+
+    def put(self, keys, val):
+        if self.get(keys) is not None:
+            return False
+        return self.pin(keys, val)
+
+    def pin(self, keys, val):
+        key = self.base._tokey(keys)
+        self.changed[key] = self.base._ser(val)
+        self.removed.discard(key)
+        return True
+
+    def rem(self, keys):
+        if self.get(keys) is None:
+            return False
+        key = self.base._tokey(keys)
+        self.changed.pop(key, None)
+        self.removed.add(key)
+        return True
+
+    def getTopItemIter(self, keys=b''):
+        prefix = self.base._tokey(keys, topive=True) if keys else b''
+        for parts, value in self.base.getTopItemIter(keys=keys):
+            key = self.base._tokey(parts)
+            if key not in self.removed and key not in self.changed:
+                yield parts, value
+        for key, value in self.changed.items():
+            if key.startswith(prefix):
+                yield self.base._tokeys(key), self.base._des(value)
+
+
 class Regery:
     """Local manager for V2 ACDC blindable state registries."""
 
@@ -101,7 +147,7 @@ class Regery:
                                                                   temp=temp,
                                                                   web=web)
         self.store = RegistryStore(self.baser)
-        # SIT state belongs to this process until Siter has durable storage.
+        # Committed SIT parts live on disk; staged edits stay separate.
         self._bulkStates = {}
         self._bulkPending = {}
         self.sitStates = {}
@@ -110,6 +156,7 @@ class Regery:
         self.names = {}
         if self.store.opened:
             self.loadRegistries()
+            self.loadPublished()
 
     def makeRegistry(self, name, prefix, **kwa):
         """Create, stage, and register a new local V2 registry.
@@ -171,6 +218,91 @@ class Regery:
                 self.regs[reg.regk] = reg
             self.names[name] = reg
 
+    def loadPublished(self):
+        """Restore finalized batch views and committed SITs from storage."""
+        byMaster = {}
+        for (master, update), stream in self.baser.bstr.getTopItemIter():
+            raw = bytearray(stream.encode())
+            parsed = Parser(version=Vrsn_2_0).parse(
+                ims=raw, framed=False, processive=False)
+            if len(parsed) != 1 or raw or len(parsed[0].tabs) != 1:
+                raise ConfigurationError("published SIT batch evidence is incomplete")
+            tabs = parsed[0].tabs[0]
+            rip = self.store.event(master)
+            event = self.store.event(update)
+            if (rip is None or event is None or len(tabs) < 2 or
+                    not isinstance(tabs[0], Treeage) or
+                    any(not isinstance(tab, Infoage) for tab in tabs[1:])):
+                raise ConfigurationError("published SIT batch evidence is incomplete")
+            children = tuple(self.store.event(tab.info.qb64)
+                             for tab in tabs[1:])
+            if any(child is None for child in children):
+                raise ConfigurationError("published SIT child event is missing")
+            batch = PublishedBatch(rip=rip, event=event, children=children,
+                                   stream=stream.encode())
+            byMaster.setdefault(master, []).append(batch)
+
+        seenTuids = set()
+        for master, batches in byMaster.items():
+            state = None
+            publishedHeads = {}
+            published = {}
+            for batch in sorted(batches, key=lambda item: item.event.sn):
+                state = regeventing.ingestSitBatch(
+                    batch, db=self.hby.db, previous=state)
+                published[batch.event.said] = batch
+                publishedHeads[master] = batch.event.sn
+                for child in batch.children:
+                    regid = child.sad.get("rd") or child.said
+                    publishedHeads[regid] = child.sn
+                    path, included = state.tree.prove(
+                        info=Noncer(nonce=child.said), full=False)
+                    if included is not True:
+                        raise ConfigurationError("published SIT proof is missing")
+                    self.sitProofs[child.said] = regeventing.SitEventProof(
+                        path=tuple(path), master=batch.rip,
+                        updates=state.updates, blinder=state.blinder)
+            if state.tuid in seenTuids:
+                raise ConfigurationError("different masters share a SIT tree identifier")
+            seenTuids.add(state.tuid)
+            state.tree = self._committedSit(state.tuid, state.mainRoot)
+            if master in self.regs:
+                self._bulkStates[master] = _BulkState(
+                    tree=state.tree, head=state.head.said,
+                    publishedHeads=publishedHeads, batches=published)
+            else:
+                self.sitStates[master] = state
+
+        for (said,), record in self.store.proofRecords.getTopItemIter():
+            event = self.store.event(said)
+            master = self.store.event(record.master)
+            updates = tuple(self.store.event(update) for update in record.updates)
+            path = self.baser.spfs.get(keys=Diger(qb64=said))
+            if (event is None or master is None or not updates or
+                    any(update is None for update in updates) or not path):
+                raise ConfigurationError("selected SIT proof evidence is incomplete")
+            blinder = Blinder(clan=BoundState if record.bound else BlindState,
+                              qb64=record.blinder)
+            regeventing.vetSitProof(event, path, master=master,
+                                    updates=updates, blinder=blinder,
+                                    db=self.hby.db)
+            self.sitProofs[said] = regeventing.SitEventProof(
+                path=tuple(path), master=master, updates=updates,
+                blinder=blinder)
+
+    def _committedSit(self, tuid, root):
+        """Open the persisted SIT at the root authenticated by its master TEL."""
+        tree = Siter(tuid=tuid, code=Diger(qb64=root).code,
+                     store=self.baser.sits)
+        said = Diger(qb64=root)
+        node = tree.getNode(said)
+        if node is None or tree.sayNode(node).qb64 != root:
+            raise ConfigurationError("committed SIT root is missing or invalid")
+        if tree.root.said != said:
+            tree.remNode(tree.root.said)
+        tree.root = Partage(said, node)
+        return tree
+
     def registryByName(self, name):
         """Look up one managed registry by its local alias.
 
@@ -186,76 +318,88 @@ class Regery:
         """Verify a published batch and retain its child TEL and SIT evidence.
 
         The observer supplies independently verified issuer KEL events in
-        ``hby.db`` before calling this method. Both the accepted TEL heads and
-        the inclusion proofs remain usable by IPEX in this process.
+        ``hby.db`` before calling this method. Accepted TEL heads, the SIT,
+        and inclusion proofs survive reopening for IPEX verification. A child
+        previously followed through ``ingestSitTel`` may join the full batch
+        history when its accepted events agree with the published batches.
 
         Parameters:
             batch (PublishedBatch): one finalized master update, its children,
                 and the issuer-signed SIT disclosure stream.
 
         Returns:
-            SitBatchState: the observer's advanced in-memory master frontier.
+            SitBatchState: the observer's advanced committed master frontier.
         """
         master = batch.rip.said
+        if master in self.regs:
+            raise ConfigurationError("local master batches must use registrar finalization")
         previous = self.sitStates.get(master)
         for event in batch.children:
             regid = event.sad.get("rd") or event.said
-            known = previous.registries.get(regid) if previous is not None else None
-            head = self.store.headEvent(regid)
-            if known is None and head is not None:
-                raise ConfigurationError(
-                    f"observer child TEL differs from accepted SIT head: registry={regid}")
-            if known is not None and (head is None or head.said != known[1].said):
-                raise ConfigurationError(
-                    f"observer child TEL differs from accepted SIT head: registry={regid}")
             existing = self.store.seqEvent(regid, event.sn)
             if existing is not None and existing.said != event.said:
                 raise ConfigurationError(
                     f"published SIT child conflicts with accepted TEL: registry={regid} "
                     f"sn={event.sn} said={event.said}")
+            known = previous.registries.get(regid) if previous is not None else None
+            head = self.store.headEvent(regid)
+            if known is not None:
+                priorHead = self.store.seqEvent(regid, known[1].sn)
+                if (head is None or head.sn < known[1].sn or
+                        priorHead is None or priorHead.said != known[1].said):
+                    raise ConfigurationError(
+                        f"observer child TEL differs from accepted SIT head: registry={regid}")
+            # A selected TEL may lead the full SIT; its verified head must
+            # come from this master before the histories are reconciled.
+            if head is not None and (known is None or head.sn > known[1].sn):
+                proof = self.sitProofs.get(head.said)
+                if proof is None or proof.master.said != master:
+                    raise ConfigurationError(
+                        f"observer child TEL is not proven by this master: registry={regid}")
 
         if previous is not None:
-            priorHead = previous.head
-            priorRoot = previous.mainRoot
-            priorUpdates = previous.updates
-            priorBlinder = previous.blinder
-            priorRegistries = {}
-            for event in batch.children:
-                regid = event.sad.get("rd") or event.said
-                priorRegistries[regid] = previous.registries.get(regid)
+            # Validation edits a disposable overlay, leaving the published root intact.
+            stagedTree = Siter(
+                tuid=previous.tuid, code=previous.tree.code,
+                store=_StagedSitStore(self.baser.sits))
+            stagedTree.root = previous.tree.root
+            working = replace(previous, tree=stagedTree,
+                              registries=dict(previous.registries))
+        else:
+            working = None
 
-        state = regeventing.ingestSitBatch(batch, db=self.hby.db, previous=previous)
-        try:
-            proofs = {}
+        state = regeventing.ingestSitBatch(batch, db=self.hby.db, previous=working)
+        if previous is None:
+            if (any(other.tuid == state.tuid for other in self.sitStates.values()) or
+                    any(other.tree.tuid == state.tuid
+                        for other in self._bulkStates.values()) or
+                    any(pending[0].tuid == state.tuid
+                        for pending in self._bulkPending.values())):
+                raise ConfigurationError("different masters share a SIT tree identifier")
+            stagedTree = Siter(tuid=state.tuid, code=state.tree.code,
+                               store=_StagedSitStore(self.baser.sits))
             for event in batch.children:
-                path, included = state.tree.prove(info=Noncer(nonce=event.said),
-                                                   full=False)
-                if included is not True:
-                    raise MisanchorError("published SIT child has no inclusion proof")
-                proofs[event.said] = regeventing.SitEventProof(
-                    path=tuple(path), master=batch.rip, updates=state.updates,
-                    blinder=state.blinder)
+                stagedTree.insert(info=Noncer(nonce=event.said))
+            if stagedTree.root.said.qb64 != state.mainRoot:
+                raise MisanchorError("published SIT root changed during storage")
+            state.tree = stagedTree
 
-            self.store.acceptBatch(batch.children)
-        except Exception:
-            if previous is not None:
-                for event in reversed(batch.children):
-                    if previous.tree.delete(info=Noncer(nonce=event.said)) is None:
-                        raise ConfigurationError("cannot restore observer SIT after failed batch")
-                if previous.tree.root.said.qb64 != priorRoot:
-                    raise ConfigurationError("observer SIT root changed after failed batch")
-                previous.head = priorHead
-                previous.mainRoot = priorRoot
-                previous.updates = priorUpdates
-                previous.blinder = priorBlinder
-                for regid, head in priorRegistries.items():
-                    if head is None:
-                        previous.registries.pop(regid, None)
-                    else:
-                        previous.registries[regid] = head
-            raise
+        proofs = {}
+        for event in batch.children:
+            path, included = state.tree.prove(info=Noncer(nonce=event.said),
+                                               full=False)
+            if included is not True:
+                raise MisanchorError("published SIT child has no inclusion proof")
+            proofs[event.said] = regeventing.SitEventProof(
+                path=tuple(path), master=batch.rip, updates=state.updates,
+                blinder=state.blinder)
+
+        # Retain the verified master tree before accepting child TELs one by one.
+        self.store.acceptBatch((), published=batch, sitStore=state.tree.store)
+        state.tree = self._committedSit(state.tuid, state.mainRoot)
         self.sitStates[master] = state
         self.sitProofs.update(proofs)
+        self.store.acceptBatch(batch.children)
         return state
 
     def ingestSitTel(self, rip, updates, *, sitProofs):
@@ -278,12 +422,16 @@ class Regery:
             proofs[event.said] = proof
         if len({proof.master.said for proof in proofs.values()}) != 1:
             raise ValidationError("child TEL proofs must name one master registry")
+        priorProof = self.sitProofs.get(rip.said)
+        if (priorProof is not None and
+                priorProof.master.said != proofs[rip.said].master.said):
+            raise ConfigurationError("selected child TEL changes its SIT master")
 
         record = regeventing.vet(rip, updates, db=self.hby.db, sitProofs=proofs)
         head = self.store.headEvent(rip.said)
         if head is not None and head.sn > record.sn:
             raise ConfigurationError("selected child TEL is older than its accepted head")
-        self.store.acceptBatch(events)
+        self.store.acceptBatch(events, proofs=proofs)
         self.sitProofs.update(proofs)
         return record
 
@@ -659,8 +807,8 @@ class Registrar:
     def publishedSitProof(self, master, eventSaid):
         """Return an inclusion proof for one published child TEL event.
 
-        The proof is held in memory and can be paired with ``publishedTel``
-        when an observer follows only one child registry.
+        The proof is restored from the finalized batch on reopening and can
+        be paired with ``publishedTel`` for a selected child registry.
         """
         master = self._registry(master)
         if self.rgy.regs.get(master.regk) is not master:
@@ -688,7 +836,7 @@ class Registrar:
             bytes | None: signed reply with the master blinder and SIT leaf
                 attachments, or ``None`` if the batch is not published. Child
                 TEL event bodies are retrieved separately with
-                ``publishedTel``. Published streams are held in memory.
+                ``publishedTel``. Published streams survive reopening.
 
         Raises:
             ConfigurationError: if the master is not managed by this registrar.
@@ -769,9 +917,9 @@ class Registrar:
     def stageBulk(self, master, events, *, tuid=None):
         """Prepare one batch without changing the published TEL view.
 
-        Insert child event SAIDs into the batch and updated SITs, then stage a
-        master ``bup`` binding the batch root. The updated SIT advances now;
-        the new roots and child events remain unpublished until ``finalizeBulk``.
+        Insert child event SAIDs into the batch SIT and an isolated main SIT,
+        then stage a master ``bup`` binding the batch root. The committed SIT
+        stays at its prior root until ``finalizeBulk``.
 
         Parameters:
             master (Registry | str): anchored master registry, key, or alias.
@@ -816,8 +964,18 @@ class Registrar:
                                   Noncer(nonce=tuid).qb64 != prior.tree.tuider.qb64):
             raise ConfigurationError("bulk batch does not follow the master SIT head or TUID")
         tuid = prior.tree.tuider.qb64 if prior else Noncer(nonce=tuid).qb64
+        if prior is None:
+            if (any(state.tree.tuid == tuid for state in self.rgy._bulkStates.values()) or
+                    any(state.tuid == tuid for state in self.rgy.sitStates.values())):
+                raise ConfigurationError("different masters share a SIT tree identifier")
+            if any(pending[0].tuid == tuid for pending in self.rgy._bulkPending.values()):
+                raise ConfigurationError("different masters share a SIT tree identifier")
         updateTree = Siter(tuid=tuid)
-        mainTree = prior.tree if prior else Siter(tuid=tuid)
+        # A pending batch reads committed parts but holds its edits off disk.
+        mainTree = Siter(tuid=tuid,
+                         store=_StagedSitStore(self.rgy.baser.sits))
+        if prior is not None:
+            mainTree.root = prior.tree.root
 
         # Walk child TEL order, allowing consecutive updates in one batch.
         pending = {}
@@ -864,25 +1022,13 @@ class Registrar:
         # The master binds this update's root. Its BoundState also binds the
         # main tree root after inserting these leaves.
         updateRoot = updateTree.root.said.qb64
-        oldMainRoot = mainTree.root.said.qb64
-        inserted = []
-        try:
-            for event in events:
-                said = event.said
-                if mainTree.insert(info=Noncer(nonce=said)) is None:
-                    raise ValidationError("bulk batch repeats a SIT leaf")
-                inserted.append(said)
-            mainRoot = mainTree.root.said.qb64
-            blindkwa = dict(bound=True, bsn=0, bd=mainRoot) if prior else {}
-            blinder, update = master._eventer._blind(
-                target=updateRoot, state="updated" if prior else "created", **blindkwa)
-        except Exception:
-            for said in reversed(inserted):
-                if mainTree.delete(info=Noncer(nonce=said)) is None:
-                    raise ConfigurationError("cannot restore the updated SIT after a failed batch")
-            if mainTree.root.said.qb64 != oldMainRoot:
-                raise ConfigurationError("updated SIT root changed after a failed batch")
-            raise
+        for event in events:
+            if mainTree.insert(info=Noncer(nonce=event.said)) is None:
+                raise ValidationError("bulk batch repeats a SIT leaf")
+        mainRoot = mainTree.root.said.qb64
+        blindkwa = dict(bound=True, bsn=0, bd=mainRoot) if prior else {}
+        blinder, update = master._eventer._blind(
+            target=updateRoot, state="updated" if prior else "created", **blindkwa)
         seal = dict(i=master.regk, s=update.sad["n"], d=update.said)
         batch = BulkBatch(master=master, event=update, blinder=blinder,
                           children=events, updateRoot=updateRoot,
@@ -896,8 +1042,8 @@ class Registrar:
 
         Recreate only this batch's SIT from its leaves, verify its root and
         master blinder, and require the issuer's KEL seal before accepting the
-        master and child TEL events. The main SIT was updated by ``stageBulk``.
-        Only then advance the published TEL heads and retain the signed reply.
+        master and child TEL events. Persist the staged main SIT parts and the
+        signed publication record.
 
         Parameters:
             batch (BulkBatch): batch returned by ``stageBulk`` in this process,
@@ -1016,11 +1162,15 @@ class Registrar:
         for event in batch.children:
             publishedHeads[event.sad.get("rd") or event.said] = event.sn
         batches = dict(prior.batches) if prior else {}
-        batches[batch.event.said] = PublishedBatch(
+        published = PublishedBatch(
             rip=rip, event=batch.event, children=batch.children,
             stream=bytes(stream))
+        self.rgy.store.acceptBatch((), published=published,
+                                   sitStore=mainTree.store)
+        batches[batch.event.said] = published
         self.rgy._bulkStates[master.regk] = _BulkState(
-            tree=mainTree, head=batch.event.said,
+            tree=self.rgy._committedSit(batch.tuid, batch.mainRoot),
+            head=batch.event.said,
             publishedHeads=publishedHeads, batches=batches)
         self.rgy.sitProofs.update(sitProofs)
         del self.rgy._bulkPending[master.regk]

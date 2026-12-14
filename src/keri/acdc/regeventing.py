@@ -627,6 +627,7 @@ def vet(rip, updates=None, *, db, acdc=None, blinder=None, sources=None,
 
     chain = [ripper]
     sit = sitProofs.get(ripper.said)
+    sitMaster = sit.master.said if sit is not None else None
     if sit is not None:
         if sit.master.sad['i'] != issuer:
             raise MisregistryError("SIT master has a different child registry issuer")
@@ -661,6 +662,9 @@ def vet(rip, updates=None, *, db, acdc=None, blinder=None, sources=None,
         for serder in unique:  # every event must anchor before any concludes
             sit = sitProofs.get(serder.said)
             if sit is not None:
+                if sitMaster is not None and sit.master.said != sitMaster:
+                    raise MisregistryError("child TEL proofs name different SIT masters")
+                sitMaster = sit.master.said
                 if sit.master.sad['i'] != issuer:
                     raise MisregistryError("SIT master has a different child registry issuer")
                 vetSitProof(serder, sit.path, master=sit.master,
@@ -1069,11 +1073,12 @@ def vetSitProof(event, proof, *, master, updates, blinder, db):
         _validateUpdate(child, regid=child.sad['rd'])
 
     # The first update's root is also the main tree root.
-    if blinder.clan is BlindState and record.state == 'created':
+    if (record.sn == 1 and blinder.clan is BlindState and
+            record.state == 'created'):
         mainRoot = record.acdc
     # Later updates disclose the cumulative main tree root separately.
-    elif (blinder.clan is BoundState and record.state == 'updated' and
-          blinder.bsn == 0):
+    elif (record.sn > 1 and blinder.clan is BoundState and
+          record.state == 'updated' and blinder.bsn == 0):
         mainRoot = blinder.bd
     else:
         raise ValidationError("master disclosure is not a SIT root update")

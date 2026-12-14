@@ -1490,7 +1490,7 @@ class IpexHandler:
         return proofs
 
     def _registryEvidence(self, regk):
-        """Load one complete accepted TEL chain from the injected store."""
+        """Load an accepted TEL chain consistent with any verified master SIT."""
         # Registry verification requires an injected local Regery.
         if self.rgy is None:
             return None
@@ -1502,6 +1502,19 @@ class IpexHandler:
         # Missing either of them mean the local TEL chain is incomplete.
         if rip is None or head is None:
             raise MissingChainError(f"missing local TEL evidence for registry {regk}")
+
+        # A verified SIT may know a newer child event than the local TEL
+        for state in self.rgy.sitStates.values():
+            known = state.registries.get(regk)
+            if known is None:
+                continue
+            expected = known[1]
+            if head.sn < expected.sn:
+                raise MissingChainError(
+                    f"local TEL for registry {regk} is behind its verified SIT head")
+            if head.sn == expected.sn and head.said != expected.said:
+                raise MisregistryError(
+                    f"local TEL for registry {regk} conflicts with its verified SIT head")
 
         # Rebuild the contiguous accepted update chain in sequence order.
         updates = []
@@ -1532,6 +1545,8 @@ class IpexHandler:
             if awaitProof:
                 raise MissingIssuerRegistryProofError(str(ex)) from ex
             raise
+        except MisregistryError:
+            return None
         if evidence is None:
             return None
 

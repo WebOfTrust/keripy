@@ -10,7 +10,7 @@ import os
 
 from ..core import Diger, Number, Saider, SerderACDC
 from ..db import (LMDBer, B64OnIoSetSuber, CatCesrSuber, CesrOnSuber,
-                  CesrSuber, SerderSuber)
+                  CesrSuber, SerderSuber, StructSuber, Suber, TabStructSuber)
 
 
 class RegBaser(LMDBer):
@@ -69,6 +69,16 @@ class RegBaser(LMDBer):
             More than one value per effective DB key is allowed in insertion
             order without dupsort.
 
+        .bstr retains finalized signed SIT batch streams, keyed by master
+            SAID and master update SAID.
+
+        .spfs retains compact SIT proof TABs for selectively followed children.
+            Key: child event SAID. Companion references are in .sprs, opened
+            by RegistryStore.
+
+        .sits holds committed SIT nodes and leaves. Siter keys each part by
+            TUID, tag, and SAID.
+
     """
 
     TailDirPath = os.path.join("keri", "acdc", "reg")
@@ -110,5 +120,8 @@ class RegBaser(LMDBer):
         self.heads = CesrSuber(db=self, subkey='heds.', klas=Saider)
         self.maes = B64OnIoSetSuber(db=self, subkey='maes.')
         self.ooes = B64OnIoSetSuber(db=self, subkey='ooes.')
+        self.bstr = Suber(db=self, subkey='bstr.')
+        self.spfs = TabStructSuber(db=self, subkey='spfs.')
+        self.sits = StructSuber(db=self, subkey='sits.')
 
         return self.opened
