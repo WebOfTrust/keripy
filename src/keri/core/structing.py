@@ -233,6 +233,32 @@ Leafage Fields:
 """
 Leafage = namedtuple("Leafage", "span limb")
 
+"""HierLeafage Doc String
+A HierLeafage instance holds the per leaf fields for hierarchical SIT trees
+where values use the appropriate encoding depending on context.
+For computation each field value is a Matter instance that enables convenient
+access to the corresponding raw value of each instance.
+For compact in memory storage each field value is serialized as the corresponding
+.qb2 value of each instance.
+For archival (disk) storage the field values are serialized as the corresponding
+.qb64 value of each instance
+
+HierLeafage Fields:
+    span is Number instance encoding 2 byte int of number of MSbits in leaf limb
+             always 256 == MaxSpan
+    limb is Noncer instance encoding the 256 bits (big endian) of potential
+        child forks to leaf. All 256 bits are meaningful but for any leaf attached
+        to a given node only the MS node span+1 are used to address that leaf
+        The limb digest is computed on leaf infos said which said is bound to
+        actual leaf info. The info said algo may differ from the tree wide algo
+        used to compute node and leaf saids.
+    stem is Noncer instance ecoding the said of root node of the hierarchically
+        subordinate SIT stree attached at this leaf
+
+
+"""
+HierLeafage = namedtuple("HierLeafage", "span limb stem")
+
 # Following are saided namedtuples (with one or more saidive fields)
 
 """BlindState Doc String
@@ -337,15 +363,17 @@ TypedStucts '-d'  and  BigTypedStucts: str = '--d'
 Tabs (tab names and tab (tag) values denoting each TAB):
 node = 'nod' means FullNode for SIT algorithm full node  (all fields for said)
 leaf = 'lea' means FullLeaf for SIT algorithm full leaf (all fields for said)
+hleaf = 'hfl' means HierFullLeaf for SIT algorithm full leaf (all fields for said)
 proof = 'prf' means Proofage for SIT algorithm proof header
 tree = 'tre' means Treeage for SIT algorithm tree header
 pnode = 'pnd' means PartNode for SIT algorithm part node (per node fields)
 pleaf = 'plf' means PartLeaf for SIT algorithm part leaf (per leaf fields)
+hpleaf = 'hpl' means HierPartLeaf for SIT algorithm hier part leaf (per leaf fields)
 info = 'ifo'  means Inforage for SIT algorithm info said bound to leaf limb
 """
-Tabage = namedtuple("Tabage", "node leaf proof tree pnode pleaf info")
-Tabs = Tabage(node='nod', leaf="lea", proof="prf", tree="tre",
-              pnode='pnd', pleaf='plf', info='ifo')
+Tabage = namedtuple("Tabage", "node leaf hleaf proof tree pnode pleaf hpleaf info")
+Tabs = Tabage(node='nod', leaf="lea", hleaf= "hfl", proof="prf", tree="tre",
+              pnode='pnd', pleaf='plf', hpleaf='hpl', info='ifo')
 
 
 """Tabbed Structs (TypedAttributeBlocks) Doc String
@@ -418,7 +446,7 @@ class FullNode(namedtuple("FullNode", "tab tuid said span limb left right")):
 class FullLeaf(namedtuple("FullLeaf", "tab tuid said span limb")):
     """FullLeaf is a namedtuple subclass for SIT leaves but with additional
     class fields and properties. It provides a full set of fields for a SIT leaf,
-    (per part type, per tree, and per node). It also provides class fields
+    (per part type, per tree, and per leaf). It also provides class fields
     used to compute the node's SAID. Instance field values are Matter instances.
     The 'said' field is computed using the .qb64 property of each instance
 
@@ -443,9 +471,9 @@ class FullLeaf(namedtuple("FullLeaf", "tab tuid said span limb")):
             This default is a CESR encoded crypto strength 16 byte (128 bit) value.
             Because it is CESR encoded other namespacing information can be included
             in a bigger tuid value as long as it includes at least 128 bits of entropy
-        said (Noncer): instance digesting FullNode content using SAID protocol
+        said (Noncer): instance digesting FullLeaf content using SAID protocol
             said filled with dummy values for digest then replaced with computed SAID
-            saided data = tab+tuid+saiddummy+span+limb+left+right
+            saided data = tab+tuid+saiddummy+span+limb
         span (Number): instance encoding 2 byte int of number of MSbits in leaf limb
             always 256 == MaxSpan
         limb (Noncer): instance encoding of 256 bit branch path to leaf with MSbits
@@ -459,6 +487,75 @@ class FullLeaf(namedtuple("FullLeaf", "tab tuid said span limb")):
 
     Equivalent but without class fields and properties of:
     FullLeaf = namedtuple("FullLeaf", "tab tuid said span limb")
+    """
+
+    __slots__ = ()  # not per instance dict
+    Saidive = True  # class field compute SAIDs for saidive fields from Saids
+    Saids = dict(said=DigDex.Blake3_256)  # class field saidive fields/codes
+    Dummy = "#"  # class field dummy character to compute SAIDs
+
+    @property
+    def _saidive(self):
+        """Gets value of class field .Saidive"""
+        return self.Saidive
+
+    @property
+    def _saids(self):
+        """Gets copy of value of class field .Saids"""
+        return dict(self.Saids)
+
+    @property
+    def _dummy(self):
+        """Gets value of class field .Dummy"""
+        return self.Dummy
+
+
+class HierFullLeaf(namedtuple("HierFullLeaf", "tab tuid said span limb stem")):
+    """HierFullLeaf is a namedtuple subclass for hierarchical SIT leaves but
+    with additional class fields and properties. It provides a full set of fields
+    for a hierarchical SIT leaf, (per part type, per tree, and per leaf).
+    It also provides class fields used to compute the node's SAID.
+    Instance field values are Matter instances.
+    The 'said' field is computed using the .qb64 property of each instance
+
+    Per part type fields: tab
+    Per tree fields: tuid
+    Per leaf fields: said, span, limb, stem
+
+   Class Fields::
+        Saidive (bool): True means compute said usind said fields given by Saids
+        Saids (dict):  labels are said field labels, values are digest codes used
+                       to compute saided fields. Overrides base class here.
+        Dummy (str): char used to calculate SAIDs
+
+    Properties::
+        _saidive (bool): gets value of .Saidive
+        _saids (dict): gets copy of value of .Saids
+        _dummy (str): get value of .Dummy
+
+    Fields::
+        tab (Tagger): Tabs.leaf value for leaf tab tag
+        tuid (Noncer): instance encoding the Tree Unique IDentifier.
+            This default is a CESR encoded crypto strength 16 byte (128 bit) value.
+            Because it is CESR encoded other namespacing information can be included
+            in a bigger tuid value as long as it includes at least 128 bits of entropy
+        said (Noncer): instance digesting HierFullLeaf content using SAID protocol
+            said filled with dummy values for digest then replaced with computed SAID
+            saided data = tab+tuid+saiddummy+span+limb+stem
+        span (Number): instance encoding 2 byte int of number of MSbits in leaf limb
+            always 256 == MaxSpan
+        limb (Noncer): instance encoding of 256 bit branch path to leaf with MSbits
+            always 256 == MaxSpan
+            limb calculated on leaf info said using tree specific digest code so
+            limb inhabits same hash space as all other parts of tree.
+            Leaf info said may use different digest algo from tree wide digest algo.
+            Because limb makes secure committment to leaf info there is no security
+            need to store leaf info said per leaf. It may be stored in separate
+            field map indexed by limb for convenience.
+        stem (Noncer): instance encoding said of stem, root said of hier sub tree
+
+    Equivalent but without class fields and properties of:
+    HierFullLeaf = namedtuple("HierFullLeaf", "tab tuid said span limb stem")
     """
 
     __slots__ = ()  # not per instance dict
@@ -589,6 +686,32 @@ PartLeaf Fields:
         used to compute node and leaf saids.
 """
 PartLeaf = namedtuple("PartLeaf", "tab span limb")
+
+"""HierPartLeaf Doc String
+A HierPartLeaf instance is a tabbed stuct (tab clan) that holds the per leaf fields
+for hierachical SIT tree leaf where values use the appropriate encoding depending
+on context. This is the tabbed clan (TypedStruct) version of HierLeafage.
+
+For computation each field value is a Matter instance that enables convenient
+access to the corresponding raw value of each instance.
+For compact in memory storage each field value is serialized as the corresponding
+.qb2 value of each instance.
+For archival (disk) storage the field values are serialized as the corresponding
+.qb64 value of each instance
+
+PartLeaf Fields:
+    tab (Tagger): Tabs.pleaf value for tab tag
+    span is Number instance encoding 2 byte int of number of MSbits in leaf limb
+             always 256 == MaxSpan
+    limb is Noncer instance encoding the 256 bits (big endian) of potential
+        child forks to leaf. All 256 bits are meaningful but for any leaf attached
+        to a given node only the MS node span+1 are used to address that leaf
+        The limb digest is computed on leaf infos said which said is bound to
+        actual leaf info. The info said algo may differ from the tree wide algo
+        used to compute node and leaf saids.
+    stem (Noncer): instance encoding said of stem, root said of hier sub tree
+"""
+HierPartLeaf = namedtuple("HierPartLeaf", "tab span limb stem")
 
 
 """Infoage Doc String
@@ -826,6 +949,7 @@ class OtherClanDom(IceMapDom):
     FirstSeen: type[NamedTuple] = FirstSeen  # FirstSeen class reference (f,dt)
     Nodage: type[NamedTuple] = Nodage  # Nodage class reference (span, limb, left, right)
     Leafage: type[NamedTuple] = Leafage  # Leafage class reference (span, limb)
+    HierLeafage: type[NamedTuple] = HierLeafage  # HierLeafage class reference (span, limb, stem)
 
     def __iter__(self):
         return iter(astuple(self))  # enables value not key inclusion test with "in"
@@ -854,6 +978,9 @@ class OtherCastDom(IceMapDom):
                                 right=Castage(Noncer, 'nonce'))  # Nodage instance
     Leafage: NamedTuple = Leafage(span=Castage(Number, 'numh'),
                                   limb=Castage(Noncer, 'nonce'))  # Leafage instance
+    HierLeafage: NamedTuple = HierLeafage(span=Castage(Number, 'numh'),
+                                          limb=Castage(Noncer, 'nonce'),
+                                          stem=Castage(Noncer, 'nonce'))  # HierLeafage instance
 
     def __iter__(self):
         return iter(astuple(self))  # enables value not key inclusion test with "in"
@@ -877,10 +1004,12 @@ class TabClanDom(IceMapDom):
     """
     FullNode: type[NamedTuple] = FullNode  # FullNode class reference (tab, tuid, said, span, limb, left, right)
     FullLeaf: type[NamedTuple] = FullLeaf  # FullLeaf class reference (tab, tuid, said, span, limb)
+    HierFullLeaf: type[NamedTuple] = HierFullLeaf  # FullLeaf class reference (tab, tuid, said, span, limb, stem)
     Proofage: type[NamedTuple] = Proofage  # Proofage class reference (tab, tuid, root, kind)
     Treeage: type[NamedTuple] = Treeage  # Treeage class reference (tab, tuid, root)
     PartNode: type[NamedTuple] = PartNode  # PartNode class reference (tab, span, limb, left, right)
     PartLeaf: type[NamedTuple] = PartLeaf  # PartTree class reference (tab, span, limb)
+    HierPartLeaf: type[NamedTuple] = HierPartLeaf  # HierPartTree class reference (tab, span, limb, stem)
     Infoage: type[NamedTuple] = Infoage  # Infoage class reference (tab, info)
 
     def __iter__(self):
@@ -916,6 +1045,12 @@ class TabCastDom(IceMapDom):
                                     said=Castage(Noncer, 'nonce'),
                                     span=Castage(Number, 'numh'),
                                     limb=Castage(Noncer, 'nonce'))  # FullLeaf instance
+    HierFullLeaf: NamedTuple = HierFullLeaf(tab=Castage(Tagger, 'tag'),
+                                    tuid=Castage(Noncer, 'nonce'),
+                                    said=Castage(Noncer, 'nonce'),
+                                    span=Castage(Number, 'numh'),
+                                    limb=Castage(Noncer, 'nonce'),
+                                    stem=Castage(Noncer, 'nonce'))  # HierFullLeaf instance
     Proofage: NamedTuple = Proofage(tab=Castage(Tagger, 'tag'),
                                     tuid=Castage(Noncer, 'nonce'),
                                     root=Castage(Noncer, 'nonce'),
@@ -930,7 +1065,11 @@ class TabCastDom(IceMapDom):
                                     right=Castage(Noncer, 'nonce'))  # PartNode instance
     PartLeaf: NamedTuple = PartLeaf(tab=Castage(Tagger, 'tag'),
                                     span=Castage(Number, 'numh'),
-                                    limb=Castage(Noncer, 'nonce'))  # PartNode instance
+                                    limb=Castage(Noncer, 'nonce'))  # PartLeaf instance
+    HierPartLeaf: NamedTuple = HierPartLeaf(tab=Castage(Tagger, 'tag'),
+                                            span=Castage(Number, 'numh'),
+                                            limb=Castage(Noncer, 'nonce'),
+                                            stem=Castage(Noncer, 'nonce'))  # HierPartLeaf instance
     Infoage: NamedTuple = Infoage(tab=Castage(Tagger, 'tag'),
                                   info=Castage(Noncer, 'nonce'))  # Infoage instance
 
@@ -944,20 +1083,24 @@ TCastDom = TabCastDom()  # create instance
 TabClanToCodens = dict()
 TabClanToCodens[TClanDom.FullNode.__name__] = Codens.TypedStructs
 TabClanToCodens[TClanDom.FullLeaf.__name__] = Codens.TypedStructs
+TabClanToCodens[TClanDom.HierFullLeaf.__name__] = Codens.TypedStructs
 TabClanToCodens[TClanDom.Proofage.__name__] = Codens.TypedStructs
 TabClanToCodens[TClanDom.Treeage.__name__] = Codens.TypedStructs
 TabClanToCodens[TClanDom.PartNode.__name__] = Codens.TypedStructs
 TabClanToCodens[TClanDom.PartLeaf.__name__] = Codens.TypedStructs
+TabClanToCodens[TClanDom.HierPartLeaf.__name__] = Codens.TypedStructs
 TabClanToCodens[TClanDom.Infoage.__name__] = Codens.TypedStructs
 
 # two way maps of tabs to clan names and clan name to tab for tabbed namedtuples
 TabToClans = dict()
 TabToClans[Tabs.node] = TClanDom.FullNode.__name__
 TabToClans[Tabs.leaf] = TClanDom.FullLeaf.__name__
+TabToClans[Tabs.hleaf] = TClanDom.HierFullLeaf.__name__
 TabToClans[Tabs.proof] = TClanDom.Proofage.__name__
 TabToClans[Tabs.tree] = TClanDom.Treeage.__name__
 TabToClans[Tabs.pnode] = TClanDom.PartNode.__name__
 TabToClans[Tabs.pleaf] = TClanDom.PartLeaf.__name__
+TabToClans[Tabs.hpleaf] = TClanDom.HierPartLeaf.__name__
 TabToClans[Tabs.info] = TClanDom.Infoage.__name__
 
 ClanToTabs = { val: key for key, val in TabToClans.items()}  # invert dict
@@ -990,12 +1133,15 @@ class AllClanDom(IceMapDom):
     FirstSeen: type[NamedTuple] = FirstSeen  # FirstSeen class reference (f,dt)
     Nodage: type[NamedTuple] = Nodage  # Nodage class reference (span, limb, left, right)
     Leafage: type[NamedTuple] = Leafage  # Leafage class reference (span, limb)
+    HierLeafage: type[NamedTuple] = HierLeafage  # HierLeafage class reference (span, limb,stem)
     FullNode: type[NamedTuple] = FullNode  # FullNode class reference (tab, tuid, said, span, limb, left, right)
     FullLeaf: type[NamedTuple] = FullLeaf  # FullLeaf class reference (tab, tuid, said, span, limb)
+    HierFullLeaf: type[NamedTuple] = HierFullLeaf  # FullLeaf class reference (tab, tuid, said, span, limb, stem)
     Proofage: type[NamedTuple] = Proofage  # Proofage class reference (tab, tuid, root, kind)
     Treeage: type[NamedTuple] = Treeage  # Treeage class reference (tab, tuid, root)
     PartNode: type[NamedTuple] = PartNode  # PartNode class reference (tab, span, limb, left, right)
     PartLeaf: type[NamedTuple] = PartLeaf  # PartLeaf class reference (tab, span, limb)
+    HierPartLeaf: type[NamedTuple] = HierPartLeaf  # HierPartLeaf class reference (tab, span, limb, stem)
     Infoage: type[NamedTuple] = Infoage  # Infoage class reference (tab, info)
 
     def __iter__(self):
@@ -1055,6 +1201,9 @@ class AllCastDom(IceMapDom):
                                 right=Castage(Noncer, 'nonce'))  # Nodage instance
     Leafage: NamedTuple = Leafage(span=Castage(Number, 'numh'),
                                   limb=Castage(Noncer, 'nonce'))  # Leafage instance
+    HierLeafage: NamedTuple = HierLeafage(span=Castage(Number, 'numh'),
+                                          limb=Castage(Noncer, 'nonce'),
+                                          stem=Castage(Noncer, 'nonce'))  # HierLeafage instance
     FullNode: NamedTuple = FullNode(tab=Castage(Tagger, 'tag'),
                                     tuid=Castage(Noncer, 'nonce'),
                                     said=Castage(Noncer, 'nonce'),
@@ -1067,6 +1216,12 @@ class AllCastDom(IceMapDom):
                                     said=Castage(Noncer, 'nonce'),
                                     span=Castage(Number, 'numh'),
                                     limb=Castage(Noncer, 'nonce'))  # FullLeaf instance
+    HierFullLeaf: NamedTuple = HierFullLeaf(tab=Castage(Tagger, 'tag'),
+                                    tuid=Castage(Noncer, 'nonce'),
+                                    said=Castage(Noncer, 'nonce'),
+                                    span=Castage(Number, 'numh'),
+                                    limb=Castage(Noncer, 'nonce'),
+                                    stem=Castage(Noncer, 'nonce'))  # HierFullLeaf instance
     Proofage: NamedTuple = Proofage(tab=Castage(Tagger, 'tag'),
                                     tuid=Castage(Noncer, 'nonce'),
                                     root=Castage(Noncer, 'nonce'),
@@ -1082,6 +1237,10 @@ class AllCastDom(IceMapDom):
     PartLeaf: NamedTuple = PartLeaf(tab=Castage(Tagger, 'tag'),
                                     span=Castage(Number, 'numh'),
                                     limb=Castage(Noncer, 'nonce'))  # PartLeaf instance
+    HierPartLeaf: NamedTuple = HierPartLeaf(tab=Castage(Tagger, 'tag'),
+                                    span=Castage(Number, 'numh'),
+                                    limb=Castage(Noncer, 'nonce'),
+                                    stem=Castage(Noncer, 'nonce'))  # HierPartLeaf instance
     Infoage: NamedTuple = Infoage(tab=Castage(Tagger, 'tag'),
                                   info=Castage(Noncer, 'nonce'))  # Infoage instance
 

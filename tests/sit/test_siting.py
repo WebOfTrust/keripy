@@ -11,9 +11,11 @@ from collections import deque
 import pytest
 from keri import Versionage
 from keri.core import (Number, DigDex, Diger, NonceDex, Noncer, Tagger, Structor,
-                       Tabage, Tabs, FullNode, FullLeaf, Nodage,  Leafage,
-                       Proofage, Treeage, PartNode, PartLeaf, Infoage)
-from keri.sit import (Version, MaxSpan, MaxSpanBytes, Partage, Siter)
+                       Truther, Tabage, Tabs, Nodage,  Leafage, HierLeafage,
+                       Proofage, Treeage, FullNode, FullLeaf, HierFullLeaf,
+                       PartNode, PartLeaf, HierPartLeaf, Infoage)
+from keri.sit import (Version, MaxSpan, MaxSpanBytes, Partage, Siter, Store)
+
 
 from keri.db import (StructSuber, TabStructSuber, openLMDB, LMDBer)
 
@@ -33,10 +35,12 @@ def test_siting_siter_class():
     {
         'node': 'nod',
         'leaf': 'lea',
+        'hleaf': 'hfl',
         'proof': 'prf',
         'tree': 'tre',
         'pnode': 'pnd',
         'pleaf': 'plf',
+        'hpleaf': 'hpl',
         'info': 'ifo'
     }
 
@@ -1824,8 +1828,8 @@ def test_prove_verify():
     key = 'info_0002'
     proof, kind = siter.prove(infoers[key])
     assert kind
-    assert len(proof) == 6
-    assert proof[0].said.qb64 == siter.root.said.qb64  # top is root
+    assert len(proof) == 7
+    assert proof[1].said.qb64 == siter.root.said.qb64  # top is root
     assert proof[-1].said.qb64 == leaves[key].said.qb64  # bottom is leaf from infoer
 
     assert Siter.verify(proof, kind)  # root and leaf default extract from proof
@@ -1835,8 +1839,8 @@ def test_prove_verify():
     key = 'info_0007'
     proof, kind = siter.prove(infoers[key])
     assert kind
-    assert len(proof) == 5
-    assert proof[0].said.qb64 == siter.root.said.qb64  # top is root
+    assert len(proof) == 6
+    assert proof[1].said.qb64 == siter.root.said.qb64  # top is root
     assert proof[-1].said.qb64 == leaves[key].said.qb64  # bottom is leaf from infoer
 
     assert Siter.verify(proof, kind)  # root and leaf default extract from proof
@@ -1850,29 +1854,29 @@ def test_prove_verify():
     badnode = Siter.saidify(badnode, code=badnode.said.code)
     badproof = list(proof)
     badproof[1] = badnode
-    newroot = proof[0]._replace(right=badnode.said)
+    newroot = proof[1]._replace(right=badnode.said)
     newroot = Siter.saidify(newroot, code=newroot.said.code)
-    badproof[0] = newroot
+    badproof[1] = newroot
     assert badnode.said.qb64 == newroot.right.qb64
     assert Siter.verify(badproof, kind) is None
 
     # test bad proof by giving root invalid span
-    badroot = proof[0]._replace(span=Number(num=1))
+    badroot = proof[1]._replace(span=Number(num=1))
     badroot = Siter.saidify(badroot, code=badroot.said.code)
     badproof = list(proof)
-    badproof[0] = badroot
+    badproof[1] = badroot
     assert Siter.verify(badproof, kind) is None
 
     # test bad proof by giving node different tuid than tree wide
     badtuid = Noncer(nonce='0ACYoKAqao8qDdnlFVrYCiic')
-    badnode = proof[1]
+    badnode = proof[2]
     badnode = badnode._replace(tuid=badtuid)
     badnode = Siter.saidify(badnode, code=badnode.said.code)
     badproof = list(proof)
-    badproof[1] = badnode
-    newroot = proof[0]._replace(right=badnode.said)
+    badproof[2] = badnode
+    newroot = proof[1]._replace(right=badnode.said)
     newroot = Siter.saidify(newroot, code=newroot.said.code)
-    badproof[0] = newroot
+    badproof[1] = newroot
     assert badnode.tuid.qb64 != newroot.tuid.qb64
     assert Siter.verify(badproof, kind) is None
 
@@ -1881,43 +1885,43 @@ def test_prove_verify():
     assert DigDex.Blake2b_256 != badnode.said.code
     badnode = Siter.saidify(badnode, code=DigDex.Blake2b_256)
     badproof = list(proof)
-    badproof[1] = badnode
-    newroot = proof[0]._replace(right=badnode.said)
+    badproof[2] = badnode
+    newroot = proof[1]._replace(right=badnode.said)
     newroot = Siter.saidify(newroot, code=newroot.said.code)
-    badproof[0] = newroot
+    badproof[1] = newroot
     assert badnode.said.code != newroot.said.code
     assert Siter.verify(badproof, kind) is None
 
     # test bad proof by giving node different limb digest code than tree wide
-    badnode = proof[1]
+    badnode = proof[2]
     assert DigDex.Blake2b_256 != badnode.limb.code
     limber = Noncer(num=badnode.limb.num, code=DigDex.Blake2b_256)
     badnode = badnode._replace(limb=limber)
     badnode = Siter.saidify(badnode, code=badnode.said.code)
     badproof = list(proof)
-    badproof[1] = badnode
-    newroot = proof[0]._replace(right=badnode.said)
+    badproof[2] = badnode
+    newroot = proof[1]._replace(right=badnode.said)
     newroot = Siter.saidify(newroot, code=newroot.said.code)
-    badproof[0] = newroot
+    badproof[1] = newroot
     assert badnode.said.code == newroot.said.code
     assert badnode.limb.code != newroot.said.code
     assert Siter.verify(badproof, kind) is None
 
     # test bad proof by giving leaf different said digest code than tree wide
-    badleaf = proof[3]  # last is leaf
+    badleaf = proof[4]  # last is leaf
     assert DigDex.Blake2b_256 != badleaf.said.code
     badleaf = Siter.saidify(badleaf, code=DigDex.Blake2b_256)
     badproof = list(proof)
-    badproof[3] = badleaf
-    node = proof[2]._replace(right=badleaf.said)
+    badproof[4] = badleaf
+    node = proof[3]._replace(right=badleaf.said)
+    node = Siter.saidify(node, code=node.said.code)
+    badproof[3] = node
+    node = proof[2]._replace(right=node.said)
     node = Siter.saidify(node, code=node.said.code)
     badproof[2] = node
-    node = proof[1]._replace(right=node.said)
-    node = Siter.saidify(node, code=node.said.code)
-    badproof[1] = node
-    root = proof[0]._replace(right=node.said)
+    root = proof[1]._replace(right=node.said)
     root = Siter.saidify(root, code=root.said.code)
-    badproof[0] = root
+    badproof[1] = root
     assert badleaf.said.code != root.said.code
     assert Siter.verify(badproof, kind) is None
 
@@ -1929,7 +1933,7 @@ def test_prove_verify():
     badleaf = Siter.saidify(badleaf, code=badleaf.said.code)
     badproof = list(proof)
     badproof[len(proof)-1] = badleaf
-    root = proof[0]
+    root = proof[1]
     assert badleaf.said.code == root.said.code
     assert badleaf.limb.code != root.said.code
     assert Siter.verify(badproof, kind) is None
@@ -1953,8 +1957,8 @@ def test_prove_verify():
     key = 'info_000d'
     proof, kind = siter.prove(infoers[key])
     assert kind
-    assert len(proof) == 5
-    assert proof[0].said.qb64 == siter.root.said.qb64  # top is root
+    assert len(proof) == 6
+    assert proof[1].said.qb64 == siter.root.said.qb64  # top is root
     assert proof[-1].said.qb64 == leaves[key].said.qb64  # bottom is leaf from infoer
 
     assert Siter.verify(proof, kind)  # root and leaf default extract from proof
@@ -1974,8 +1978,8 @@ def test_prove_verify():
     leaf = siter.leafFromInfoer(infoer)
     proof, kind = siter.prove(infoer)
     assert not kind
-    assert proof[0].said.qb64 == siter.root.said.qb64
-    assert len(proof) == 5  # bottom + target when exclusion
+    assert proof[1].said.qb64 == siter.root.said.qb64
+    assert len(proof) == 6  # bottom + target when exclusion
     assert proof[-1].said.qb64 == leaf.said.qb64  # exclusion so last is target
     assert proof[-2].said.qb64 != leaf.said.qb64  # different said bottom
 
@@ -2002,8 +2006,8 @@ def test_prove_verify():
     siter = Siter(tuid=tuid, code=code)  # create Siter with known tuid and code
     proof, kind = siter.prove(infoer)
     assert not kind
-    assert proof[0].said.qb64 == siter.root.said.qb64
-    assert len(proof) == 2  # so root + target  when exclusion
+    assert proof[1].said.qb64 == siter.root.said.qb64
+    assert len(proof) == 3  # so root + target  when exclusion
     assert proof[-1].said.qb64 == leaf.said.qb64  # exclusion so last is target
     assert proof[-2].said.qb64 != leaf.said.qb64  # different said root at bottom
 
@@ -2016,8 +2020,8 @@ def test_prove_verify():
     leaf = siter.leafFromInfoer(infoer)
     proof, kind = siter.prove(infoer)
     assert not kind
-    assert proof[0].said.qb64 == siter.root.said.qb64
-    assert len(proof) == 3  # so root plus target  when exclusion
+    assert proof[1].said.qb64 == siter.root.said.qb64
+    assert len(proof) == 4  # so root plus target  when exclusion
     assert proof[-1].said.qb64 == leaf.said.qb64  # exclusion so last is target
     assert proof[-2].said.qb64 != leaf.said.qb64  # different said root at bottom
     assert siter.cntLeaf() == 1
@@ -2030,8 +2034,8 @@ def test_prove_verify():
     leaf = siter.leafFromInfoer(infoer)
     proof, kind = siter.prove(infoer)
     assert not kind
-    assert proof[0].said.qb64 == siter.root.said.qb64
-    assert len(proof) == 3  # so root plus node plus target  when exclusion
+    assert proof[1].said.qb64 == siter.root.said.qb64
+    assert len(proof) == 4  # so root plus node plus target  when exclusion
     assert proof[-1].said.qb64 == leaf.said.qb64  # exclusion so last is target
     assert proof[-2].said.qb64 != leaf.said.qb64  # different said root at bottom
     assert siter.cntLeaf() == 1
@@ -2047,8 +2051,8 @@ def test_prove_verify():
     leaf = siter.leafFromInfoer(infoer)
     proof, kind = siter.prove(infoer)
     assert not kind
-    assert proof[0].said.qb64 == siter.root.said.qb64
-    assert len(proof) == 3  # so root when exclusion
+    assert proof[1].said.qb64 == siter.root.said.qb64
+    assert len(proof) == 4  # so root when exclusion
     assert proof[-1].said.qb64 == leaf.said.qb64  # exclusion so last is target
     assert proof[-2].said.qb64 != leaf.said.qb64  # different said root at bottom
     assert siter.cntLeaf() == 2
@@ -2061,8 +2065,8 @@ def test_prove_verify():
     proof, kind = siter.prove(infoer)
     leaf = siter.leafFromInfoer(infoer)
     assert not kind
-    assert proof[0].said.qb64 == siter.root.said.qb64
-    assert len(proof) == 3  # so root when exclusion
+    assert proof[1].said.qb64 == siter.root.said.qb64
+    assert len(proof) == 4  # so root when exclusion
     assert proof[-1].said.qb64 == leaf.said.qb64  # exclusion so last is target
     assert proof[-2].said.qb64 != leaf.said.qb64  # different said root at bottom
     assert siter.cntLeaf() == 2
@@ -2114,8 +2118,8 @@ def test_prove_verify():
     key = '00100000'
     proof, kind = siter.prove(leaf=leafers[key])
     assert kind
-    assert len(proof) == 4
-    assert proof[0].said.qb64 == siter.root.said.qb64  # top is root
+    assert len(proof) == 5
+    assert proof[1].said.qb64 == siter.root.said.qb64  # top is root
     assert proof[-1].said.qb64 == leaves[key].said.qb64  # bottom is leaf
 
     assert Siter.verify(proof, kind)
@@ -2125,8 +2129,8 @@ def test_prove_verify():
     key = '10000000'
     proof, kind = siter.prove(leaf=leafers[key])
     assert kind
-    assert len(proof) == 5
-    assert proof[0].said.qb64 == siter.root.said.qb64  # top is root
+    assert len(proof) == 6
+    assert proof[1].said.qb64 == siter.root.said.qb64  # top is root
     assert proof[-1].said.qb64 == leaves[key].said.qb64  # bottom is leaf
 
     assert Siter.verify(proof, kind)
@@ -2136,8 +2140,8 @@ def test_prove_verify():
     key = '00010000'
     proof, kind = siter.prove(leaf=leafers[key])
     assert not kind
-    assert len(proof) == 4
-    assert proof[0].said.qb64 == siter.root.said.qb64  # top is root
+    assert len(proof) == 5
+    assert proof[1].said.qb64 == siter.root.said.qb64  # top is root
     assert proof[-1].said.qb64 == leaves[key].said.qb64  # exclusion last is leaf
     assert proof[-2].said.qb64 != leaf.said.qb64  # different said of bottom
 
@@ -2306,7 +2310,7 @@ def test_struct_suber_store():
 
 
 def test_tab_struct_suber_store():
-    """Test Siter with persistant store TagStructSuber
+    """Test Siter with persistant store TabStructSuber
     For proofs and tree leaf sets
     """
     code = DigDex.Blake3_256
@@ -2478,6 +2482,224 @@ def test_tab_struct_suber_store():
     """Done Test"""
 
 
+def test_hier_siters():
+    """Test hierarchical siters"""
+    code = DigDex.Blake3_256
+
+    # create shared store
+    store = Store()
+
+    # create tuids 1 for each siter
+    #Noncer(nonce=None).qb64 to make tuid
+    tuids = \
+    [
+        '0ACiicCYoKAqao8qDdnlFVrY',
+        '0ADwgF-5GhxTBQUv9cIIhl89',
+        '0AAWrf1yuYl74kcl6WAuoiyL',
+        '0AD721sRJDzWRqOu2KRVYlpV',
+    ]
+
+    # create base siters from tuids with known tuid and code
+    basesiters = [Siter(tuid=tuid, code=code, store=store) for tuid in tuids]
+
+    count = 4  # leafs per tree
+    for s, siter in enumerate(basesiters):
+        infoers = [Noncer(ser=f"Siter{s}_Info{i}".encode(), code=code) for i in range(count)]
+        for infoer in infoers:
+            assert siter.insert(info=infoer)
+        assert siter.cntLeaf() == count
+
+    # create top siter
+    tuid = '0ADwcJSfDSq2j4lLMtLqFDxc'
+    topsiter = Siter(tuid=tuid, code=code, store=store)
+
+    # make stemmer and leafers
+    topcount = len(basesiters)
+    stemmers = [siter.root.said for siter in basesiters]
+    leafers = [Noncer(num=(i << 254), code=code) for i in range(topcount)]
+
+    show = [(leafer.numh, stemmer.qb64) for leafer, stemmer in zip(leafers, stemmers)]
+    show == \
+    [
+        ('0', 'EG_rjAftQQASHaZ7dMIYc8ZJQj-mtUx1pYsD-NRkPv7B'),
+        ('4000000000000000000000000000000000000000000000000000000000000000',
+         'ENfAsGcLeSJTzk0BpxWIQZqvXLzRQguwVEWq-bAnu1L2'),
+        ('8000000000000000000000000000000000000000000000000000000000000000',
+         'ECkDt18TcH4g64RZtRxJD0hFSNaDvJ73uLIIODTmQmfp'),
+        ('c000000000000000000000000000000000000000000000000000000000000000',
+         'EFglFUq4th-PYaMkCuZYHfAy4Fa6ULtp8uOZ62sl8XTk')
+    ]
+
+    for leaf, stem in zip(leafers, stemmers):
+        assert topsiter.insert(leaf=leaf, stem=stem)
+
+    assert topsiter.cntLeaf() == topcount
+    leaves = topsiter.shake(full=False)
+    show = [Structor(data=leaf).crew for leaf in leaves]
+    assert show == \
+    [
+        Treeage(tab='tre', tuid='0ADwcJSfDSq2j4lLMtLqFDxc', root='ENAqKmKWwzp91XsgWMY3QMS-6DRLFq2pQpxPQpTM5qMM'),
+        HierPartLeaf(tab='hpl',
+                     span='100',
+                     limb='EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                     stem='EG_rjAftQQASHaZ7dMIYc8ZJQj-mtUx1pYsD-NRkPv7B'),
+        HierPartLeaf(tab='hpl',
+                     span='100',
+                     limb='EEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                     stem='ENfAsGcLeSJTzk0BpxWIQZqvXLzRQguwVEWq-bAnu1L2'),
+        HierPartLeaf(tab='hpl',
+                     span='100',
+                     limb='EIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                     stem='ECkDt18TcH4g64RZtRxJD0hFSNaDvJ73uLIIODTmQmfp'),
+        HierPartLeaf(tab='hpl',
+                     span='100',
+                     limb='EMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                     stem='EFglFUq4th-PYaMkCuZYHfAy4Fa6ULtp8uOZ62sl8XTk')
+    ]
+
+
+    proof0, kind0 = topsiter.prove(leaf=leafers[1], stem=stemmers[1], full=True)
+    assert proof0
+    assert kind0
+    show = [Structor(data=part).crew for part in proof0]
+    assert show == \
+    [
+        Proofage(tab='prf',
+                 tuid='0ADwcJSfDSq2j4lLMtLqFDxc',
+                 root='ENAqKmKWwzp91XsgWMY3QMS-6DRLFq2pQpxPQpTM5qMM',
+                 kind=True),
+        FullNode(tab='nod',
+                 tuid='0ADwcJSfDSq2j4lLMtLqFDxc',
+                 said='ENAqKmKWwzp91XsgWMY3QMS-6DRLFq2pQpxPQpTM5qMM',
+                 span='0',
+                 limb='EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                 left='EHGVodm0HpIa2g32r_JhCXHhT2mPPWIHDdAjklGzqw9U',
+                 right='ECV-kThOvZr8b6mB9iRDnnc0pFhXXq2Wykv5Y35Ph4sU'),
+        FullNode(tab='nod',
+                 tuid='0ADwcJSfDSq2j4lLMtLqFDxc',
+                 said='EHGVodm0HpIa2g32r_JhCXHhT2mPPWIHDdAjklGzqw9U',
+                 span='1',
+                 limb='EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                 left='EFSE7uonQbzyLClD-Gb4DeovYepgm-QhtQ6f0zKfvaAm',
+                 right='EKXtn3JCVph1erNX2go_LZIewlgUxMB_0HDWW7C3twbB'),
+        HierFullLeaf(tab='hfl',
+                     tuid='0ADwcJSfDSq2j4lLMtLqFDxc',
+                     said='EKXtn3JCVph1erNX2go_LZIewlgUxMB_0HDWW7C3twbB',
+                     span='100',
+                     limb='EEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                     stem='ENfAsGcLeSJTzk0BpxWIQZqvXLzRQguwVEWq-bAnu1L2')
+    ]
+
+    assert Siter.verify(proof0, kind=kind0)
+
+    proof1, kind1 = topsiter.prove(leaf=leafers[0], stem=stemmers[0], full=False)
+    assert proof1
+    assert kind1
+    show = [Structor(data=part).crew for part in proof1]
+    assert show == \
+    [
+        Proofage(tab='prf',
+                 tuid='0ADwcJSfDSq2j4lLMtLqFDxc',
+                 root='ENAqKmKWwzp91XsgWMY3QMS-6DRLFq2pQpxPQpTM5qMM',
+                 kind=True),
+        PartNode(tab='pnd',
+                 span='0',
+                 limb='EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                 left='EHGVodm0HpIa2g32r_JhCXHhT2mPPWIHDdAjklGzqw9U',
+                 right='ECV-kThOvZr8b6mB9iRDnnc0pFhXXq2Wykv5Y35Ph4sU'),
+        PartNode(tab='pnd',
+                 span='1',
+                 limb='EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                 left='EFSE7uonQbzyLClD-Gb4DeovYepgm-QhtQ6f0zKfvaAm',
+                 right='EKXtn3JCVph1erNX2go_LZIewlgUxMB_0HDWW7C3twbB'),
+        HierPartLeaf(tab='hpl',
+                     span='100',
+                     limb='EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                     stem='EG_rjAftQQASHaZ7dMIYc8ZJQj-mtUx1pYsD-NRkPv7B')
+    ]
+
+    assert Siter.verify(proof1, kind=kind1)
+
+    assert topsiter.delete(leaf=leafers[0], stem=stemmers[0])
+
+    proof2, kind2 = topsiter.prove(leaf=leafers[0], stem=stemmers[0], full=False)
+    assert proof2
+    assert kind2 == False
+    show = [Structor(data=part).crew for part in proof2]
+    [
+        Proofage(tab='prf',
+                 tuid='0ADwcJSfDSq2j4lLMtLqFDxc',
+                 root='ED1oNK6X4_qwIpYnGjMGOFhZ8qBc13kENF2XsI65VM9t',
+                 kind=False),
+        PartNode(tab='pnd',
+                 span='0',
+                 limb='EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                 left='EKXtn3JCVph1erNX2go_LZIewlgUxMB_0HDWW7C3twbB',
+                 right='ECV-kThOvZr8b6mB9iRDnnc0pFhXXq2Wykv5Y35Ph4sU'),
+        HierPartLeaf(tab='hpl',
+                     span='100',
+                     limb='EEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                     stem='ENfAsGcLeSJTzk0BpxWIQZqvXLzRQguwVEWq-bAnu1L2'),
+        HierPartLeaf(tab='hpl',
+                     span='100',
+                     limb='EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                     stem='EG_rjAftQQASHaZ7dMIYc8ZJQj-mtUx1pYsD-NRkPv7B')
+    ]
+
+
+
+    assert Siter.verify(proof2, kind=kind2)
+
+    # now test storing proofs in TabStructSuber
+    with openLMDB() as db:
+        assert isinstance(db, LMDBer)
+        assert db.name == "test"
+        assert db.opened
+
+        # now make a place to store proofs and trees as leaf sets
+        tabsuber = TabStructSuber(db=db, subkey='pofs.')
+        assert isinstance(tabsuber, TabStructSuber)
+        assert not tabsuber.sdb.flags()["dupsort"]
+        assert tabsuber.cnt() == 0
+
+        # store proof0
+        proof0qb64 = [Structor(data=part).qb64 for part in proof0]
+        # (proof tree tuid, proof tab, proof tree root, proof kind, proven leaf limb)
+        proofkeys = (proof0[0].tuid, proof0[0].tab, proof0[0].root, proof0[0].kind, proof0[-1].limb)
+        assert tabsuber.put(proofkeys, proof0)
+        assert tabsuber.cnt() == 1
+        rproof = tabsuber.get(proofkeys)  # roundtrip of proof
+        rproof0qb64 = [Structor(data=part).qb64 for part in rproof]
+        assert rproof0qb64 == proof0qb64
+
+        # store proof1
+        proof1qb64 = [Structor(data=part).qb64 for part in proof1]
+        # (proof tree tuid, proof tab, proof tree root, proof kind, proven leaf limb)
+        proofkeys = (proof1[0].tuid, proof1[0].tab, proof1[0].root, proof1[0].kind, proof1[-1].limb)
+        assert tabsuber.put(proofkeys, proof1)
+        assert tabsuber.cnt() == 2
+        rproof = tabsuber.get(proofkeys)  # roundtrip of proof
+        rproof1qb64 = [Structor(data=part).qb64 for part in rproof]
+        assert rproof1qb64 == proof1qb64
+
+        # store proof2
+        proof2qb64 = [Structor(data=part).qb64 for part in proof2]
+        # (proof tree tuid, proof tab, proof tree root, proof kind, proven leaf limb)
+        proofkeys = (proof2[0].tuid, proof2[0].tab, proof2[0].root, proof2[0].kind, proof2[-1].limb)
+        assert tabsuber.put(proofkeys, proof2)
+        assert tabsuber.cnt() == 3
+        rproof = tabsuber.get(proofkeys)  # roundtrip of proof
+        rproof2qb64 = [Structor(data=part).qb64 for part in rproof]
+        assert rproof2qb64 == proof2qb64
+
+
+    assert not os.path.exists(db.path)
+    assert not db.opened
+
+
+    """Done Test"""
+
+
 if __name__ == "__main__":
     test_siting_siter_class()
     test_siter_basic()
@@ -2489,3 +2711,4 @@ if __name__ == "__main__":
     test_prove_verify()
     test_struct_suber_store()
     test_tab_struct_suber_store()
+    test_hier_siters()

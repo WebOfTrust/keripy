@@ -12,8 +12,9 @@ from collections import deque
 from .. import Versionage, InvalidCodeError
 from ..help import isNamedtuple
 from ..core import (MtrDex, DigDex, Noncer, Tagger, Number, Truther, Structor,
-                    Tabs, FullNode, FullLeaf, Nodage, Leafage, Proofage, Treeage,
-                    PartNode, PartLeaf, Infoage)
+                    Tabs, Nodage, Leafage, HierLeafage, Proofage, Treeage,
+                    FullNode, FullLeaf, HierFullLeaf,
+                    PartNode, PartLeaf, HierPartLeaf, Infoage)
 
 from ..db.subing import StructSuber
 from .parting import Partage
@@ -394,16 +395,18 @@ class Siter:
 
     @staticmethod
     def fullize(part, tuid, code):
-        """Populates and saidifys an appropriate FullNode or FullLeaf derived
-        from part where part is respectively a PartNode or PartLeaf
+        """Populates and saidifys an appropriate FullNode, FullLeaf, or HierFullLeaf
+        derived from part where part is respectively a PartNode, PartLeaf, or
+        HierPartLeaf
 
         Returns::
-            full (FullNode|FullLeaf): instance where said is computed
+            full (FullNode|FullLeaf|HierFullLeaf): instance where said is computed
                     from full tabbed namedtuple (typed attribute block) as derived
                     from part with code
 
         Parameters::
-            part (PartNode|PartLeaf): instance with Matter instance field values
+            part (PartNode|PartLeaf|HierPartLeaf): instance with Matter instance
+                                                   field values
             tuid (str): qb64 of tree wide tuid
             code (str): tree wide digest code for computing said digest
         """
@@ -422,6 +425,13 @@ class Siter:
                             said=Noncer(nonce=""),
                             span=part.span,
                             limb=part.limb)
+        elif isinstance(part, HierPartLeaf):
+            full = HierFullLeaf(tab=Tagger(tag=Tabs.hleaf),
+                                tuid=Noncer(nonce=tuid),
+                                said=Noncer(nonce=""),
+                                span=part.span,
+                                limb=part.limb,
+                                stem=part.stem)
 
         else:
             raise ValueError(f"Unrecognized {part=} class")
@@ -438,8 +448,8 @@ class Siter:
                                  False if proof does not verify as kind for leaf
                                  None if problem with proof verification
         Parameters::
-            proof (iterable[FullNode|FullLeaf|PartNode|PartLeaf|Proofage]): of
-                parts of branch (full or not) from  root down to bottom.
+            proof (iterable[FullNode|FullLeaf|HierFullLeaf|PartNode|PartLeaf|HierPartLeaf|Proofage]):
+                of parts of branch (full or not) from  root down to bottom.
                 first element of proof may be a Proofage that
                 provides tree wide tuid and digest code as well as proof kind
             kind (bool|None): of proof True means inclusion False meams exclusion
@@ -471,7 +481,10 @@ class Siter:
 
         FullNode = (tab, tuid, said, span, limb, left, right)
         FullLeaf = (tab, tuid, said, span, limb)
-
+        HierFullLeaf = (tab, tuid, said, span, limb, stem)
+        PartNode = (tab, span, limb, left, right)
+        PartLeaf = (tab, span, limb)
+        HierPartLeaf = (tab, span, limb, stem)
         """
         code = None
 
@@ -577,8 +590,8 @@ class Siter:
 
 
         Parameters::
-            proof (deque[FullNode|FullLeaf]): of parts of branch after
-                        node down to bottom with last part leaf target
+            proof (deque[FullNode|FullLeaf|HierFullLeaf|PartNode|PartLeaf|HierPartLeaf|Proofize]):
+                of parts of branch after node down to bottom with last part leaf target
             kind (bool): of proof True means inclusion False meams exclusion
             node (FullNode): current node
             leafer(Noncer): instance of target leaf said
@@ -588,6 +601,10 @@ class Siter:
 
         FullNode = (tab, tuid, said, span, limb, left, right)
         FullLeaf = (tab, tuid, said, span, limb)
+        HierFullLeaf = (tab, tuid, said, span, limb, stem)
+        PartNode = (tab, span, limb, left, right)
+        PartLeaf = (tab, span, limb)
+        HierPartLeaf = (tab, span, limb, stem)
         """
         # get childer on side of node that matches limb of leafer
         try:
@@ -626,7 +643,7 @@ class Siter:
         child = proof.popleft()
         if child.limb.code != code:
             return None  # mismatch limb code with tree wide code
-        if isinstance(child, (PartNode, PartLeaf)):
+        if isinstance(child, (PartNode, PartLeaf, HierPartLeaf)):
             child = Siter.fullize(part=child, tuid=tuid, code=code)  # computes said
         else:
             if child.tuid.qb64 != tuid:
@@ -640,7 +657,7 @@ class Siter:
             # full provided as next proof part so branch broken
             return None  # bad proof
 
-        if child.tab.tag == Tabs.leaf:  # child is leaf not node
+        if child.tab.tag in (Tabs.leaf, Tabs.hleaf):  # child is leaf not node
             if not kind:  # exclusion get last as target leaf
                 if not proof:  # missing last so bad proof
                     return None
@@ -648,7 +665,7 @@ class Siter:
                 if last.limb.code != code or last.limb.qb64 != leafer.qb64:
                     # last limb not tree wide code or not match target
                     return None  # bad proof
-                if isinstance(last, (PartNode, PartLeaf)):
+                if isinstance(last, (PartNode, PartLeaf, HierPartLeaf)):
                     last = Siter.fullize(part=last, tuid=tuid, code=code)  # computes said
                 else:
                     if last.tuid.qb64 != tuid:
@@ -686,7 +703,7 @@ class Siter:
                     if last.limb.code != code or last.limb.qb64 != leafer.qb64:
                         # last limb not tree wide code or not match target
                         return None  # bad proof
-                    if isinstance(last, (PartNode, PartLeaf)):
+                    if isinstance(last, (PartNode, PartLeaf, HierPartLeaf)):
                         last = Siter.fullize(part=last, tuid=tuid, code=code)  # computes said
                     else:
                         if last.tuid.qb64 != tuid:
@@ -820,11 +837,12 @@ class Siter:
 
 
     def fullify(self, partage, sayit=False):
-        """Populates and saidifys an appropriate FullNode or FullLeaf derived
-        from partage as determined by type of part in partage, Nodage or Leafage.
+        """Populates and saidifys an appropriate FullNode, FullLeaf, or HierFullLeaf
+        derived from partage as determined by type of part in partage, Nodage,
+        Leafage, or HierLeafage.
 
         Returns::
-            full (FullNode|FullLeaf): instance where said is computed
+            full (FullNode|FullLeaf|HierFullNode): instance where said is computed
                     from full tabbed namedtuple (typed attribute block) as derived
                     from partage and supplemented with tree fields from .self.
 
@@ -852,6 +870,14 @@ class Siter:
                                span=partage.part.span,
                                limb=partage.part.limb)
 
+        elif isinstance(partage.part, HierLeafage):
+            full = HierFullLeaf(tab=Tagger(tag=Tabs.hleaf),
+                                tuid=self.tuider,
+                                said=partage.said,
+                                span=partage.part.span,
+                                limb=partage.part.limb,
+                                stem=partage.part.stem)
+
         else:
             raise ValueError(f"Unrecognized {partage=} class")
 
@@ -862,16 +888,19 @@ class Siter:
 
 
     def partify(self, partage):
-        """Populates an appropriate PartNode or PartLeaf derived
-        from partage as determined by type of part in partage, Nodage or Leafage.
-        The main distinction of a PartNode from a nodage is the precense of the
-        tab field whose tag value when serialized enables a parser to detect
-        the part type as befitting a TypedStructs group of TABs (TypedAttributeBlockss)
+        """Populates an appropriate PartNode, PartLeaf, or HierPartLeaf derived
+        from partage as determined by type of part in partage, Nodage, Leafage,
+        or HierLeafage.
+        The main distinction of a PartNode, PartLeaf, or HierPartLeaf from a
+        Nodage, Leafage, or HierLeafage respextively is the precense of the
+        tab field in the former whose tag value when serialized enables a parser
+        to detect the part type as befitting a TypedStructs group of TABs
+        (TypedAttributeBlockss)
 
         Returns::
-            part (PartNode|PartLeaf): instance with appropriate tab tag field
-                    from part tabbed namedtuple (typed attribute block) as derived
-                    from partage
+            part (PartNode|PartLeaf|HierPartLeaf): instance with appropriate
+                    tab tag field from part TAB namedtuple
+                    (typed attribute block) as derived from partage
 
         Parameters::
             partage (Partage): instance with Matter instance field values
@@ -893,6 +922,12 @@ class Siter:
                             span=partage.part.span,
                             limb=partage.part.limb)
 
+        elif isinstance(partage.part, HierLeafage):
+            part = HierPartLeaf(tab=Tagger(tag=Tabs.hpleaf),
+                                span=partage.part.span,
+                                limb=partage.part.limb,
+                                stem=partage.part.stem)
+
         else:
             raise ValueError(f"Unrecognized {partage=}")
 
@@ -901,27 +936,27 @@ class Siter:
 
     def say(self, sayage):
         """Computes and returns said as Matter primitive of part given by sayage
-        (either nodage or leafage) where said is computed with a Saidage derived
+        (either Nodage, Leafage, or HierLeafage) where said is computed with
         from sayage supplemented with per tree and per part field values taken
         from .self (Siter instance).
 
         To 'say' is to 'hash' or to 'digest' the part.
 
         Returns::
-            saider (Diger): instance where said is computed from full
+            saider (Noncer): instance where said is computed from full
                             derived from sayage as supplemented with tree fields
 
         Parameters::
-            sayage (Nodage|Leafage): instance of nodage whose field values are Matter
-                             instances
+            sayage (Nodage|Leafage|HierLeafage): instance whose field values are
+                                                 Matter instances
 
         """
         if isinstance(sayage, Nodage):
             return self.sayNode(sayage)
-        elif isinstance(sayage, Leafage):
+        elif isinstance(sayage, (Leafage, HierLeafage)):
             return self.sayLeaf(sayage)
         else:
-            raise ValueError(f"Unrecognized {sayage=}")
+            raise TypeError(f"Unrecognized sayage type={type(sayage)}")
 
 
     def sayNode(self, nodage):
@@ -932,43 +967,60 @@ class Siter:
         To 'say' is to 'hash' or to 'digest' the node.
 
         Returns::
-            saider (Diger): instance where said is computed from FullNode
+            saider (Noncer): instance where said is computed from FullNode
                             derived from nodage as supplemented with tree fields
 
         Parameters::
-            nodage (Nodage): instance of nodage whose field values are Matter
-                             instances
+            nodage (Nodage): instance whose field values are Matter instances
         """
+        if not isinstance(nodage, Nodage):
+            raise TypeError(f"Unrecognized nodage type={type(nodage)}")
+
         full = FullNode(tab=Tagger(tag=Tabs.node),
-                           tuid=self.tuider,
-                           said=Noncer(nonce=""),
-                           span=nodage.span,
-                           limb=nodage.limb,
-                           left=nodage.left,
-                           right=nodage.right)
+                       tuid=self.tuider,
+                       said=Noncer(nonce=""),
+                       span=nodage.span,
+                       limb=nodage.limb,
+                       left=nodage.left,
+                       right=nodage.right)
+
         full = self.saidify(full, code=self.code)
         return full.said
 
 
     def sayLeaf(self, leafage):
         """Computes and returns said of leaf as Matter primitive where said is
-        computed with a FullLeaf derived from leafage supplemented with per
-        tree and per part field values taken from self (Siter instance)
+        computed with a FullLeaf, or HierFullLeaf derived from leafage
+        supplemented with per tree and per part field values taken from self
+        (Siter instance)
+
         To 'say' is to 'hash' or to 'digest' the leaf.
 
         Returns::
-            saider (Diger): instance where said is computed from FullLeaf
-                            derived from leafage as supplemented with tree fields
+            saider (Noncer): instance where said is computed from FullLeaf or
+                             HierFullLeaf derived from leafage as supplemented
+                             with tree wide fields
 
         Parameters::
-            leafage (Leafage): instance of leafage whose field values are Matter
+            leafage (Leafage|HierLeafage): instance whose field values are Matter
                              instances
         """
-        full = FullLeaf(tab=Tagger(tag=Tabs.leaf),
-                           tuid=self.tuider,
-                           said=Noncer(nonce=""),
-                           span=leafage.span,
-                           limb=leafage.limb)
+        if isinstance(leafage, Leafage):
+            full = FullLeaf(tab=Tagger(tag=Tabs.leaf),
+                               tuid=self.tuider,
+                               said=Noncer(nonce=""),
+                               span=leafage.span,
+                               limb=leafage.limb)
+        elif isinstance(leafage, HierLeafage):
+            full = HierFullLeaf(tab=Tagger(tag=Tabs.hleaf),
+                               tuid=self.tuider,
+                               said=Noncer(nonce=""),
+                               span=leafage.span,
+                               limb=leafage.limb,
+                               stem=leafage.stem)
+        else:
+            raise TypeError(f"Unrecognized leafage type={type(leafage)}")
+
         full = self.saidify(full, code=self.code)
         return full.said
 
@@ -980,6 +1032,9 @@ class Siter:
         Returns::
             result (bool):  True means said given by saider corresponds to leaf
                             False otherwise
+
+        Parameters::
+            saider (Noncer): instance encoding said of nodage
         """
         if (nodage := self.getNode(saider)) is not None:
             if (isinstance(nodage, Nodage) and
@@ -995,9 +1050,12 @@ class Siter:
         Returns::
             result (bool):  True means said given by saider corresponds to leaf
                             False otherwise
+
+        Parameters::
+            saider (Noncer): instance encoding said of leafage
         """
         if (leafage := self.getLeaf(saider)) is not None:
-            if (isinstance(leafage, Leafage) and
+            if (isinstance(leafage, (Leafage, HierLeafage)) and
                     leafage.span.num == MaxSpan):
                 return True
         return False
@@ -1021,7 +1079,7 @@ class Siter:
                                does not overwrite
 
         Parameters::
-            saider (Diger): instance encoding said of nodage
+            saider (Noncer): instance encoding said of nodage
             nodage (Nodage): instance whose field values are Matter instances
 
         """
@@ -1040,7 +1098,7 @@ class Siter:
         For archival on disk use .qb64 values.
 
         Parameters::
-            saider (Diger): instance encoding said of nodage
+            saider (Noncer): instance encoding said of nodage
             nodage (Nodage): instance whose field values are Matter instances
 
         """
@@ -1063,7 +1121,7 @@ class Siter:
                                   None when not found
 
         Parameters::
-            saider (Diger): instance encoding said of nodage
+            saider (Noncer): instance encoding said of nodage
 
         """
         return self.store.get((self.tuider, NodeTagger, saider))
@@ -1085,7 +1143,7 @@ class Siter:
                            False if no entry at saider in .store
 
         Parameters::
-            saider (Diger): instance encoding said of nodage
+            saider (Noncer): instance encoding said of nodage
 
         """
         return self.store.rem((self.tuider, NodeTagger, saider))
@@ -1143,9 +1201,9 @@ class Siter:
         """Puts leaf given by leafage into .store at said given by .saider
         Put is idempotent. If leaf already exists put does not overwrite it.
 
-        Abstract interface to .store storage of Leafage for each leaf indexed
-        by (tuid, leaf tag, said). Interface uses Matter instances for said and
-        Leafage field values that hide the underlying serialization used by
+        Abstract interface to .store storage of leafage for each leaf indexed
+        by (tuid, leaf tag, said). Interface uses Matter instances for saider and
+        leafage field values that hide the underlying serialization used by
         the storage.
 
         For in memory use compact .qb2 values.
@@ -1157,8 +1215,9 @@ class Siter:
                                does not overwrite
 
         Parameters::
-            saider (Diger): instance encoding said of leafage
-            leafage (Leafage): instance whose field values are Matter instances
+            saider (Noncer): instance encoding said of leafage
+            leafage (Leafage|HierLeafage): instance whose field values are
+                                           Matter instances
 
         """
         return self.store.put((self.tuider, LeafTagger, saider), leafage)
@@ -1168,17 +1227,18 @@ class Siter:
         """Pins leaf given by leafage into .store at said given by .saider
         Pin is not idempotent. If leaf already exists pin overwrites it.
 
-        Abstract interface to .store storage of Leafage for each leaf indexed
-        by is (tuid, leaf tag, said). Interface uses Matter instances for said
-        and Leafage field values that hide the underlying serialization used
-        by the storage.
+        Abstract interface to .store storage of leafage for each leaf indexed
+        by (tuid, leaf tag, said). Interface uses Matter instances for saider and
+        leafage field values that hide the underlying serialization used by
+        the storage.
 
         For in memory use compact .qb2 values.
         For archival on disk use .qb64 values.
 
         Parameters::
-            saider (Diger): instance encoding said of leafage
-            leafage (Leafage): instance whose field values are Matter instances
+            saider (Noncer): instance encoding said of leafage
+            leafage (Leafage|HierLeafage): instance whose field values are
+                                           Matter instances
 
         """
         return self.store.pin((self.tuider, LeafTagger, saider), leafage)
@@ -1187,20 +1247,20 @@ class Siter:
     def getLeaf(self, saider):
         """Gets leaf from .store at said given by saider.
 
-        Abstract interface to .store storage of Leafage for each leaf indexed
-        by is (tuid, leaf tag, said). Interface uses Matter instances for said
-        and Leafage field values that hide the underlying serialization used
-        by the storage.
+        Abstract interface to .store storage of leafage for each leaf indexed
+        by (tuid, leaf tag, said). Interface uses Matter instances for saider and
+        leafage field values that hide the underlying serialization used by
+        the storage.
 
         For in memory use compact .qb2 values.
         For archival on disk use .qb64 values.
 
         Returns::
-            leafage (Leafage|None): instance whose values are Matter instances.
-                                    None when not found
+            leafage (Leafage|HierLeafage|None): instance with Matter instance
+                                                values. None when not found.
 
         Parameters::
-            saider (Diger): instance encoding said of leafage
+            saider (Noncer): instance encoding said of leafage
 
         """
         return self.store.get((self.tuider, LeafTagger, saider))
@@ -1209,10 +1269,10 @@ class Siter:
     def remLeaf(self, saider):
         """Removes leaf from .store at said given by saider.
 
-        Abstract interface to .store storage of Leafage for each leaf indexed
-        by is (tuid, leaf tag, said). Interface uses Matter instances for said
-        and Leafage field values that hide the underlying serialization used
-        by the storage.
+        Abstract interface to .store storage of leafage for each leaf indexed
+        by (tuid, leaf tag, said). Interface uses Matter instances for saider and
+        leafage field values that hide the underlying serialization used by
+        the storage.
 
         For in memory use compact .qb2 values.
         For archival on disk use .qb64 values.
@@ -1222,7 +1282,7 @@ class Siter:
                            False if no entry at saider in .store
 
         Parameters::
-            saider (Diger): instance encoding said of leafage
+            saider (Noncer): instance encoding said of leafage
 
         """
         return self.store.rem((self.tuider, LeafTagger, saider))
@@ -1231,10 +1291,10 @@ class Siter:
     def cntLeaf(self):
         """Returns count of leaves in .store
 
-        Abstract interface to .store storage of Leafage for each leaf indexed
-        by is (tuid, leaf tag, said). Interface uses Matter instances for said
-        and Leafage field values that hide the underlying serialization used
-        by the storage.
+        Abstract interface to .store storage of leafage for each leaf indexed
+        by (tuid, leaf tag, said). Interface uses Matter instances for saider and
+        leafage field values that hide the underlying serialization used by
+        the storage.
 
         For in memory use compact .qb2 values.
         For archival on disk use .qb64 values.
@@ -1254,10 +1314,10 @@ class Siter:
         """Iterator of leaf items from .store. where item is (saider, leafage)
         and leafage fields have Matter instance values
 
-        Abstract interface to .store storage of Leafage for each leaf indexed
-        by is (tuid, leaf tag, said). Interface uses Matter instances for said
-        and Leafage field values that hide the underlying serialization used
-        by the storage.
+        AAbstract interface to .store storage of leafage for each leaf indexed
+        by (tuid, leaf tag, said). Interface uses Matter instances for saider and
+        leafage field values that hide the underlying serialization used by
+        the storage.
 
         For in memory use compact .qb2 values.
         For archival on disk use .qb64 values.
@@ -1265,7 +1325,8 @@ class Siter:
         Returns::
             iterator (tuple): of form (saider, leafage) where:
                               saider (Noncer): of leaf and
-                              leafage (Leafage): with Matter instance field values
+                              leafage (Leafage|HierLeafage): with Matter instance
+                                                             field values
 
         Parameters::
 
@@ -1316,10 +1377,10 @@ class Siter:
                             part is Nodage instance with Matter instance values
             left (Partage): instance of left child for new forking node
                             (said, part) with Matter instance values.
-                            part may be Nodage or Leafage instance
+                            part may be Nodage, Leafage, or HierLeafage instance
             right (Partage): instance of right child for new forking node
                             (said, part) with Matter instance values.
-                            part may be Nodage or Leafage instance
+                            part may be Nodage, Leafage, or HierLeafage instance
             side (bool):  False means put forking node on left child of node
                           True means put forking node on right child of node
 
@@ -1350,27 +1411,44 @@ class Siter:
         return self.updateNode(node, saider, side=side)
 
 
-    def leafFromLeafer(self, leafer):
+    def leafFromLeafer(self, leafer, stemmer=None, hier=None):
         """Create leaf to insert from leafer (limber) of leaf limb.
         Creates limb from leafage from limb given by leafer
 
         Returns::
             leaf (Partage): instance (said, part) where:
                             said is Noncer instance generated from leafage
-                            part is Leafage instance with Matter instance values
+                            part is Leafage or HierLeafage  instance with Matter
+                            instance values based on stemmer and hier
 
         Parameters::
             leafer (Noncer): instance only per leaf limb unique value used to
                              generate leafage and then said of leaf
+            stemmer (Noncer|None): instance of per leaf hier sub tree root.
+                            Not None means use HierLeafage instead of Leafage.
+            hier (bool|None): True means use HierLeafage instead of Leafage.
+                              When True and not stemmer than use empty
+                              Noncer(nonce="") for stemmer.
+                              Otherwise use Leafage
         """
-        if not leafer.nonce: # empty leafer
-            raise ValueError(f"Invalid leafer limb={leafer.qb64} empty")
-        leafage = Leafage(span=Number(num=256), limb=leafer)
+        if not isinstance(leafer, Noncer) or not leafer.nonce: # bad or empty leafer
+            raise ValueError(f"Invalid {leafer=}")
+
+        if hier and stemmer is None:
+            stemmer = Noncer(nonce="")  # make Stemmer empty Noncer value
+
+        if stemmer and isinstance(stemmer, Noncer):
+            leafage = HierLeafage(span=Number(num=256),
+                                  limb=leafer,
+                                  stem=stemmer)
+        else:
+            leafage = Leafage(span=Number(num=256), limb=leafer)
+
         saider = self.sayLeaf(leafage)  # compute leaf said
         return Partage(said=saider, part=leafage)  # matter primitives
 
 
-    def leafFromInfoer(self, infoer):
+    def leafFromInfoer(self, infoer, stemmer=None, hier=None):
         """Create leaf to insert from infoer. Computes leaf limb and said.
 
         Returns::
@@ -1382,13 +1460,20 @@ class Siter:
             infoer (Noncer): instance of unique said of info source for leaf
                     used to generate leaf's limb as leafer which is then
                     used to generate leafage then used to generate said of leaf
+            stemmer (Noncer|None): instance of per leaf hier sub tree root.
+                            Not None means use HierLeafage instead of Leafage.
+            hier (bool|None): True means use HierLeafage instead of Leafage.
+                              When True and not stemmer than use empty
+                              Noncer(nonce="") for stemmer.
+                              Otherwise use Leafage
         """
         leafer = Noncer(ser=infoer.qb64b, code=self.code)  # limb for leaf
-        return self.leafFromLeafer(leafer)
+        return self.leafFromLeafer(leafer, stemmer=stemmer, hier=hier)
 
 
-    def insert(self, info=None, leaf=None):
+    def insert(self, info=None, leaf=None, stem=None, hier=None):
         """Insert idempotently leaf derived from info if any else leaf into tree
+        with Leafage or HierLeafage based on stem and hier values
 
         Returns::
             leaf (Partage|None)): of inserted leaf corresponding to infoer
@@ -1409,29 +1494,39 @@ class Siter:
                         including leaf limbs, leaf saids, and node saids.
                     str qb64 to generate Noncer for infoer for leafer
                     None then use leafer
-            leaf (Noncer|None): instance encoding of leaf limb as derived
+            leaf (Noncer|str|None): instance encoding of leaf limb as derived
                         from leaf info said which said is digest of actual leaf
                         information.  Only applies when infoer is None
                         leaf instance is polymorphic where:
                     Noncer then instance is leafer whose .num is leaf limb
-                    Leafage then instance .part.limb is leafer whose .num is leaf limb
+                    Leafage or HierLeafage then instance .part.limb is leafer
+                         whose .num is leaf limb and stem if provided
                     str qb64 to generate Noncer for leafer whose .num is leaf limb
+            stem (Noncer|str|None): instance of per leaf hier sub tree root.
+                            Not None means use HierLeafage instead of Leafage.
+                            When str then qb64 of Noncer
+                            When None ignore unless hier
+            hier (bool|None): True means use HierLeafage instead of Leafage.
+                              When True and not stemmer than use empty
+                              Noncer(nonce="") for stemmer.
+                              Otherwise use Leafage
 
-            infoer (Noncer|None): instance encoding of external source info said for
-                        the derived leaf which external said is digest of actual
-                        leaf information.
-                        The infoer (said) digest code may differ from .code.
-                        Thus a Siter instance is compatible with all external
-                        info saids for its leaves while ensuring partitioning
-                        of a common digest space for all its internal saids
-                        including leaf limbs, leaf saids, and node saids.
-                    When None use leafer
-            leafer (Noncer|None): instance only per leaf limb unique value used to
-                             generate leafage and then said of leaf
-                             infoer when not None takes precedence
         """
         # setup for ._insert
         # return None if ._insert fails
+
+        try:
+            if hier and stem is None:
+                stem = Noncer(nonce="")  # use empty stem
+            if isinstance(stem, Noncer):  # stem is stemmer
+                stemmer = stem
+            elif isinstance(stem, str):
+                stemmer = Noncer(qb64=stem)
+            else:
+                stemmer = None # ignore do not use HierLeafage
+        except Exception as ex:  # invalid stem
+            return None
+
         if info:
             try:
                 if isinstance(info, Noncer):  # info is infoer
@@ -1440,7 +1535,7 @@ class Siter:
                     infoer = Noncer(qb64=info)
                 else:
                     return None  # bad info
-                leaf = self.leafFromInfoer(infoer)  # prevents infoer being empty
+                leaf = self.leafFromInfoer(infoer, stemmer=stemmer)  # prevents infoer being empty
             except Exception as ex:  # invalid infoer maybe empty
                 return None  # not provable include nor exclude
         elif leaf:
@@ -1453,7 +1548,7 @@ class Siter:
                     leafer = Noncer(qb64=leaf)
                 else:
                     return None  # bad leaf
-                leaf = self.leafFromLeafer(leafer)  # prevents leafer being empty
+                leaf = self.leafFromLeafer(leafer, stemmer=stemmer)  # prevents leafer being empty
             except Exception as ex:  # invalid leafer maybe empty
                 return None  # not provable include nor exclude
         else:
@@ -1523,7 +1618,8 @@ class Siter:
         Parameters::
             leaf (Partage): instance (said, part) of leaf to be inserted where:
                             said is leaf said Noncer instance
-                            part is Leafage of leaf with Matter instance values
+                            part is Leafage or HierLeafage of leaf with Matter
+                            instance values
 
             node (Partage): instance of (said, part) as part of tree to
                             begin/resume recursive insert where:
@@ -1591,7 +1687,7 @@ class Siter:
 
 
 
-    def delete(self, info=None, leaf=None, strict=False):
+    def delete(self, info=None, leaf=None, stem=None, hier=None, strict=False):
         """Delete leaf corresponding to infoer from tree
 
         Returns::
@@ -1610,13 +1706,21 @@ class Siter:
                         including leaf limbs, leaf saids, and node saids.
                     str qb64 to generate Noncer for infoer for leafer
                     None then use leafer
-            leaf (Noncer|None): instance encoding of leaf limb as derived
+            leaf (Noncer|str|None): instance encoding of leaf limb as derived
                         from leaf info said which said is digest of actual leaf
                         information.  Only applies when infoer is None
                         leaf instance is polymorphic where:
                     Noncer then instance is leafer whose .num is leaf limb
                     Leafage then instance .part.limb is leafer whose .num is leaf limb
                     str qb64 to generate Noncer for leafer whose .num is leaf limb
+            stem (Noncer|str|None): instance of per leaf hier sub tree root.
+                            Not None means use HierLeafage instead of Leafage.
+                            When str then qb64 of Noncer
+                            When None ignore unless hier
+            hier (bool|None): True means use HierLeafage instead of Leafage.
+                              When True and not stemmer than use empty
+                              Noncer(nonce="") for stemmer.
+                              Otherwise use Leafage
             strict (bool): False means check for presence of leaf in .store
                                If not present in .store return False
                                Else traverse tree to find and delete
@@ -1624,6 +1728,18 @@ class Siter:
                                leaf in tree to delete.
         """
         # setup for ._delete
+        try:
+            if hier and stem is None:
+                stem = Noncer(nonce="")  # use empty stem
+            if isinstance(stem, Noncer):  # stem is stemmer
+                stemmer = stem
+            elif isinstance(stem, str):
+                stemmer = Noncer(qb64=stem)
+            else:
+                stemmer = None # ignore do not use HierLeafage
+        except Exception as ex:  # invalid stem
+            return None
+
         if info:
             try:
                 if isinstance(info, Noncer):  # info is infoer
@@ -1632,7 +1748,7 @@ class Siter:
                     infoer = Noncer(qb64=info)
                 else:
                     return None  # bad info
-                leaf = self.leafFromInfoer(infoer)  # prevents infoer being empty
+                leaf = self.leafFromInfoer(infoer, stemmer=stemmer)  # prevents infoer being empty
             except Exception as ex:  # invalid infoer maybe empty
                 return None  # not provable include nor exclude
         elif leaf:
@@ -1645,7 +1761,7 @@ class Siter:
                     leafer = Noncer(qb64=leaf)
                 else:
                     return None  # bad leaf
-                leaf = self.leafFromLeafer(leafer)  # prevents leafer being empty
+                leaf = self.leafFromLeafer(leafer, stemmer=stemmer)  # prevents leafer being empty
             except Exception as ex:  # invalid leafer maybe empty
                 return None  # not provable include nor exclude
         else:
@@ -1764,7 +1880,7 @@ class Siter:
         raise ValueError(f"Should never get here")
 
 
-    def prove(self, info=None, leaf=None, full=True):
+    def prove(self, info=None, leaf=None, stem=None, hier=None, full=True):
         """Return proof of leaf derived from infoer in tree,
         either inclusion or exclusion where:
             proof is branch down from root of saidages (FullNode|FullLeaf)
@@ -1814,16 +1930,37 @@ class Siter:
                     Noncer then instance is leafer whose .num is leaf limb
                     Leafage then instance .part.limb is leafer whose .num is leaf limb
                     str qb64 to generate Noncer for leafer whose .num is leaf limb
+            stem (Noncer|str|None): instance of per leaf hier sub tree root.
+                            Not None means use HierLeafage instead of Leafage.
+                            When str then qb64 of Noncer
+                            When None ignore unless hier
+            hier (bool|None): True means use HierLeafage instead of Leafage.
+                              When True and not stemmer than use empty
+                              Noncer(nonce="") for stemmer.
+                              Otherwise use Leafage
             full (boolean): True (default) means use FullNode and FullLeaf for
                                 proof elements
-                            False means use the more compact PartNode and PartLeaf
-                                proof components with a header Proofage to supply
-                                the tree wide tuid, root, and proof kind. The
-                                root's code also provides the tree wide code. The
-                                latter enables more compact serializations of the
-                                proofs that are sent over the wire.
+                            False means use the more compact PartNode, PartLeaf
+                                or HierPartLeaf proof components with a header
+                                Proofage to supply the tree wide tuid, root,
+                                and proof kind. The root's code also provides
+                                the tree wide code. The latter enables more
+                                compact serializations of the proofs that are
+                                sent over the wire.
         """
         # setup for ._prove
+        try:
+            if hier and stem is None:
+                stem = Noncer(nonce="")  # use empty stem
+            if isinstance(stem, Noncer):  # stem is stemmer
+                stemmer = stem
+            elif isinstance(stem, str):
+                stemmer = Noncer(qb64=stem)
+            else:
+                stemmer = None # ignore do not use HierLeafage
+        except Exception as ex:  # invalid stem
+            return None
+
         if info:
             try:
                 if isinstance(info, Noncer):  # info is infoer
@@ -1832,7 +1969,7 @@ class Siter:
                     infoer = Noncer(qb64=info)
                 else:
                     return (None, None)  # bad info
-                leaf = self.leafFromInfoer(infoer)  # prevents infoer being empty
+                leaf = self.leafFromInfoer(infoer, stemmer)  # prevents infoer being empty
             except Exception as ex:  # invalid infoer maybe empty
                 return (None, None)  # not provable include nor exclude
         elif leaf:
@@ -1845,7 +1982,7 @@ class Siter:
                     leafer = Noncer(qb64=leaf)
                 else:
                     return (None, None)  # bad leaf
-                leaf = self.leafFromLeafer(leafer)  # prevents leafer being empty
+                leaf = self.leafFromLeafer(leafer, stemmer)  # prevents leafer being empty
             except Exception as ex:  # invalid leafer maybe empty
                 return (None, None)  # not provable include nor exclude
         else:
@@ -1855,7 +1992,7 @@ class Siter:
         try:
             # populate proof and return kind of proof
             kind = self._prove(leaf, self.root, proof, full)  # recursive proof
-            if kind is not None and not full:  # compact so prepend Proofage
+            if kind is not None:  # compact so prepend Proofage
                 proof.appendleft(Proofage(tab=Tagger(tag=Tabs.proof),
                                           tuid=self.tuider,
                                           root=self.root.said,
