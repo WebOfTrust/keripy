@@ -1992,7 +1992,7 @@ class Siter:
         try:
             # populate proof and return kind of proof
             kind = self._prove(leaf, self.root, proof, full)  # recursive proof
-            if kind is not None and not full:  # compact so prepend Proofage
+            if kind is not None:  # compact so prepend Proofage
                 proof.appendleft(Proofage(tab=Tagger(tag=Tabs.proof),
                                           tuid=self.tuider,
                                           root=self.root.said,
