@@ -2210,7 +2210,7 @@ class Dater(Matter):
             ld (str|bytes):  legal date in either full-date, extensible date,
                                 of ical date format.
         """
-        if (raw is None and soft is "" and qb64b is None and qb64 is None and
+        if (raw is None and not soft and qb64b is None and qb64 is None and
                 qb2 is None):
             if dts is None:
                 if ld is not None:
@@ -2255,7 +2255,7 @@ class Dater(Matter):
         Returns:
             dts (str): .qb64 translated to RFC-3339 profile of ISO 8601 datetime
         """
-        if self.Sizes[self.code].fs == 12:  # ld encoded
+        if self.code == MtrDex.LegalDate:  # ld encoded
             return toIso8601(datetime.datetime.combine(self.date,
                                                        datetime.time.min,
                                                   tzinfo=datetime.timezone.utc))
@@ -2284,7 +2284,7 @@ class Dater(Matter):
         Returns:
             ld (str): .qb64 translated to full-date or ical date as appropriate
         """
-        if self.Sizes[self.code].fs > 12:  # dts encoded
+        if self.code == MtrDex.DateTime:  # dts encoded
             return self.datetime.date().isoformat()
 
         ld = self.qb64[self.Sizes[self.code].hs:]
@@ -2306,7 +2306,7 @@ class Dater(Matter):
         Returns:
             date (datetime.date) instance naive date converted from .ld
         """
-        if self.Sizes[self.code].fs > 12:  # dts encoded
+        if self.code == MtrDex.DateTime:  # dts encoded
             return self.datetime.date()
 
         if '-' in self.ld:
