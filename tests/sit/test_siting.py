@@ -11,7 +11,7 @@ from collections import deque
 import pytest
 from keri import Versionage
 from keri.core import (Number, DigDex, Diger, NonceDex, Noncer, Tagger, Structor,
-                       Tabage, Tabs, Nodage,  Leafage, HierLeafage,
+                       Truther, Tabage, Tabs, Nodage,  Leafage, HierLeafage,
                        Proofage, Treeage, FullNode, FullLeaf, HierFullLeaf,
                        PartNode, PartLeaf, HierPartLeaf, Infoage)
 from keri.sit import (Version, MaxSpan, MaxSpanBytes, Partage, Siter, Store)
@@ -2310,7 +2310,7 @@ def test_struct_suber_store():
 
 
 def test_tab_struct_suber_store():
-    """Test Siter with persistant store TagStructSuber
+    """Test Siter with persistant store TabStructSuber
     For proofs and tree leaf sets
     """
     code = DigDex.Blake3_256
@@ -2558,8 +2558,10 @@ def test_hier_siters():
     ]
 
 
-    proof, kind = topsiter.prove(leaf=leafers[1], stem=stemmers[1], full=True)
-    show = [Structor(data=part).crew for part in proof]
+    proof0, kind0 = topsiter.prove(leaf=leafers[1], stem=stemmers[1], full=True)
+    assert proof0
+    assert kind0
+    show = [Structor(data=part).crew for part in proof0]
     assert show == \
     [
         FullNode(tab='nod',
@@ -2585,12 +2587,12 @@ def test_hier_siters():
     ]
 
 
-    assert Siter.verify(proof, kind=kind)
+    assert Siter.verify(proof0, kind=kind0)
 
-    proof, kind = topsiter.prove(leaf=leafers[0], stem=stemmers[0], full=False)
-    assert proof
-    assert kind
-    show = [Structor(data=part).crew for part in proof]
+    proof1, kind1 = topsiter.prove(leaf=leafers[0], stem=stemmers[0], full=False)
+    assert proof1
+    assert kind1
+    show = [Structor(data=part).crew for part in proof1]
     assert show == \
     [
         Proofage(tab='prf',
@@ -2613,13 +2615,84 @@ def test_hier_siters():
                      stem='EG_rjAftQQASHaZ7dMIYc8ZJQj-mtUx1pYsD-NRkPv7B')
     ]
 
-    assert Siter.verify(proof, kind=kind)
+    assert Siter.verify(proof1, kind=kind1)
 
     assert topsiter.delete(leaf=leafers[0], stem=stemmers[0])
 
-    proof, kind = topsiter.prove(leaf=leafers[0], stem=stemmers[0])
-    assert kind == False
-    assert Siter.verify(proof, kind=kind)
+    proof2, kind2 = topsiter.prove(leaf=leafers[0], stem=stemmers[0], full=False)
+    assert proof2
+    assert kind2 == False
+    show = [Structor(data=part).crew for part in proof2]
+    [
+        Proofage(tab='prf',
+                 tuid='0ADwcJSfDSq2j4lLMtLqFDxc',
+                 root='ED1oNK6X4_qwIpYnGjMGOFhZ8qBc13kENF2XsI65VM9t',
+                 kind=False),
+        PartNode(tab='pnd',
+                 span='0',
+                 limb='EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                 left='EKXtn3JCVph1erNX2go_LZIewlgUxMB_0HDWW7C3twbB',
+                 right='ECV-kThOvZr8b6mB9iRDnnc0pFhXXq2Wykv5Y35Ph4sU'),
+        HierPartLeaf(tab='hpl',
+                     span='100',
+                     limb='EEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                     stem='ENfAsGcLeSJTzk0BpxWIQZqvXLzRQguwVEWq-bAnu1L2'),
+        HierPartLeaf(tab='hpl',
+                     span='100',
+                     limb='EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                     stem='EG_rjAftQQASHaZ7dMIYc8ZJQj-mtUx1pYsD-NRkPv7B')
+    ]
+
+
+
+    assert Siter.verify(proof2, kind=kind2)
+
+    # now test storing proofs in TabStructSuber
+    with openLMDB() as db:
+        assert isinstance(db, LMDBer)
+        assert db.name == "test"
+        assert db.opened
+
+        # now make a place to store proofs and trees as leaf sets
+        tabsuber = TabStructSuber(db=db, subkey='pofs.')
+        assert isinstance(tabsuber, TabStructSuber)
+        assert not tabsuber.sdb.flags()["dupsort"]
+        assert tabsuber.cnt() == 0
+
+        # store proof0
+        proof0qb64 = [Structor(data=part).qb64 for part in proof0]
+        # (proof tree tuid, proof tab, proof tree root, proof kind, proven leaf limb)
+        proofkeys = (proof0[0].tuid, Tagger(tag=Tabs.proof), proof0[0].said, Truther(truth=kind0), proof0[-1].limb)
+        assert tabsuber.put(proofkeys, proof0)
+        assert tabsuber.cnt() == 1
+        rproof = tabsuber.get(proofkeys)  # roundtrip of proof
+        rproof0qb64 = [Structor(data=part).qb64 for part in rproof]
+        assert rproof0qb64 == proof0qb64
+
+        # store proof1
+        proof1qb64 = [Structor(data=part).qb64 for part in proof1]
+        # (proof tree tuid, proof tab, proof tree root, proof kind, proven leaf limb)
+        proofkeys = (proof1[0].tuid, proof1[0].tab, proof1[0].root, proof1[0].kind, proof1[-1].limb)
+        assert tabsuber.put(proofkeys, proof1)
+        assert tabsuber.cnt() == 2
+        rproof = tabsuber.get(proofkeys)  # roundtrip of proof
+        rproof1qb64 = [Structor(data=part).qb64 for part in rproof]
+        assert rproof1qb64 == proof1qb64
+
+        # store proof2
+        proof2qb64 = [Structor(data=part).qb64 for part in proof2]
+        # (proof tree tuid, proof tab, proof tree root, proof kind, proven leaf limb)
+        proofkeys = (proof2[0].tuid, proof2[0].tab, proof2[0].root, proof2[0].kind, proof2[-1].limb)
+        assert tabsuber.put(proofkeys, proof2)
+        assert tabsuber.cnt() == 3
+        rproof = tabsuber.get(proofkeys)  # roundtrip of proof
+        rproof2qb64 = [Structor(data=part).qb64 for part in rproof]
+        assert rproof2qb64 == proof2qb64
+
+
+    assert not os.path.exists(db.path)
+    assert not db.opened
+
 
     """Done Test"""
 
