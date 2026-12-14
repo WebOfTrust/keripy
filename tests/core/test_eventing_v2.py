@@ -833,6 +833,14 @@ def test_keyeventfuncs(mockHelpingNowUTC):
 
     assert serderR.said == 'EFp0BtpcMSeuHLdgdP7JSdREpPI-SLaYYUmrzMKTvOs3'
 
+    # Test mailbox query events in v2 with CESR events
+    pre = "EAdHxtdjCQUM-TVO8CgJAKb8ykXsFe4u9epTUQFCL7Yd"
+    q = dict(pre=pre, topics={'/receipt': 0, '/multisig': 1, '/replay': 0, '/delegate': 0})
+
+    kwq = {'kind': 'CESR'}
+    serderQ = query(pre=pre, route="mbx", query=q, **kwq)
+    assert serderQ.pre == pre
+
     """ Done Test """
 
 

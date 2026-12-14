@@ -1416,7 +1416,7 @@ class Serder:
                     case "a":  # list of seals or field map of attributes
                         ctr = Counter(qb64b=raw, version=self.gvrsn)  # peek at counter
                         if ctr.name in ('GenericMapGroup', 'BigGenericMapGroup'):
-                            sad[l] = Mapper(raw=raw, strip=True).mad
+                            sad[l] = Mapper(raw=raw, strip=True, strict=False).mad
 
                         elif ctr.name in ('GenericListGroup', 'BigGenericListGroup'):
                             if ilk not in (Ilks.icp, Ilks.ixn, Ilks.rot, Ilks.dip, Ilks.drt):
@@ -1447,7 +1447,7 @@ class Serder:
                                                    f"got {ctr.name}")
 
                     case "q":  # Query parameters field map
-                        sad[l] = Mapper(raw=raw, strip=True).mad
+                        sad[l] = Mapper(raw=raw, strip=True, strict=False).mad
 
                     case _:  # if extra fields this is where logic would be
                         raise DeserializeError(f"Unsupported protocol field label"
@@ -1753,7 +1753,7 @@ class Serder:
 
                     case "a":  # list of seals or field map of attributes
                         if isinstance(v, Mapping): # field map of attributes
-                            val = Mapper(mad=v).qb64b
+                            val = Mapper(mad=v, strict=False).qb64b
 
                         else:  # assumes list of seals
                             if ilk not in (Ilks.icp, Ilks.ixn, Ilks.rot, Ilks.dip, Ilks.drt):
@@ -1808,7 +1808,7 @@ class Serder:
                             val.extend(frame)
 
                     case "q":  # map of query parameters
-                        val = Mapper(mad=v).qb64b
+                        val = Mapper(mad=v, strict=False).qb64b
 
                     case _:  # if extra fields this is where logic would be
                         raise SerializeError(f"Unsupported protocol field label"
