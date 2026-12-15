@@ -13,13 +13,14 @@ from keri.kering import (ValidationError, InvalidValueError, EmptyMaterialError,
                          InvalidValueError, Colds)
 from keri.core import (Diger, DigDex, Prefixer, Number, Verser, Labeler, Tagger,
                        Noncer, NonceDex, Salter, Tiers, Texter, Dater, Truther,
-                       Structor, Sealer, Blinder, Mediar, SealKinds, Sealage,
+                       Structor, Sealer, Blinder, Mediar, Ager,
+                       SealKinds, Sealage,
                        SealDigest, SealRoot,SealBack, SealEvent, SealLast,
                        SealSource, SealKind, SealNonce, BlindState, BoundState,
                        BTStates, Blindage, TypeMedia, FirstSeen,
                        Tabs, Tabage, Nodage, Leafage, HierLeafage,
                        Proofage, Treeage, FullNode, FullLeaf, HierFullLeaf,
-                       PartNode, PartLeaf, HierPartLeaf, Infoage,
+                       PartNode, PartLeaf, HierPartLeaf, Infoage, BlindAge,
                        Castage, Codens, CodenToClans, ClanToCodens,
                        TabClanToCodens, TabToClans, ClanToTabs,
                        EmptyClanDom, EmptyCastDom, EClanDom, ECastDom,
@@ -46,7 +47,8 @@ def test_tabs():
         'pnode': 'pnd',
         'pleaf': 'plf',
         'hpleaf': 'hpl',
-        'info': 'ifo'
+        'info': 'ifo',
+        'age': 'age',
     }
 
     """Done Proof"""
@@ -283,6 +285,7 @@ def test_structor_doms():
         'PartLeaf': PartLeaf,
         'HierPartLeaf': HierPartLeaf,
         'Infoage': Infoage,
+        'BlindAge': BlindAge,
     }
 
 
@@ -327,6 +330,12 @@ def test_structor_doms():
                                      stem=Castage(Noncer, 'nonce')),
         'Infoage': Infoage(tab=Castage(Tagger, 'tag'),
                            info=Castage(Noncer, 'nonce')),
+        'BlindAge': BlindAge(tab=Castage(Tagger, 'tag'),
+                                        blid=Castage(Noncer, 'nonce'),
+                                        ue=Castage(Noncer, 'nonce'),
+                                        date=Castage(Dater, 'ld'),
+                                        age=Castage(Number, 'numh'),
+                                        met=Castage(Labeler, 'text')),
     }
 
     assert TabClanToCodens == \
@@ -340,6 +349,7 @@ def test_structor_doms():
         TClanDom.PartLeaf.__name__: Codens.TypedStructs,
         TClanDom.HierPartLeaf.__name__: Codens.TypedStructs,
         TClanDom.Infoage.__name__: Codens.TypedStructs,
+        TClanDom.BlindAge.__name__: Codens.TypedStructs,
     }
     assert TabClanToCodens == \
     {
@@ -352,6 +362,7 @@ def test_structor_doms():
         'PartLeaf': 'TypedStructs',
         'HierPartLeaf': 'TypedStructs',
         'Infoage': 'TypedStructs',
+        'BlindAge': 'TypedStructs',
     }
 
     assert TabToClans == \
@@ -365,7 +376,9 @@ def test_structor_doms():
         Tabs.pleaf: TClanDom.PartLeaf.__name__,
         Tabs.hpleaf: TClanDom.HierPartLeaf.__name__,
         Tabs.info: TClanDom.Infoage.__name__,
+        Tabs.age: TClanDom.BlindAge.__name__,
     }
+
     assert TabToClans == \
     {
         'nod': 'FullNode',
@@ -377,6 +390,7 @@ def test_structor_doms():
         'plf': 'PartLeaf',
         'hpl': 'HierPartLeaf',
         'ifo': 'Infoage',
+        'age': 'BlindAge',
     }
 
     assert ClanToTabs == \
@@ -390,7 +404,9 @@ def test_structor_doms():
         TClanDom.PartLeaf.__name__: Tabs.pleaf,
         TClanDom.HierPartLeaf.__name__: Tabs.hpleaf,
         TClanDom.Infoage.__name__: Tabs.info,
+        TClanDom.BlindAge.__name__: Tabs.age,
     }
+
     assert ClanToTabs == \
     {
         'FullNode': 'nod',
@@ -402,6 +418,7 @@ def test_structor_doms():
         'PartLeaf': 'plf',
         'HierPartLeaf': 'hpl',
         'Infoage': 'ifo',
+        'BlindAge': 'age',
     }
 
 
@@ -431,6 +448,7 @@ def test_structor_doms():
         'PartLeaf': PartLeaf,
         'HierPartLeaf': HierPartLeaf,
         'Infoage': Infoage,
+        'BlindAge': BlindAge,
     }
 
 
@@ -513,6 +531,12 @@ def test_structor_doms():
                                      stem=Castage(Noncer, 'nonce')),
         'Infoage': Infoage(tab=Castage(Tagger, 'tag'),
                            info=Castage(Noncer, 'nonce')),
+        'BlindAge': BlindAge(tab=Castage(Tagger, 'tag'),
+                                        blid=Castage(Noncer, 'nonce'),
+                                        ue=Castage(Noncer, 'nonce'),
+                                        date=Castage(Dater, 'ld'),
+                                        age=Castage(Number, 'numh'),
+                                        met=Castage(Labeler, 'text')),
     }
 
 
@@ -582,6 +606,7 @@ def test_structor_class():
         ('tab', 'span', 'limb'): 'PartLeaf',
         ('tab', 'span', 'limb', 'stem'): 'HierPartLeaf',
         ('tab', 'info'): 'Infoage',
+        ('tab', 'blid', 'ue', 'date', 'age', 'met'): 'BlindAge',
     }
 
     assert Structor.ClanCodens == ClanToCodens == \
@@ -629,6 +654,7 @@ def test_structor_class():
         'PartLeaf': 'TypedStructs',
         'HierPartLeaf': 'TypedStructs',
         'Infoage': 'TypedStructs',
+        'BlindAge': 'TypedStructs',
     }
     assert Structor.TabClans == TabToClans == \
     {
@@ -641,6 +667,7 @@ def test_structor_class():
         'plf': 'PartLeaf',
         'hpl': 'HierPartLeaf',
         'ifo': 'Infoage',
+        'age': 'BlindAge',
     }
     assert Structor.ClanTabs == ClanToTabs == \
     {
@@ -653,6 +680,7 @@ def test_structor_class():
         'PartLeaf': 'plf',
         'HierPartLeaf': 'hpl',
         'Infoage': 'ifo',
+        'BlindAge': 'age',
     }
 
 
@@ -3925,6 +3953,27 @@ def test_mediar():
 
     """Done Test"""
 
+def test_ager():
+    """test ager instance"""
+
+    raws = [b'testagersalt' + b'%04x'%(i, ) for i in range(4)]
+    ues = [Noncer(raw=raw).qb64 for raw in raws]
+    assert ues == \
+    [
+        '0AB0ZXN0YWdlcnNhbHQwMDAw',
+        '0AB0ZXN0YWdlcnNhbHQwMDAx',
+        '0AB0ZXN0YWdlcnNhbHQwMDAy',
+        '0AB0ZXN0YWdlcnNhbHQwMDAz'
+    ]
+
+    with pytest.raises(InvalidValueError):
+        ager = Ager()  # test default
+
+    code = DigDex.Blake3_256
+
+    """Done Test"""
+
+
 if __name__ == "__main__":
     test_tabs()
     test_btstates()
@@ -3941,6 +3990,7 @@ if __name__ == "__main__":
     test_blinder()
     test_mediar_class()
     test_mediar()
+    test_ager()
 
 
 

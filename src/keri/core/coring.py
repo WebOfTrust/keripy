@@ -2727,6 +2727,14 @@ class Truther(Matter):
         return True if self.code == MtrDex.Yes else False
 
 
+    @property
+    def yn(self):
+        """Returns:
+            yn (str): 'y' if .truth  'n' otherwise
+        """
+        return 'y' if self.code == MtrDex.Yes else 'n'
+
+
 # Versage namedtuple
 # proto (str): protocol element of Protocols
 # pvrsn (Versionage): instance protocol version namedtuple (major, minor) ints

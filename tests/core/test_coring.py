@@ -4430,6 +4430,7 @@ def test_truther():
     assert truther.qb64 == yes
     assert truther.qb2 == yesqb2
     assert truther.truth
+    assert truther.yn == 'y'
 
     truther = Truther(truth=False)  # defaults
     assert truther.code == no
@@ -4437,6 +4438,7 @@ def test_truther():
     assert truther.qb64 == no
     assert truther.qb2 == noqb2
     assert not truther.truth
+    assert truther.yn == 'n'
 
     truther = Truther(truth=yes)  # defaults
     assert truther.code == yes
@@ -4444,6 +4446,7 @@ def test_truther():
     assert truther.qb64 == yes
     assert truther.qb2 == yesqb2
     assert truther.truth
+    assert truther.yn == 'y'
 
     truther = Truther(truth=no)  # defaults
     assert truther.code == no
@@ -4451,6 +4454,7 @@ def test_truther():
     assert truther.qb64 == no
     assert truther.qb2 == noqb2
     assert not truther.truth
+    assert truther.yn == 'n'
 
     truther = Truther(qb64=yes)  # defaults
     assert truther.code == yes
@@ -4458,6 +4462,7 @@ def test_truther():
     assert truther.qb64 == yes
     assert truther.qb2 == yesqb2
     assert truther.truth
+    assert truther.yn == 'y'
 
     truther = Truther(qb64=no)  # defaults
     assert truther.code == no
@@ -4465,6 +4470,7 @@ def test_truther():
     assert truther.qb64 == no
     assert truther.qb2 == noqb2
     assert not truther.truth
+    assert truther.yn == 'n'
 
     truther = Truther(qb2=yesqb2)  # defaults
     assert truther.code == yes
@@ -4472,6 +4478,7 @@ def test_truther():
     assert truther.qb64 == yes
     assert truther.qb2 == yesqb2
     assert truther.truth
+    assert truther.yn == 'y'
 
     truther = Truther(qb2=noqb2)  # defaults
     assert truther.code == no
@@ -4479,6 +4486,7 @@ def test_truther():
     assert truther.qb64 == no
     assert truther.qb2 == noqb2
     assert not truther.truth
+    assert truther.yn == 'n'
 
     truther = Truther(raw=raw, code=yes)  # defaults
     assert truther.code == yes
@@ -4486,6 +4494,7 @@ def test_truther():
     assert truther.qb64 == yes
     assert truther.qb2 == yesqb2
     assert truther.truth
+    assert truther.yn == 'y'
 
     truther = Truther(raw=raw, code=no)  # defaults
     assert truther.code == no
@@ -4493,6 +4502,7 @@ def test_truther():
     assert truther.qb64 == no
     assert truther.qb2 == noqb2
     assert not truther.truth
+    assert truther.yn == 'n'
 
     """ Done Test """
 
