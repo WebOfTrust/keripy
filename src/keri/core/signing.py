@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives.asymmetric import ed448
 from cryptography.hazmat.primitives.asymmetric import mldsa
 
 from ..kering import (EmptyMaterialError, InvalidCodeError, InvalidSizeError,
-                      InvalidValueError, InvalidTypeError)
+                      InvalidValueError, InvalidTypeError, KeriError)
 
 from .coring import Matter, MtrDex, Verfer, Cigar
 from .indexing import IdrDex, Siger
@@ -1541,9 +1541,20 @@ class Decrypter(Matter):
                 elif cipher.code in CiXVarStrmDex:
                     klas = Streamer
                 elif cipher.code in CiXVarQB64Dex:
-                    # The plain text is fully qualified, so its own code says what it is.
-                    # Only seeds and salts are inferred. Anything else needs klas.
-                    pcode = Matter(qb64b=plain).code
+                    # The plain text is fully qualified, so its own code says what it is,
+                    # but only if the whole plain text is that one primitive. A longer plain
+                    # text could begin with something that merely parses as a seed. Only
+                    # seeds and salts are inferred. Anything else needs klas.
+                    try:
+                        matter = Matter(qb64b=plain)
+                    except KeriError as ex:
+                        raise InvalidCodeError(f"Unsupported plain text for cipher code ="
+                                               f" {cipher.code} when klas missing.") from ex
+                    if matter.qb64b != bytes(plain):
+                        raise InvalidCodeError(f"Plain text for cipher code ="
+                                               f" {cipher.code} is not one primitive"
+                                               f" when klas missing.")
+                    pcode = matter.code
                     if pcode in SeedCodes:
                         klas = Signer
                     elif pcode == MtrDex.Salt_128:
