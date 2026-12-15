@@ -1544,7 +1544,8 @@ class Decrypter(Matter):
                     # The plain text is fully qualified, so its own code says what it is,
                     # but only if the whole plain text is that one primitive. A longer plain
                     # text could begin with something that merely parses as a seed. Only
-                    # seeds and salts are inferred. Anything else needs klas.
+                    # seeds are inferred, since Encrypter gives a salt its own fixed code.
+                    # Anything else needs klas.
                     try:
                         matter = Matter(qb64b=plain)
                     except KeriError as ex:
@@ -1557,8 +1558,6 @@ class Decrypter(Matter):
                     pcode = matter.code
                     if pcode in SeedCodes:
                         klas = Signer
-                    elif pcode == MtrDex.Salt_128:
-                        klas = Salter
                     else:
                         raise InvalidCodeError(f"Unsupported plain text code = {pcode}"
                                                f" for cipher code = {cipher.code} when"

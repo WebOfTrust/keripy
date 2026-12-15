@@ -1704,15 +1704,15 @@ def test_signer_generates_a_random_seed_for_every_algorithm():
         assert Signer(code=code).raw != signer.raw
 
 
-def test_decrypter_infers_only_a_whole_seed_or_salt_from_var_qb64_plain_text():
-    """Without klas, a variable size QB64 cipher is decrypted as a Signer or Salter only when
-    the whole plain text is one seed or salt.
+def test_decrypter_infers_only_a_whole_seed_from_var_qb64_plain_text():
+    """Without klas, a variable size QB64 cipher is decrypted as a Signer only when the whole
+    plain text is one seed.
 
     An indexed Ed25519 signature begins with 'A', which is also the Ed25519 seed code, so its
     first 44 chars parse as a seed. Inferring from that prefix would hand back a Signer built
     from signature bytes.
     """
-    from keri.core.signing import Encrypter, Decrypter, Signer, CiXVarQB64Dex
+    from keri.core.signing import Encrypter, Decrypter, Signer, Salter, CiXVarQB64Dex
     from keri.core.coring import MtrDex
     from keri.core.indexing import Siger, IdrDex
     from keri.kering import InvalidCodeError
@@ -1736,6 +1736,14 @@ def test_decrypter_infers_only_a_whole_seed_or_salt_from_var_qb64_plain_text():
     signer = Signer(code=MtrDex.MLDSA_65_Seed, transferable=True)
     assert decrypter.decrypt(cipher=encrypter.encrypt(prim=signer)).qb64 == signer.qb64
 
+    # a salt is not inferred from this code, since Encrypter gives it X25519_Cipher_Salt
+    salter = Salter(raw=b'0123456789abcdef')
+    assert encrypter.encrypt(prim=salter).code == MtrDex.X25519_Cipher_Salt
+    cipher = encrypter.encrypt(prim=salter, code=code)
+    with pytest.raises(InvalidCodeError):
+        decrypter.decrypt(cipher=cipher)
+    assert decrypter.decrypt(cipher=cipher, klas=Salter).qb64 == salter.qb64
+
 
 if __name__ == "__main__":
     test_signer()
@@ -1750,4 +1758,4 @@ if __name__ == "__main__":
     test_encrypter_wraps_every_seed_algorithm_signer_supports()
     test_encrypter_refuses_a_cipher_code_too_small_for_the_cipher_text()
     test_signer_generates_a_random_seed_for_every_algorithm()
-    test_decrypter_infers_only_a_whole_seed_or_salt_from_var_qb64_plain_text()
+    test_decrypter_infers_only_a_whole_seed_from_var_qb64_plain_text()
