@@ -13,7 +13,7 @@ from keri.kering import (ValidationError, InvalidValueError, EmptyMaterialError,
                          InvalidValueError, Colds)
 from keri.core import (Diger, DigDex, Prefixer, Number, Verser, Labeler, Tagger,
                        Noncer, NonceDex, Salter, Tiers, Texter, Dater, Truther,
-                       Structor, Sealer, Blinder, Mediar, Ager,
+                       Structor, Sealer, Blinder, Mediar, Blager,
                        SealKinds, Sealage,
                        SealDigest, SealRoot,SealBack, SealEvent, SealLast,
                        SealSource, SealKind, SealNonce, BlindState, BoundState,
@@ -64,8 +64,8 @@ def test_btstates():
         'transferred': 'transferred',
         'created': 'created',
         'updated': 'updated',
-        'yes': 'yes',
-        'no': 'no'
+        'yea': 'yea',
+        'nay': 'nay'
     }
 
     """Done Proof"""
@@ -3955,76 +3955,93 @@ def test_mediar():
 
     """Done Test"""
 
-def test_ager():
-    """test ager instance"""
+def test_blager():
+    """test blager instance"""
 
-    raws = [b'testagersalt' + b'%04x'%(i, ) for i in range(4)]
-    ues = [Noncer(raw=raw).qb64 for raw in raws]
-
-    assert ues == \
-    [
-        '0AB0ZXN0YWdlcnNhbHQwMDAw',
-        '0AB0ZXN0YWdlcnNhbHQwMDAx',
-        '0AB0ZXN0YWdlcnNhbHQwMDAy',
-        '0AB0ZXN0YWdlcnNhbHQwMDAz'
-    ]
+    raw = b'agersharedsecret'
+    salt = Noncer(raw=raw).qb64
+    assert salt == '0ABhZ2Vyc2hhcmVkc2VjcmV0'
 
     with pytest.raises(InvalidValueError):
-        ager = Ager()  # test default without data, crew, or gang so raises error
+        ager = Blager()  # test default without data, crew, or gang so raises error
 
     clan = BlindAge
+    tabber = Tagger(tag=Tabs.age)
+    dater = Dater(ld="2026-12-01")
+    ager = Number(num=13)
+    metter =Labeler(text=BTStates.yea)
 
-    data = BlindAge(tab=Tagger(tag=Tabs.age),
-                   blid=Noncer(nonce=""),
-                   ue=Noncer(qb64=ues[0]),
-                   date=Dater(ld="2026-12-01"),
-                   age=Number(num=13),
-                   met=Labeler(text=BTStates.yes))  # empty said
+    # create Blager the hard way manually creating each step
 
-    ager = Ager(data=data, makify=True)
-    assert ager.clan == clan
-    assert ager.saids == {'blid': 'E'}
-    assert ager.said == ager.blid == 'EFzeHdam_Ips6OmHRB5GmI0TIShwhDKULLHkRb0jxdWt'
-    assert ager.crew == BlindAge(tab='age',
-                                 blid='EFzeHdam_Ips6OmHRB5GmI0TIShwhDKULLHkRb0jxdWt',
-                                 ue='0AB0ZXN0YWdlcnNhbHQwMDAw',
-                                 date='2026-12-01',
-                                 age='d',
-                                 met='yes')
+    ue = Blager.makeUE(salt=salt, date=dater.ld, age=ager.numh)
+    assert ue == 'aCHPYV9aTSX8L0S0AVpuPHLP50Jyb1_Mt1yuVU5NUPNh'
 
-    assert ager.gang == BlindAge(tab='Xage',
-                                 blid='EFzeHdam_Ips6OmHRB5GmI0TIShwhDKULLHkRb0jxdWt',
-                                 ue='0AB0ZXN0YWdlcnNhbHQwMDAw',
-                                 date='0T2026-12-01',
-                                 age='MAAN',
-                                 met='Xyes')
+    data = BlindAge(tab=tabber,
+                   blid=Noncer(nonce=""),  # empty blid
+                   ue=Noncer(qb64=ue),
+                   date=dater,
+                   age=ager,
+                   met=metter)
 
-    assert ager.tab == Tabs.age
+    blager0 = Blager(data=data, makify=True)  # compute blid said
+    assert blager0.clan == clan
+    assert blager0.saids == {'blid': 'E'}
+    assert blager0.said == blager0.blid == 'EMNmUfxtxVSlVXaFfHDLcFFxzN0Gy39f5AbDBWGlC45t'
+    assert blager0.tab == Tabs.age
+    assert blager0.tabb == Tabs.age.encode()
+    assert blager0.ue == ue
+    assert blager0.ueb == ue.encode()
+    assert blager0.date == dater.ld == '2026-12-01'
+    assert blager0.dateb == dater.ld.encode()
+    assert blager0.age == ager.num == 13
+    assert blager0.ageh == ager.numh == "d"
+    assert blager0.agehb == ager.numh.encode()
+    assert blager0.met == metter.text == 'yea'
+    assert blager0.metb == metter.text.encode()
 
-    data = BlindAge(tab=Tagger(tag=Tabs.age),
-                   blid=Noncer(nonce=""),
-                   ue=Noncer(qb64=ues[1]),
-                   date=Dater(ld="2026-12-01"),
-                   age=Number(num=13),
-                   met=Labeler(text=BTStates.empty))  # empty said and empty met
+    assert blager0.crew == BlindAge(tab='age',
+                                    blid='EMNmUfxtxVSlVXaFfHDLcFFxzN0Gy39f5AbDBWGlC45t',
+                                    ue='aCHPYV9aTSX8L0S0AVpuPHLP50Jyb1_Mt1yuVU5NUPNh',
+                                    date='2026-12-01',
+                                    age='d',
+                                    met='yea')
 
-    ager = Ager(data=data, makify=True)
-    assert ager.crew == BlindAge(tab='age',
-                                 blid='EG_zBOSzChpq6zk48TGk9oAGohZ8ws_tDU4SQCzat365',
-                                 ue='0AB0ZXN0YWdlcnNhbHQwMDAx',
-                                 date='2026-12-01',
-                                 age='d',
-                                 met='')
 
-    assert ager.gang == BlindAge(tab='Xage',
-                                 blid='EG_zBOSzChpq6zk48TGk9oAGohZ8ws_tDU4SQCzat365',
-                                 ue='0AB0ZXN0YWdlcnNhbHQwMDAx',
-                                 date='0T2026-12-01',
-                                 age='MAAN',
-                                 met='1AAP')
+    assert blager0.gang == BlindAge(tab='Xage',
+                                    blid='EMNmUfxtxVSlVXaFfHDLcFFxzN0Gy39f5AbDBWGlC45t',
+                                    ue='aCHPYV9aTSX8L0S0AVpuPHLP50Jyb1_Mt1yuVU5NUPNh',
+                                    date='0T2026-12-01',
+                                    age='MAAN',
+                                    met='Xyea')
 
-    # now test constructors .blind and validator .unblind
+    # Create same Blager but using class factory method .blind
+    blager1 = Blager.blind(salt=salt,
+                           date=dater.ld,
+                           age=ager.numh,
+                           met=metter.text,
+                           tier=None,
+                           slow=False)
+    assert blager1.clan == clan
+    assert blager1.saids == {'blid': 'E'}
+    assert blager1.said == blager1.blid == 'EMNmUfxtxVSlVXaFfHDLcFFxzN0Gy39f5AbDBWGlC45t'
+    assert blager1.blid == blager0.blid  # equivalent to hard way
+    assert blager1.tab == Tabs.age
 
+
+    # now test .unblind
+    blager2 = Blager.unblind(said=blager1.said, ue=ue, date=dater.ld, age=ager.numh,
+                             mets=[BTStates.yea], slow=False)
+    assert blager2 is not None
+    assert blager2.said == blager1.said
+
+    blager2 = Blager.unblind(said=blager1.said, salt=salt, date=dater.ld, age=ager.numh,
+                             mets=[BTStates.yea], slow=False)
+    assert blager2 is not None
+    assert blager2.said == blager1.said
+
+    blager2 = Blager.unblind(said=blager1.said, salt=salt, date=dater.ld, age=ager.numh,
+                             mets=[BTStates.nay], slow=False)
+    assert blager2 is None
 
     # add full set of properties and test
 
@@ -4048,7 +4065,7 @@ if __name__ == "__main__":
     test_blinder()
     test_mediar_class()
     test_mediar()
-    test_ager()
+    test_blager()
 
 
 

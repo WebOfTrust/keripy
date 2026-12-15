@@ -34,9 +34,9 @@ created = 'created' is for the created state
 updated = 'updated' is for the updated state
 
 """
-Blindage = namedtuple("Blindage", "empty issued revoked transferred created updated yes no")
+Blindage = namedtuple("Blindage", "empty issued revoked transferred created updated yea nay")
 BTStates = Blindage(empty="", issued="issued", revoked='revoked', transferred='transferred',
-                    created='created', updated='updated', yes='yes', no='no')
+                    created='created', updated='updated', yea='yea', nay='nay')
 
 
 """Sealage Doc String
@@ -1451,10 +1451,11 @@ class Structor:
             primitives where data.x = Matter(qb64=crew.x).
             Use crew to deserialize values provided in qb64 form.
             Use cast to convert crew values to data CESR/Matter instance values
-            when need Matter init parameter besides qb64. Clan holds class.
+            when need Matter init parameter besides qb64. crew class is clan.
         gang (NamedTuple): instance of with .qb64 of data field values.
-            Does not cast with .ipn from castage, plain returns crew as if .cast
-            had been created with naive so no special init parameter name casting.
+            Does not cast with .ipn from castage, gang holds serialized field
+            values as if .cast had been created with naive with no special init
+            parameter name casting. gang class is clan
         asdict (dict): .crew._asdict() as a field value map (dict) with
                 serialized values of the data value Matter instances whose
                 serializations respect the .cast Castage.ipn serialization formats
@@ -3158,12 +3159,12 @@ class Mediar(Structor):
         return self.data.mv.text.encode()
 
 
-class Ager(Structor):
-    """Ager is Structor subclass each instance holds a namedtuple .data of
-    named values belonging to a blindable leaf of a proof-of-age SIT. The data
-    structure use a typed attribute block (TAB) namedtuple class to enable ser/des
-    by looking up the tab field value and translating that into the appropriate
-    namedtuple class.
+class Blager(Structor):
+    """Blager (blind ager) is Structor subclass each instance holds a namedtuple
+    .data of named values belonging to a blindable leaf of a proof-of-age SIT.
+    The data structure use a typed attribute block (TAB) namedtuple class to
+    enable ser/des by looking up the tab field value and translating that into
+    the appropriate namedtuple class.
 
     Typical use case is for proof-of-age SIT to create leaves that provide blinded
     threshold of person's age at at given date for a given age threshold.
@@ -3263,75 +3264,51 @@ class Ager(Structor):
         _saidive (bool): compute saids or not
 
         Example:
-            sdig = 'ELC5L3iBVD77d_MYbYGGCUQgqQBju1o4x1Ud-z2sL-ux'
-            sdiger = Diger(qb64=dig)
-            noncer = Noncer(code=NonceDex.Salt_256)
-            adig = 'EBju1o4x1Ud-z2sL-uxLC5L3iBVD77d_MYbYGGCUQgqQ'
-            adiger = Diger(qb64=adig)
-            labeler = Labeler(text="issued")
-            data = BlindState(d=sdiger, u=noncer, td=adiger, ts=labeler)
-            name = BlindState.__name__
 
-            blinder = Blinder(data=data)
-            assert blinder.data == data
-            assert blinder.clan == BlindState
-            assert blinder.name == BlindState.__name__
-            assert blinder.cast == BlindState(d=Castage(Diger),
-                    u=Castage(Noncer, 'nonce'),
-                    td=Castage(Noncer, 'nonce'),
-                    ts=Castage(Labeler, 'text'))
-            assert blinder.crew == BlindState(d=sdig,
-                u=noncer.nonce,
-                td=adig,
-                ts=labeler.text)
-            assert blinder.asdict == data._asdict() == sealer.crew._asdict()
     """
     Saidive = True  # BlindAge structors are saidive
     Saids = dict(blid=DigDex.Blake3_256)
     Tier = Tiers.low  # since used as blinding factor not authenticator
 
     @classmethod
-    def makeUE(cls, raw=None, salt=None, date=None, age=None, met=None,
-                    tier=None, slow=False):
-        """Creates UE (unique entropy) salty nonce from provided parameters
+    def makeUE(cls, raw=None, salt=None, date=None, age=None, tier=None, slow=False):
+        """Creates 256 bit, (32 byt3) UE (unique entropy) salty nonce from
+        provided parameters
 
         Returns:
-            ue (str): blinding factor qb64
+            ue (str): blinding factor qb64 (256 bit 32 byte)
 
         Parameters:
             raw (bytes|None): raw bytes of 128 bit random crypto material as salt
                               used to derive ue
             salt (str|None): qb64 of 128 bit random crypto material as salt
-                             used to derive ue
+                             used to derive ue when raw not provided
             date (str): threshold date as legal date Dater.ls string 'YYYY-MM-DD'
             age (str): threshold age as Number.snh which is hex str
                         no leading zeros
-            met (str): threshold met state as 'yes' or 'no' for True or False respectively
-                        a value of '' empty means its a placeholder leaf at that
-                        date and age
             tier (str|None): used to generate salt when not provided
             slow (bool): True means use Argon2 slow hash derivation at tier
                          False means use Blake3 KDF mode
         """
         tier = tier if tier is not None else cls.Tier
         salter = Salter(raw=raw, qb64=salt, tier=tier, slow=slow)
-        path = f"{date}.{age}.{met}"
+        path = f"{date}.{age}"
         return Noncer(raw=salter.stretch(path=path, slow=slow),
                       code=NonceDex.Salt_256).qb64
 
 
     @classmethod
     def blind(cls, *, raw=None, salt=None, date=None, age=None, met=None,
-                      tier=None, slow=True):
-        """Creates blinded blinder by generating blinding factor ue given:
-           either raw or salt as shared secret if both None then generate bind
-           as derived from salt with path from:
-               date of age threshold evaluation,
-               age at date
-               met age threshold at date
-
-           tier for generator salt when not provided
-           slow derivation algorithm slow Argon2 or not slow Blake3 kdf mode
+                      tier=None, slow=False):
+        """Creates blinded ager from derived blinding factor ue where ue is
+        derived from shared secret provided via either raw or salt and path
+        parameters date and age where:
+            date is date of age threshold evaluation,
+            age is age threshold
+        The derivation algorithm is given by:
+           tier is Argon2 hardness when slow
+           slow is derivation algorithm, when True then use Argon2,
+               Else Blake3 kdf mode
 
         Returns:
             ager (Ager): blinded ager
@@ -3340,77 +3317,74 @@ class Ager(Structor):
             raw (bytes|None): raw bytes of 128 bit random crypto material as salt
                               used to derive ue
             salt (str|None): qb64 of 128 bit random crypto material as salt
-                             used to derive ue
+                             used to derive ue when raw not provided
             date (str): threshold date as legal date Dater.ls string 'YYYY-MM-DD'
             age (str): threshold age as Number.snh which is hex str
                         no leading zeros
-            met (str): hreshold met state as 'y' or 'n' for True or False respectively
-                        a value of '' empty means its a placeholder leaf at that
-                        date and age
+            met (str): threshold met state as 'yea' or 'nay' for True or False
+                        respectively. When empty '' then blinded ager serves
+                        as placeholder whose presenceis mean to defeat correlation
+                        based on absence or precense of a leaf at a given date age
             tier (str|None): used to generate uuid
             slow (bool): True means use Argon2 slow hash derivation at tier
                          False means use Blake3 KDF mode
         """
-        ue = cls.makeUE(raw=raw, salt=salt, date=date, age=age, met=met,
-                        tier=tier, slow=slow)
+        ue = cls.makeUE(raw=raw, salt=salt, date=date, age=age, tier=tier, slow=slow)
 
         crew = BlindAge(tab=Tabs.age, blid="", ue=ue, date=date, age=age, met=met)
 
-        return cls(crew=crew, makify=True, saidive=True)
+        return cls(crew=crew, makify=True, saidive=True)  # clan from crew
 
 
     @classmethod
     def unblind(cls, said, *, raw=None, salt=None, ue=None, date=None, age=None,
-                met="", tier=None, slow=False):
-        """Creates unblinded blinder given said, uuid, acdc said, and states
-        list of possible state values. Always attempts to unblind against the
-        empty placeholder "" state event wehen not already in states. Always
-        attempts to unblind against the empty acdc placeholder "" in addition
-        to the provided acdc SAID.
+                mets=None, tier=None, slow=False):
+        """Creates unblinded bladger given said, raw or salt or ue, and
+        date, age, and possible values for met.
 
-        unblind is agnostic about what the SAID provided by the acdc value is a
-        SAID of, not only an ACDC SAID. Blinder may therefore be used for other
-        applications where a blinded committment to so content is desirable.
+        Always attempts to unblind against the empty '' placeholder value of met
+        event when not included in mets.
 
         Returns:
-            blinder (Blinder): unblinded blinder (.crew) when possbile
-                               otherwise returns None
+            blager (Blager): unblinded blager when possbile
+                             otherwise returns None
 
         Parameters:
-            said (str): qb64 said (blid) of blinded blinder
-            raw (bytes|None): random crypto material as salt
-                used to create uuid when provided uuid is None
-            salt (str|None): qb64 of 128 bit random salt
-                used to create uuid when provided uuid is None
-                and raw is none
+            said (str): qb64 said (blid) of blinded blager
+            raw (bytes|None): raw bytes of 128 bit random crypto material as salt
+                              used to derive ue when ue not provided
+            salt (str|None): qb64 of 128 bit random crypto material as salt
+                             used to derive ue when both raw and ue not provided
             ue (str|None): qb64 blinding unique entropy hierarchically derived
-                from blindable update sn and salty nonce
+                          from raw/salt and path from date and age (see makeUE)
             date (str): threshold date as legal date Dater.ls string 'YYYY-MM-DD'
             age (str): threshold age as Number.snh which is hex str
                         no leading zeros
-            met (str): hreshold met state as 'y' or 'n' for True or False respectively
+            mets (list): possible met values from ("", "yea", "nay")
                         a value of '' empty means its a placeholder leaf at that
                         date and age
             tier (str|None): used to create uuid when provided uuid is None
             slow (bool): True means use Argon2 slow hash derivation at tier
                          False means use Blake3 KDF mode
 
-        Tests possible combinations of empty acdc, provided acdc,  with
-        empty state string plus all states strings provided by states to find
-        and unblinded blinder that verifies against the provided said and uuid.
-        Empty combinations for placeholder blinder
+        Tests possible combinations of provided  date and age with each met value
+        to find unblinded blager that verifies against the provided said and ue.
         """
         if ue is None:  # rederive ue from raw or salt and date, age, met
             if salt is None and raw is None:
                 raise InvalidValueError(f"Missing {salt=} and {raw=}")
-            ue = cls.makeUE(raw=raw, salt=salt, date=date, age=age, met=met,
-                            tier=tier, slow=slow)
+            ue = cls.makeUE(raw=raw, salt=salt, date=date, age=age, tier=tier,
+                            slow=slow)
 
+        mets = list(mets) if mets is not None else []
+        if "" not in mets:
+            mets.append("")
 
-        crew = BlindAge(tab=Tabs.age, blid="", ue=ue, date=date, age=age, met=met)
-        ager = cls(crew=crew, makify=True, saidive=True)
-        if ager.crew.blid == said:
-            return ager
+        for met in mets:
+            crew = BlindAge(tab=Tabs.age, blid="", ue=ue, date=date, age=age, met=met)
+            blager = cls(crew=crew, makify=True, saidive=True)
+            if blager.said == said:
+                return blager
         return None
 
 
@@ -3517,5 +3491,72 @@ class Ager(Structor):
         """
         return self.data.ue.nonceb
 
+    @property
+    def date(self):
+        """date property getter
+
+        Returns:
+            date (str): .data.date.ld
+        """
+        return self.data.date.ld
+
+
+    @property
+    def dateb(self):
+        """tabb property getter
+
+        Returns:
+            dateb (bytes): .date.encode()
+        """
+        return self.date.encode()
+
+
+    @property
+    def age(self):
+        """age property getter int
+
+        Returns:
+            age (int): .data.age.num
+        """
+        return self.data.age.num
+
+
+    @property
+    def ageh(self):
+        """ageh property getter hex str
+
+        Returns:
+            ageh (str): .data.age.numh
+        """
+        return self.data.age.numh
+
+
+    @property
+    def agehb(self):
+        """agehb property getter  hex bytes
+
+        Returns:
+            agehb (bytes): .ageh.encode()
+        """
+        return self.ageh.encode()
+
+    @property
+    def met(self):
+        """met property getter
+
+        Returns:
+            met (str): .data.met.text
+        """
+        return self.data.met.text
+
+
+    @property
+    def metb(self):
+        """metb property getter
+
+        Returns:
+            metb (bytes): .met.encode()
+        """
+        return self.met.encode()
 
 
