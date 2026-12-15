@@ -8701,6 +8701,10 @@ def test_bulk_anchor_update():
 
     # Query Registrar API for registries belonging to registry saids in bulk update
 
+    """Done Test"""
+
+def test_age_proof_sit():
+    """Demonstrate to build an age proof from a set of hierrachical SITS"""
 
 
     """Done Test"""
@@ -8710,3 +8714,5 @@ if __name__ == "__main__":
     test_sedi_schema()
     test_sedi_acdcs()
     test_bulk_anchor_update()
+    test_age_proof_sit()
+
