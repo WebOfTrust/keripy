@@ -436,6 +436,7 @@ class WitnessReceiptor(doing.DoDoer):
                 for witer in witers:
                     for dmsg in hab.db.cloneDelegation(hab.kever):
                         witer.msgs.append(bytearray(dmsg))
+                    _ = (yield tock)
 
                 if len(wigs) != len(wits):  # Send only when receipts are incomplete
                     for idx, witer in enumerate(witers):
