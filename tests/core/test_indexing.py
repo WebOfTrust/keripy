@@ -900,7 +900,47 @@ def test_siger():
     """ Done Test """
 
 
+def test_indexer_lead_bytes_round_trip():
+    """A code with lead bytes survives text and binary round trips.
+
+    _infil writes the lead bytes between the code and the raw, and _exfil strips them, but its
+    final length check counted them as raw, so text extraction refused what _infil had just
+    produced. Binary extraction already subtracted them. ML-DSA-44 is the first real user: its
+    2420 byte signature is 2 mod 3 and takes one lead byte in the indexed table.
+    """
+    from keri.core import Siger, Salter, MtrDex
+
+    for code in (IdrDex.TBD1, IdrDex.TBD4, IdrDex.MLDSA_44_Sig, IdrDex.MLDSA_44_Crt_Sig,
+                 IdrDex.MLDSA_44_Big_Sig, IdrDex.MLDSA_44_Big_Crt_Sig):
+        hs, ss, os, fs, ls = Indexer.Sizes[code]
+        assert ls == 1
+        raw = b'\x5a' * Indexer._rawSize(code)
+        ondex = None if code in IdxCrtSigDex else 2  # current-only codes carry no ondex
+        idx = Indexer(raw=raw, code=code, index=2, ondex=ondex)
+        assert len(idx.qb64) == fs
+
+        back = Indexer(qb64=idx.qb64)
+        assert (back.code, back.index, back.ondex, back.raw) == (code, 2, idx.ondex, raw)
+        back = Indexer(qb2=idx.qb2)
+        assert (back.code, back.index, back.ondex, back.raw) == (code, 2, idx.ondex, raw)
+
+        stream = bytearray(idx.qb64b + b'trailing')
+        assert Indexer(qb64b=stream, strip=True).raw == raw
+        assert stream == bytearray(b'trailing')
+
+    # a real ML-DSA-44 signature, made by Signer and parsed back from text
+    signer = Salter(raw=b'0123456789abcdef').signer(code=MtrDex.MLDSA_44_Seed,
+                                                     transferable=True, temp=True)
+    ser = b'an indexed signature with one lead byte'
+    siger = signer.sign(ser, index=0)
+    assert siger.code == IdrDex.MLDSA_44_Sig
+    back = Siger(qb64=siger.qb64)
+    assert back.raw == siger.raw
+    assert signer.verfer.verify(back.raw, ser)
+
+
 if __name__ == "__main__":
     test_indexer_class()
     test_indexer()
     test_siger()
+    test_indexer_lead_bytes_round_trip()
