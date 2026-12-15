@@ -474,14 +474,14 @@ class Signer(Matter):
                 if index <= 63: # (64 ** ms - 1) where ms is main index size
                     code = IdrDex.Ed448_Crt_Sig  # use small current only
                 else:
-                    code = IdrDex.Ed25519_Big_Crt_Sig  # use big current only
+                    code = IdrDex.Ed448_Big_Crt_Sig  # use big current only
             else:  # both
                 if ondex == None:
                     ondex = index  # enable default to be same
                 if ondex == index and index <= 63:  # both same and small
                     code = IdrDex.Ed448_Sig  # use  small both same
                 else:  # otherwise big or both not same so use big both
-                    code = IdrDex.Ed25519_Big_Sig  # use use big both
+                    code = IdrDex.Ed448_Big_Sig  # use use big both
 
             return Siger(raw=sig, code=code, index=index, ondex=ondex, verfer=verfer)
 

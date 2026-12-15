@@ -34,9 +34,9 @@ created = 'created' is for the created state
 updated = 'updated' is for the updated state
 
 """
-Blindage = namedtuple("Blindage", "empty issued revoked transferred created updated")
-BTStates = Blindage(empty="", issued="issued", revoked='revoked',
-                    transferred='transferred', created='created', updated='updated')
+Blindage = namedtuple("Blindage", "empty issued revoked transferred created updated yea nay")
+BTStates = Blindage(empty="", issued="issued", revoked='revoked', transferred='transferred',
+                    created='created', updated='updated', yea='yea', nay='nay')
 
 
 """Sealage Doc String
@@ -370,10 +370,11 @@ pnode = 'pnd' means PartNode for SIT algorithm part node (per node fields)
 pleaf = 'plf' means PartLeaf for SIT algorithm part leaf (per leaf fields)
 hpleaf = 'hpl' means HierPartLeaf for SIT algorithm hier part leaf (per leaf fields)
 info = 'ifo'  means Inforage for SIT algorithm info said bound to leaf limb
+age = 'age' means BlindAge for blindable leaves in proof-of-age SIT
 """
-Tabage = namedtuple("Tabage", "node leaf hleaf proof tree pnode pleaf hpleaf info")
+Tabage = namedtuple("Tabage", "node leaf hleaf proof tree pnode pleaf hpleaf info age")
 Tabs = Tabage(node='nod', leaf="lea", hleaf= "hfl", proof="prf", tree="tre",
-              pnode='pnd', pleaf='plf', hpleaf='hpl', info='ifo')
+              pnode='pnd', pleaf='plf', hpleaf='hpl', info='ifo', age='age')
 
 
 """Tabbed Structs (TypedAttributeBlocks) Doc String
@@ -561,6 +562,72 @@ class HierFullLeaf(namedtuple("HierFullLeaf", "tab tuid said span limb stem")):
     __slots__ = ()  # not per instance dict
     Saidive = True  # class field compute SAIDs for saidive fields from Saids
     Saids = dict(said=DigDex.Blake3_256)  # class field saidive fields/codes
+    Dummy = "#"  # class field dummy character to compute SAIDs
+
+    @property
+    def _saidive(self):
+        """Gets value of class field .Saidive"""
+        return self.Saidive
+
+    @property
+    def _saids(self):
+        """Gets copy of value of class field .Saids"""
+        return dict(self.Saids)
+
+    @property
+    def _dummy(self):
+        """Gets value of class field .Dummy"""
+        return self.Dummy
+
+
+class BlindAge(namedtuple("BlindAge", "tab blid ue date age met")):
+    """BindAge is a namedtuple subclass for blindable age threshold for the leaves
+    of a proof-of-age SIT. Comes with additional class fields and properties
+    to enable saidification in blid field.
+
+    Instance field values are Matter instances.
+    The SAID is in the 'blid' field which is computed using the .qb64 property
+    of each instance
+
+    Per part type fields: tab
+    Per tree fields: tuid
+    Per leaf fields: said, span, limb, stem
+
+   Class Fields::
+        Saidive (bool): True means compute said usind said fields given by Saids
+        Saids (dict):  labels are said field labels, values are digest codes used
+                       to compute saided fields. Overrides base class here.
+        Dummy (str): char used to calculate SAIDs
+
+    Properties::
+        _saidive (bool): gets value of .Saidive
+        _saids (dict): gets copy of value of .Saids
+        _dummy (str): get value of .Dummy
+
+    Fields::
+        tab (Tagger): Tabs.age value for tab tag
+        blid (Noncer): instance digesting BlindAge content using SAID protocol
+            said filled with dummy values for digest then replaced with computed SAID
+            saided data = tab+bliddummy+blind+date+age+met
+        ue (Noncer): instance encoding unique entropy blinding factor as
+            deterministically derived from high entropy shared secret salty-nonce
+            (Noncer) and path based on date and age fields
+        date (Dater): instance encoding legal date at which age threshold is
+            evaluated wrt the birthdate for proof
+        age (Number): instance encoding person age threshold. All thresholds are
+            evaluated as >= to age as of the date.
+        met (Labeler): instance encoding state of (met) age threshold.
+            'yes' means person's true age >= age threshold at date
+            'no' means person's true age < age threshold at date
+            '' empty string means leaf is placeholder
+
+    Equivalent but without class fields and properties of:
+    BlindAge = namedtuple("BlindAge", "tab blid ue date age met")
+    """
+
+    __slots__ = ()  # not per instance dict
+    Saidive = True  # class field compute SAIDs for saidive fields from Saids
+    Saids = dict(blid=DigDex.Blake3_256)  # class field saidive fields/codes
     Dummy = "#"  # class field dummy character to compute SAIDs
 
     @property
@@ -857,6 +924,7 @@ class BlindStateClanDom(IceMapDom):
 
 BSClanDom = BlindStateClanDom()  # create instance
 
+
 @dataclass(frozen=True)
 class BlindStateCastDom(IceMapDom):
     """BlindStateCastDom is dataclass of namedtuple instances (blind casts) whose
@@ -1011,6 +1079,7 @@ class TabClanDom(IceMapDom):
     PartLeaf: type[NamedTuple] = PartLeaf  # PartTree class reference (tab, span, limb)
     HierPartLeaf: type[NamedTuple] = HierPartLeaf  # HierPartTree class reference (tab, span, limb, stem)
     Infoage: type[NamedTuple] = Infoage  # Infoage class reference (tab, info)
+    BlindAge: type[NamedTuple] = BlindAge  # BlindAge class reference (tab, blid, ue, date, age, met)
 
     def __iter__(self):
         return iter(astuple(self))  # enables value not key inclusion test with "in"
@@ -1072,6 +1141,12 @@ class TabCastDom(IceMapDom):
                                             stem=Castage(Noncer, 'nonce'))  # HierPartLeaf instance
     Infoage: NamedTuple = Infoage(tab=Castage(Tagger, 'tag'),
                                   info=Castage(Noncer, 'nonce'))  # Infoage instance
+    BlindAge: NamedTuple = BlindAge(tab=Castage(Tagger, 'tag'),
+                                    blid=Castage(Noncer, 'nonce'),
+                                    ue=Castage(Noncer, 'nonce'),
+                                    date=Castage(Dater, 'ld'),
+                                    age=Castage(Number, 'numh'),
+                                    met=Castage(Labeler, 'text'))  # BindAge instance
 
     def __iter__(self):
         return iter(astuple(self))  # enables value not key inclusion test with "in"
@@ -1090,6 +1165,7 @@ TabClanToCodens[TClanDom.PartNode.__name__] = Codens.TypedStructs
 TabClanToCodens[TClanDom.PartLeaf.__name__] = Codens.TypedStructs
 TabClanToCodens[TClanDom.HierPartLeaf.__name__] = Codens.TypedStructs
 TabClanToCodens[TClanDom.Infoage.__name__] = Codens.TypedStructs
+TabClanToCodens[TClanDom.BlindAge.__name__] = Codens.TypedStructs
 
 # two way maps of tabs to clan names and clan name to tab for tabbed namedtuples
 TabToClans = dict()
@@ -1102,6 +1178,7 @@ TabToClans[Tabs.pnode] = TClanDom.PartNode.__name__
 TabToClans[Tabs.pleaf] = TClanDom.PartLeaf.__name__
 TabToClans[Tabs.hpleaf] = TClanDom.HierPartLeaf.__name__
 TabToClans[Tabs.info] = TClanDom.Infoage.__name__
+TabToClans[Tabs.age] = TClanDom.BlindAge.__name__
 
 ClanToTabs = { val: key for key, val in TabToClans.items()}  # invert dict
 
@@ -1143,6 +1220,7 @@ class AllClanDom(IceMapDom):
     PartLeaf: type[NamedTuple] = PartLeaf  # PartLeaf class reference (tab, span, limb)
     HierPartLeaf: type[NamedTuple] = HierPartLeaf  # HierPartLeaf class reference (tab, span, limb, stem)
     Infoage: type[NamedTuple] = Infoage  # Infoage class reference (tab, info)
+    BlindAge: type[NamedTuple] = BlindAge  # BlindAge class reference (tab, blid, ue, date, age, met)
 
     def __iter__(self):
         return iter(astuple(self))  # enables value not key inclusion test with "in"
@@ -1243,6 +1321,12 @@ class AllCastDom(IceMapDom):
                                     stem=Castage(Noncer, 'nonce'))  # HierPartLeaf instance
     Infoage: NamedTuple = Infoage(tab=Castage(Tagger, 'tag'),
                                   info=Castage(Noncer, 'nonce'))  # Infoage instance
+    BlindAge: NamedTuple = BlindAge(tab=Castage(Tagger, 'tag'),
+                                    blid=Castage(Noncer, 'nonce'),
+                                    ue=Castage(Noncer, 'nonce'),
+                                    date=Castage(Dater, 'ld'),
+                                    age=Castage(Number, 'numh'),
+                                    met=Castage(Labeler, 'text'))  # BindAge instance
 
     def __iter__(self):
         return iter(astuple(self))  # enables value not key inclusion test with "in"
@@ -1367,10 +1451,14 @@ class Structor:
             primitives where data.x = Matter(qb64=crew.x).
             Use crew to deserialize values provided in qb64 form.
             Use cast to convert crew values to data CESR/Matter instance values
-            when need Matter init parameter besides qb64. Clan holds class.
-        plain (NamedTuple): instance of with .qb64 of data field values.
-            Does not cast with .ipn from castage, plain returns crew as if .cast
-            had been created with naive so no special init parameter name casting.
+            when need Matter init parameter besides qb64. crew class is clan.
+        gang (NamedTuple): instance of with .qb64 of data field values.
+            Does not cast with .ipn from castage, gang holds serialized field
+            values as if .cast had been created with naive with no special init
+            parameter name casting. gang class is clan
+        asdict (dict): .crew._asdict() as a field value map (dict) with
+                serialized values of the data value Matter instances whose
+                serializations respect the .cast Castage.ipn serialization formats
         qb64 (str): concatenated data values as qb64 str of data's primitives
         qb64b (bytes): concatenated data values as qb64b  of data's primitives
         qb2 (bytes): concatenated data values as qb2 bytes of data's primitives
@@ -2499,8 +2587,8 @@ class Blinder(Structor):
             ue (str): blinding factor qb64
 
         Parameters:
-            raw (bytes|None): random crypto material as salt
-            salt (str|None): qb64 of 128 bit random salt
+            raw (bytes|None): raw bytes of 128 bit random crypto material as salt
+            salt (str|None): qb64 of 128 bit random crypto material as salt
             sn (int): sequence number of blindable update message. Converted to
                 Number.snh which is hex str no leading zeros
             tier (str|None): used to generate salt when not provided
@@ -2508,15 +2596,15 @@ class Blinder(Structor):
                          False means use Blake3 KDF mode
         """
         tier = tier if tier is not None else cls.Tier
-        salter = Salter(raw=raw, qb64=salt, tier=tier)
+        salter = Salter(raw=raw, qb64=salt, tier=tier, slow=slow)
         path = Number(num=sn).snh
         return Noncer(raw=salter.stretch(path=path, slow=slow),
                       code=NonceDex.Salt_256).qb64
 
 
     @classmethod
-    def blind(cls, *, raw=None, salt=None, sn=1, tier=None, slow=True,
-                      acdc='', state='', bound=False, bsn=0, bd=''):
+    def blind(cls, *, raw=None, salt=None, sn=1, acdc='', state='',
+              bound=False, bsn=0, bd='', tier=None, slow=True,):
         """Creates blinded blinder by generating blinding factor uuid given:
            either raw or salt as shared secret if both None then generate salt
            sn of blindable update event,
@@ -2528,14 +2616,13 @@ class Blinder(Structor):
             blinder (Blinder): blinded blinder
 
         Parameters:
-            raw (bytes|None): random crypto material as salt used to generate uuid
-            salt (str|None): qb64 of 128 bit random salt used to generate uuid
+            raw (bytes|None): raw bytes of 128 bit random crypto material as salt
+                              used to derive ue
+            salt (str|None): qb64 of 128 bit random crypto material as salt
+                             used to derive ue
             sn (int): sequence number of blindable update message. Converted to
                 Number.snh which is hex str no leading zeros, used as the
                 derivation path to generate uuid
-            tier (str|None): used to generate uuid
-            slow (bool): True means use Argon2 slow hash derivation at tier
-                         False means use Blake3 KDF mode
             acdc (str): qb64 said of associated acdc (trans event acdc).
                 Allows empty str for placeholder
             state (str): state string value.
@@ -2550,19 +2637,23 @@ class Blinder(Structor):
                 time of state update as (cross anchor)
                     when bound==True and bsaid is not empty
                 Empty string means placeholder and bsn must be 0
+            tier (str|None): used to generate uuid
+            slow (bool): True means use Argon2 slow hash derivation at tier
+                         False means use Blake3 KDF mode
         """
-        uuid = cls.makeUE(raw=raw, salt=salt, sn=sn, tier=tier, slow=slow)
+        ue = cls.makeUE(raw=raw, salt=salt, sn=sn, tier=tier, slow=slow)
 
         if bound:
-            crew = BoundState(d="", u=uuid, td=acdc, ts=state, bn=bsn, bd=bd)
+            crew = BoundState(d="", u=ue, td=acdc, ts=state, bn=bsn, bd=bd)
         else:
-            crew = BlindState(d="", u=uuid, td=acdc, ts=state)
+            crew = BlindState(d="", u=ue, td=acdc, ts=state)
         return cls(crew=crew, makify=True, saidive=True)
 
 
     @classmethod
     def unblind(cls, said, *, ue=None, acdc="", states=None,
-                raw=None, salt=None, sn=1, tier=None, bound=False, bounds=None):
+                raw=None, salt=None, sn=1, bound=False, bounds=None,
+                tier=None, slow=True):
         """Creates unblinded blinder given said, uuid, acdc said, and states
         list of possible state values. Always attempts to unblind against the
         empty placeholder "" state event wehen not already in states. Always
@@ -2591,23 +2682,26 @@ class Blinder(Structor):
             sn (int): sequence number of blindable update message. Converted to
                 Number.snh which is hex str no leading zeros, used as the
                 derivation path to create uuid when provided uuid is None
-            tier (str|None): used to create uuid when provided uuid is None
             bound (bool): True means use BoundState
                 False means use BlindState default
             bounds (list[tuple[bsn, bd]]): possible (bsn, bd) pairs to try in
                 computing possible bound blinded state where:
                 bsn (int): possible bound issuee key event sequence number
                 bd (str): bound issuee key event SAID qb64
+            tier (str|None): used to create uuid when provided uuid is None
+            slow (bool): True means use Argon2 slow hash derivation at tier
+                         False means use Blake3 KDF mode
+
 
         Tests possible combinations of empty acdc, provided acdc,  with
         empty state string plus all states strings provided by states to find
         and unblinded blinder that verifies against the provided said and uuid.
         Empty combinations for placeholder blinder
         """
-        if ue is None:  # create uuid from salt and sn
-            if salt is None:
-                raise InvalidValueError(f"Invalid {salt=}")
-            ue = cls.makeUE(raw=raw, salt=salt, sn=sn, tier=tier)
+        if ue is None:  # rederive ue  from salt or raw and sn
+            if salt is None and raw is None:
+                raise InvalidValueError(f"Missing {salt=} and {raw=}")
+            ue = cls.makeUE(raw=raw, salt=salt, sn=sn, tier=tier, slow=slow)
 
         acdcs = [acdc]
         if "" not in acdcs:
@@ -3063,3 +3157,406 @@ class Mediar(Structor):
         Returns:
             mvb (bytes): media value as bytes TypeMedia .data.mv.text 'mv' field"""
         return self.data.mv.text.encode()
+
+
+class Blager(Structor):
+    """Blager (blind ager) is Structor subclass each instance holds a namedtuple
+    .data of named values belonging to a blindable leaf of a proof-of-age SIT.
+    The data structure use a typed attribute block (TAB) namedtuple class to
+    enable ser/des by looking up the tab field value and translating that into
+    the appropriate namedtuple class.
+
+    Typical use case is for proof-of-age SIT to create leaves that provide blinded
+    threshold of person's age at at given date for a given age threshold.
+
+    The field names for blindable age are : 'tab' 'blid' 'ue' 'date' 'age' 'met'
+
+    Ager could be extended to support other TAB namedtuple classes.
+
+    See Structor class for more details.
+
+    Inherited Class Attributes:
+        Clans (type[Namedtuple]): each value is known NamedTuple class keyed
+            by its own field names (tuple). Enables easy query of its values() to
+            find known data types given field names tuple.
+        Casts (NamedTuple): each value is primitive class of cast keyed by fields
+            names of the associated NamedTuple class in .Clans. Enables finding
+            known primitive classes given NamedTuple class of clan or instance
+            of cast or crew.
+        Names (dict):  maps tuple of clan/cast fields names to its namedtuple
+                       class type name so can look up a know clan or cast
+                       given a matching tuple
+        ClanCodens (dict): map of clan namedtuple to counter code name for
+                           ser/des as group
+        CodenClans (dict): map of counter code name to clan named tuple for
+                           ser/des as group
+        Saidive (bool): default for top level:
+                       True means compute SAID(s) for toplevel fields in .saids
+                       False means do not compute SAIDs
+        Saids (dict):  default saidive fields at top-level. Assumes .mad already
+            in most compact form.
+            Each key is label of saidive field.
+            Each value is default primitive code of said digest value to be
+                computed from serialized dummied .mad
+        Dummy (str): dummy character for computing SAIDs
+
+    Class Attributes:
+        Tier (str): Tierage value used to compute blinding factor with Salter
+
+    When known casts are provided in .Clans/.Casts then more flexible creation
+    is supported for different types of provided cast and crew.
+    When no clan is provided and an unknown cast and/or crew are provided as
+    Mappings then Structor may create custom clan from the names given by the
+    cast and/or crew keys(). Subclasses may override this behavior by raising
+    an exception for unknown or custom clans.
+
+
+    Inherited Properties:
+        data (NamedTuple): instance whose fields are named instances of CESR primitives
+        clan (type[NamedTuple]): .data's namedtuple class, class object reference
+        cast (NamedTuple | None): values are Castage instances that each provide
+            CESR primitive class references and primitive init parameters
+            used to initialize .data's primitive instances.
+        crew (NamedTuple): instance with .qb64 serialized values of .data's CESR
+            primitives where data.x = Matter(qb64=crew.x).
+            Use crew to deserialize values provided in qb64 form.
+            Use cast to convert crew values to data CESR/Matter instance values
+            when need Matter init parameter besides qb64. Clan holds class.
+        gang (NamedTuple): instance of with .qb64 of data field values.
+            Does not cast with .ipn from castage, plain returns crew as if .cast
+            had been created with naive so no special init parameter name casting.
+        asdict (dict): .crew._asdict() as a field value map (dict) with
+                serialized values of the data value Matter instances whose
+                serializations respect the .cast Castage.ipn serialization formats
+        qb64 (str): concatenated data values as qb64 str of data's primitives
+        qb64b (bytes): concatenated data values as qb64b  of data's primitives
+        qb2 (bytes): concatenated data values as qb2 bytes of data's primitives
+        said (str): qb64 said given .saids given .saids as saidive .data.d.qb64
+            primary said field value if any. None otherwise
+            primary has same label as zeroth item in .saids
+        saidb (bytes): qb64b said given .saids as saidive fields .data.d.qb64b
+        saidive (bool): True means compute SAID(s) for toplevel fields in .saids
+            False means do not compute SAIDs
+        saids (dict):   default saidive field labels and codes at top-level.
+            Assumes .mad already in most compact form.
+            Each key is label of saidive field.
+            Each value is default primitive code of said digest algo for field
+                value to be computed from serialized dummied .mad
+        dummy (str): char used to dummy saidive fields when computing said
+
+
+    Properties:
+        tab (str): value of tab field which indexes its .data namedtuple class
+        tabb (bytes): value of tab field which indexes its .data namedtuple class
+        blid (str): alias of .said property
+        blidb (bytes): alias .saidb property
+        ue (str): qb64 uuid of BlindState CESR .data.u 'u' field
+        ueb (bytes): qb64b uuid of BlindState CESR .data.u 'u' field
+
+
+
+    Methods:
+
+    Hidden:
+        _data (namedtuple): named CESR primitive instances
+        _cast (namedtuple): named Castage instances
+        _saids (dict): default top-level said fields and codes
+        _saidive (bool): compute saids or not
+
+        Example:
+
+    """
+    Saidive = True  # BlindAge structors are saidive
+    Saids = dict(blid=DigDex.Blake3_256)
+    Tier = Tiers.low  # since used as blinding factor not authenticator
+
+    @classmethod
+    def makeUE(cls, raw=None, salt=None, date=None, age=None, tier=None, slow=False):
+        """Creates 256 bit, (32 byt3) UE (unique entropy) salty nonce from
+        provided parameters
+
+        Returns:
+            ue (str): blinding factor qb64 (256 bit 32 byte)
+
+        Parameters:
+            raw (bytes|None): raw bytes of 128 bit random crypto material as salt
+                              used to derive ue
+            salt (str|None): qb64 of 128 bit random crypto material as salt
+                             used to derive ue when raw not provided
+            date (str): threshold date as legal date Dater.ls string 'YYYY-MM-DD'
+            age (str): threshold age as Number.snh which is hex str
+                        no leading zeros
+            tier (str|None): used to generate salt when not provided
+            slow (bool): True means use Argon2 slow hash derivation at tier
+                         False means use Blake3 KDF mode
+        """
+        tier = tier if tier is not None else cls.Tier
+        salter = Salter(raw=raw, qb64=salt, tier=tier, slow=slow)
+        path = f"{date}.{age}"
+        return Noncer(raw=salter.stretch(path=path, slow=slow),
+                      code=NonceDex.Salt_256).qb64
+
+
+    @classmethod
+    def blind(cls, *, raw=None, salt=None, date=None, age=None, met=None,
+                      tier=None, slow=False):
+        """Creates blinded ager from derived blinding factor ue where ue is
+        derived from shared secret provided via either raw or salt and path
+        parameters date and age where:
+            date is date of age threshold evaluation,
+            age is age threshold
+        The derivation algorithm is given by:
+           tier is Argon2 hardness when slow
+           slow is derivation algorithm, when True then use Argon2,
+               Else Blake3 kdf mode
+
+        Returns:
+            ager (Ager): blinded ager
+
+        Parameters:
+            raw (bytes|None): raw bytes of 128 bit random crypto material as salt
+                              used to derive ue
+            salt (str|None): qb64 of 128 bit random crypto material as salt
+                             used to derive ue when raw not provided
+            date (str): threshold date as legal date Dater.ls string 'YYYY-MM-DD'
+            age (str): threshold age as Number.snh which is hex str
+                        no leading zeros
+            met (str): threshold met state as 'yea' or 'nay' for True or False
+                        respectively. When empty '' then blinded ager serves
+                        as placeholder whose presenceis mean to defeat correlation
+                        based on absence or precense of a leaf at a given date age
+            tier (str|None): used to generate uuid
+            slow (bool): True means use Argon2 slow hash derivation at tier
+                         False means use Blake3 KDF mode
+        """
+        ue = cls.makeUE(raw=raw, salt=salt, date=date, age=age, tier=tier, slow=slow)
+
+        crew = BlindAge(tab=Tabs.age, blid="", ue=ue, date=date, age=age, met=met)
+
+        return cls(crew=crew, makify=True, saidive=True)  # clan from crew
+
+
+    @classmethod
+    def unblind(cls, said, *, raw=None, salt=None, ue=None, date=None, age=None,
+                mets=None, tier=None, slow=False):
+        """Creates unblinded bladger given said, raw or salt or ue, and
+        date, age, and possible values for met.
+
+        Always attempts to unblind against the empty '' placeholder value of met
+        event when not included in mets.
+
+        Returns:
+            blager (Blager): unblinded blager when possbile
+                             otherwise returns None
+
+        Parameters:
+            said (str): qb64 said (blid) of blinded blager
+            raw (bytes|None): raw bytes of 128 bit random crypto material as salt
+                              used to derive ue when ue not provided
+            salt (str|None): qb64 of 128 bit random crypto material as salt
+                             used to derive ue when both raw and ue not provided
+            ue (str|None): qb64 blinding unique entropy hierarchically derived
+                          from raw/salt and path from date and age (see makeUE)
+            date (str): threshold date as legal date Dater.ls string 'YYYY-MM-DD'
+            age (str): threshold age as Number.snh which is hex str
+                        no leading zeros
+            mets (list): possible met values from ("", "yea", "nay")
+                        a value of '' empty means its a placeholder leaf at that
+                        date and age
+            tier (str|None): used to create uuid when provided uuid is None
+            slow (bool): True means use Argon2 slow hash derivation at tier
+                         False means use Blake3 KDF mode
+
+        Tests possible combinations of provided  date and age with each met value
+        to find unblinded blager that verifies against the provided said and ue.
+        """
+        if ue is None:  # rederive ue from raw or salt and date, age, met
+            if salt is None and raw is None:
+                raise InvalidValueError(f"Missing {salt=} and {raw=}")
+            ue = cls.makeUE(raw=raw, salt=salt, date=date, age=age, tier=tier,
+                            slow=slow)
+
+        mets = list(mets) if mets is not None else []
+        if "" not in mets:
+            mets.append("")
+
+        for met in mets:
+            crew = BlindAge(tab=Tabs.age, blid="", ue=ue, date=date, age=age, met=met)
+            blager = cls(crew=crew, makify=True, saidive=True)
+            if blager.said == said:
+                return blager
+        return None
+
+
+    def __init__(self, saidive=True, **kwa):
+        """Initialize instance
+
+        Inherited Parameters:  (see Structor)
+            data (NamedTuple): fields are named primitive instances for .data
+                Given data can derive clan, cast, crew, qb64, and qb2
+            clan (type[NamedTuple]): provides class reference for generated .data
+                when data missing.
+            cast (NamedTuple | dict | Iterable): each value provides CESR
+                primitive subclass reference used to create primitive instances
+                for generating .data. Can be used to infer namedtuple type of
+                .data when data and clan missing. Takes precendence over crew.
+            crew (NamedTuple | dict | Iterable): each value provides qb64 value
+                of primitive for generating .data with .cast when data missing.
+                Can be used to infer namedtuple type of .data when data and clan
+                missing.
+            qb64b (str|bytes|bytearray|None): concatenation of qb64b data values to
+                generate .data with data and crew missing.
+            qb64 (str|bytes|bytearray|None): alias for qb64b
+            qb2 (bytes|bytearray|None): concatenation of qb2 data values to generate
+                .data when data and crew and qb64 missing.
+            strip (bool): False means do not strip each value from qb64 or qb2.
+                Default is False. True means if qb64 or qb2 are bytearray then
+                strip contained concatenated data values. Else convert qb64 or
+                qb2 to bytearray so can strip inplace. Enables parser to extract
+                data fields from front of CESR stream when stream is bytearray.
+            makify (bool): True means compute saids when .saidive
+                           False means do not comput saids even when .saidive
+            verify (bool): True means verify serialization against mad.
+                           False means do not verify
+            saids (dict):   default saidive fields at top-level.
+                          Assumes .mad already in most compact form.
+                          Each key is label of saidive field.
+                          Each value is default primitive code of said digest
+                              value to be computed from serialized dummied .mad
+            saidive (bool): True means compute SAID(s) for toplevel fields in .saids
+                        False means do not compute SAIDs
+        """
+        super().__init__(saidive=saidive, **kwa)
+
+        if self.clan is not self.TClans.BlindAge:
+            raise InvalidValueError("Invalid clan={self.clan} not BlindAge")
+
+    @property
+    def tab(self):
+        """tab property getter
+
+        Returns:
+            tab (str): .data.tab.tag
+        """
+        return self.data.tab.tag
+
+
+    @property
+    def tabb(self):
+        """tabb property getter
+
+        Returns:
+            tabb (bytes): .tab.encode()
+        """
+        return self.tab.encode()
+
+
+    @property
+    def blid(self):
+        """blid property getter (alias of .said)
+
+        Returns:
+            blid (str): qb64 of BlindState CESR .data.blid 'blid' field
+        """
+        return self.said
+
+
+    @property
+    def blidb(self):
+        """blidb property getter (alias of .saidb)
+
+        Returns:
+            blidb (bytes): qb64b of BlindState CESR .data.blid 'blidd' field
+        """
+        return self.saidb
+
+    @property
+    def ue(self):
+        """ue unique entropy property getter
+
+        Returns:
+            ue (str): qb64 (unique entropy) of BlindAge CESR .data.ue 'ue' field
+        """
+        return self.data.ue.nonce
+
+
+    @property
+    def ueb(self):
+        """ueb unique entropy property getter
+
+        alias of uuidb
+
+        Returns:
+            ueb (bytes): qb64b (unique entropy) of BlindAge CESR .data.ue 'ue' field
+        """
+        return self.data.ue.nonceb
+
+    @property
+    def date(self):
+        """date property getter
+
+        Returns:
+            date (str): .data.date.ld
+        """
+        return self.data.date.ld
+
+
+    @property
+    def dateb(self):
+        """tabb property getter
+
+        Returns:
+            dateb (bytes): .date.encode()
+        """
+        return self.date.encode()
+
+
+    @property
+    def age(self):
+        """age property getter int
+
+        Returns:
+            age (int): .data.age.num
+        """
+        return self.data.age.num
+
+
+    @property
+    def ageh(self):
+        """ageh property getter hex str
+
+        Returns:
+            ageh (str): .data.age.numh
+        """
+        return self.data.age.numh
+
+
+    @property
+    def agehb(self):
+        """agehb property getter  hex bytes
+
+        Returns:
+            agehb (bytes): .ageh.encode()
+        """
+        return self.ageh.encode()
+
+    @property
+    def met(self):
+        """met property getter
+
+        Returns:
+            met (str): .data.met.text
+        """
+        return self.data.met.text
+
+
+    @property
+    def metb(self):
+        """metb property getter
+
+        Returns:
+            metb (bytes): .met.encode()
+        """
+        return self.met.encode()
+
+

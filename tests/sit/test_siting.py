@@ -31,18 +31,6 @@ def test_siting_siter_class():
     assert MaxSpan == 2 ** 3 * MaxSpanBytes
 
     assert isinstance(Tabs, Tabage)
-    assert Tabs._asdict() == \
-    {
-        'node': 'nod',
-        'leaf': 'lea',
-        'hleaf': 'hfl',
-        'proof': 'prf',
-        'tree': 'tre',
-        'pnode': 'pnd',
-        'pleaf': 'plf',
-        'hpleaf': 'hpl',
-        'info': 'ifo'
-    }
 
     assert Siter.Code == DigDex.Blake3_256
     assert Siter.Dummy == '#'

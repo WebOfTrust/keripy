@@ -2,6 +2,7 @@
 """
 keri.core.coring module
 """
+import datetime
 import json
 from collections import namedtuple
 from collections.abc import Sequence, Mapping
@@ -36,8 +37,8 @@ from ..kering import (EmptyMaterialError, RawMaterialError, SoftMaterialError,
 
 from ..help import (sceil, isNonStringIterable, isNonStringSequence,
                     intToB64, b64ToInt, decodeUtf8, codeB64ToB2, nabSextets,
-                    codeB2ToB64, Reb64, Reatt, Repath,
-                    nowIso8601, fromIso8601)
+                    codeB2ToB64, Reld, Reb64, Reatt, Repath,
+                    nowIso8601, fromIso8601, toIso8601)
 
 DSS_SIG_MODE = "fips-186-3"
 ECDSA_256r1_SEEDBYTES = 32
@@ -283,6 +284,7 @@ class MatterCodex:
     ECDSA_384r1:          str = '0Q'  # ECDSA secp384r1 49 Byte verification or encryption key transferable, basic derivation.
     ECDSA_521r1N:         str = '0R'  # ECDSA secp521r1 67 Byte verification key non-transferable, basic derivation.
     ECDSA_521r1:          str = '0S'  # ECDSA secp521r1 67 Byte verification or encryption key transferable, basic derivation.
+    LegalDate:            str = '0T'  # Legal Date in either full-date YYYY-MM-DD or extensible date __YYYYMMDD format.
     ECDSA_256k1N:         str = '1AAA'  # ECDSA secp256k1 verification key non-transferable, basic derivation.
     ECDSA_256k1:          str = '1AAB'  # ECDSA public verification or encryption key, basic derivation
     Ed448N:               str = '1AAC'  # Ed448 57 Byte non-transferable public signing verification key. Basic derivation.
@@ -835,6 +837,7 @@ class Matter:
         '0Q': Sizage(hs=2, ss=0, xs=0, fs=68, ls=0),
         '0R': Sizage(hs=2, ss=0, xs=0, fs=92, ls=0),
         '0S': Sizage(hs=2, ss=0, xs=0, fs=92, ls=0),
+        '0T': Sizage(hs=2, ss=10, xs=0, fs=12, ls=0),
         '1AAA': Sizage(hs=4, ss=0, xs=0, fs=48, ls=0),
         '1AAB': Sizage(hs=4, ss=0, xs=0, fs=48, ls=0),
         '1AAC': Sizage(hs=4, ss=0, xs=0, fs=80, ls=0),
@@ -2082,18 +2085,22 @@ class Decimer(Matter):
 
 
 class Dater(Matter):
-    """
-    Dater is subclass of Matter, cryptographic material, for RFC-3339 profile of
-    ISO-8601 formatted datetimes.
+    """Dater is subclass of Matter, cryptographic material, for two different
+    types of dates. The first are datetime stamps (dts) as per the IETF RFC-3339
+    profile of ISO-8601 formatted datetime stamps. The second are statutory or
+    legal dates. The syntax unambiguously separates the two. The CESR code
+    indicates which type datetime stamp (dts) or legal date (date) is encoded
+    in the primitive.
 
+    Datetime Stamps:
     Dater provides a custom Base64 coding of an ASCII RFC-3339 profile of an
-    ISO-8601 datetime by replacing (using translate) the three non-Base64 characters,
-    ':.+' with the Base64 equivalents, 'cdp' respectively.
+    ISO-8601 datetime stampe by replacing (using translate) the three non-Base64
+    characters, ':.+' with the Base64 equivalents, 'cdp' respectively.
 
     Dater provides a more compact representation than would be obtained by converting
     the raw ASCII RFC-3339 profile ISO-8601 datetime to Base64.
-    Dater supports datetimes as attached crypto material in replay of events for
-    the datetime of when the event was first seen.
+    Dater supports datetime stamps as attached crypto material in replay of events
+    for the datetime of when the event was first seen.
     The datetime textual representation is restricted to a specific 32 byte
     variant (profile) of ISO-8601 datetime with microseconds and UTC offset in
     HH:MM (See RFC-3339).
@@ -2110,17 +2117,45 @@ class Dater(Matter):
     '1AAG2020-08-22T17c50c09d988921p00c00'
     '1AAG2020-08-22T17c50c09d988921-01c00'
 
-
     The qualified binary version, .qb2 is the Base64 decoding the qualified Base64,
     qb64, '1AAG2020-08-22T17c50c09d988921p00c00'
 
     The raw binary of the fully encoded version is the Base64 decoding of the
     the datetime only portion, '2020-08-22T17c50c09d988921p00c00'
 
-    Use the properties to get the different representations
-    .dts is ASCII RFC-3339 of ISO-8601
+    Statutory or Legal Dates:
+    There is no corresponding IETF or ISO specification for the representation of
+    statutory "legal" dates. A statutory date is always resolved to a legal
+    jurisdiction usually defined in the context of a specific contract, statue,
+    or regulation. There is no way to carry that jurisdiction in a datetime stamp.
+    A timezone is not a jurisdiction. While in some cases it may be possible to
+    map a given datetime stamp timezone to a jusrisdiction it does not guarantee
+    to meet the statutory requirements. Effective statutory dates may also be a
+    function of local jurisdiction and court calendars which include moving the
+    effective date off from holidays and weekends and resolving time to court
+    calendars.  Setting the time portion of a datetime stamp cannot convey this
+    distinction unless there is an additional contextual definition that specifes
+    that it is not a true datetime stamp but merely a datetime stamp used as a
+    legal date within a given jurisdiciton and the time fields in the stamp are
+    to be ignored.  For syntax Dater supports three formates for legal dates.
+    These are:
+    '2026-12-01  (RFC-3339 8601 full-date part),
+    `__20261201`  (CESR Extensible Date )  (eventually could support years beyond 9999)
+    '20261201' (RFC 5545 iCalendar, ical date)
+
+    In CESR all primitives must align on 24 bit boundaries This means that a
+    legal date in its most compact form (ical) requires 8 Base64 characters the
+    minimum primitive size with prefixed code is therefore 12 characters. This
+    gives 0, 2, or 3 extra characters depending on code size. By selecting a
+    two char code we have 2 extra characters which means internally either the
+    full-date or the CESR extensible date will fit and both can be converted to
+    ical date.
+
+    Use the properties to get the different representations:
+    .dts is datetime stamp in ASCII as per IETF RFC-3339 of ISO-8601
+    .date is legal date in one of FullDate,
     .qb64 is qualified Base64 encoding with derivation code proem and ':.+'
-    replaced with 'cdp'
+          replaced with 'cdp'
     .qb2 is qualified binary decoding of the .qb64
     .code is text CESR derivation code
     .raw is binary version of the converted datetime only portion of .qb64
@@ -2140,7 +2175,10 @@ class Dater(Matter):
         .transferable is Boolean, True when transferable derivation code False otherwise
 
     Properties:
-        .dts is the ISO-8601 datetime string
+        .dts (str): datetime stamp using the IETF RFC-3339 profile of ISO-8601
+        .date (str): legal date uses either full-date or ical date format
+                     full-date is round tripped using full-date format
+                     ical date is round tripped using CESR extensible date format
 
     Hidden:
         ._pad is method to compute  .pad property
@@ -2150,13 +2188,15 @@ class Dater(Matter):
         ._infil is method to compute fully qualified Base64 from .raw and .code
         ._exfil is method to extract .code and .raw from fully qualified Base64
 
-    Methods:"""
+    Methods:
+    """
     ToB64 = str.maketrans(":.+", "cdp")  #  translate characters
     FromB64 = str.maketrans("cdp", ":.+")  #  translate characters
 
-    def __init__(self, raw=None, qb64b=None, qb64=None, qb2=None,
-                 code=MtrDex.DateTime, dts=None, **kwa):
-        """
+    def __init__(self, raw=None, code=MtrDex.DateTime, soft='', qb64b=None,
+                 qb64=None, qb2=None, dts=None, ld=None, **kwa):
+        """Initialize instance
+
         Inherited Parameters:  (see Matter)
             raw is bytes of unqualified crypto material usable for crypto operations
             qb64b is bytes of fully qualified crypto material
@@ -2166,41 +2206,115 @@ class Dater(Matter):
             index is int of count of attached receipts for CryCntDex codes
 
         Parameters:
-            dts: the RFC-3339 profile of RFC ISO-8601 datetime as str or bytes"""
-        if raw is None and qb64b is None and qb64 is None and qb2 is None:
-            if dts is None:  # defaults to now
-                dts = nowIso8601()
+            dts (str|bytes): the RFC-3339 profile of RFC ISO-8601 datetime
+            ld (str|bytes):  legal date in either full-date, extensible date,
+                                of ical date format.
+        """
+        if (raw is None and not soft and qb64b is None and qb64 is None and
+                qb2 is None):
+            if dts is None:
+                if ld is not None:
+                    if hasattr(ld, "decode"):
+                        ld = ld.encode()  # convert to str
+                    if not (matcher := Reld.match(ld)):
+                        raise ValidationError("Invalid legal date {ld=}")
+                    code = MtrDex.LegalDate
+                    mgd = matcher.groupdict()
+                    if mgd['year0']:  # full-dict format in and out
+                        soft = f"{mgd['year0']}-{mgd['month0']}-{mgd['day0']}"
 
-            if hasattr(dts, "decode"):
-                dts = dts.decode("utf-8")
-            qb64 = MtrDex.DateTime + dts.translate(self.ToB64)
+                    elif mgd['year1']:  # extensible format in and out
+                        soft = f"__{mgd['year1']}{mgd['month1']}{mgd['day1']}"
 
-        super(Dater, self).__init__(raw=raw, qb64b=qb64b, qb64=qb64, qb2=qb2,
-                                    code=code, **kwa)
-        if self.code != MtrDex.DateTime:
-            raise ValidationError("Invalid code = {} for Dater date time."
-                                  "".format(self.code))
+                    else: # ical format in extensible out
+                        soft = f"__{mgd['year2']}{mgd['month2']}{mgd['day2']}"
+
+                elif code == MtrDex.LegalDate:  # default to today naive
+                    today = datetime.date.today().isoformat()  # used full-date format
+                    soft = f"{today}"
+
+                else:  # legacy default to datetime stamp
+                    dts = nowIso8601()    # defaults to now
+                    qb64 = MtrDex.DateTime + dts.translate(self.ToB64)
+
+            else:  # dts provided
+                if hasattr(dts, "decode"):
+                    dts = dts.decode()  # convert to str
+                qb64 = MtrDex.DateTime + dts.translate(self.ToB64)
+
+        # soft and code supercede qb64
+        super(Dater, self).__init__(raw=raw, soft=soft, code=code, qb64b=qb64b,
+                                    qb64=qb64, qb2=qb2, **kwa)
+        if self.code not in (MtrDex.DateTime, MtrDex.LegalDate):
+            raise ValidationError(f"Invalid datetime stamp or legal date "
+                                  f"code={self.code} for Dater")
 
     @property
     def dts(self):
+        """Property dts:  date-time-stamp str
+        Returns:
+            dts (str): .qb64 translated to RFC-3339 profile of ISO 8601 datetime
         """
-        Property dts:  date-time-stamp str
-        Returns .qb64 translated to RFC-3339 profile of ISO 8601 datetime str"""
+        if self.code == MtrDex.LegalDate:  # ld encoded
+            return toIso8601(datetime.datetime.combine(self.date,
+                                                       datetime.time.min,
+                                                  tzinfo=datetime.timezone.utc))
+
         return self.qb64[self.Sizes[self.code].hs:].translate(self.FromB64)
 
     @property
     def dtsb(self):
+        """Property dtsb:  date-time-stamp bytes
+        Returns:
+            dtsb (bytes): .qb64b translated to RFC-3339 profile of ISO 8601 datetime
         """
-        Property dtsb:  date-time-stamp bytes
-        Returns .qb64 translated to RFC-3339 profile of ISO 8601 datetime bytes"""
-        return self.qb64[self.Sizes[self.code].hs:].translate(self.FromB64).encode("utf-8")
+        return self.dts.encode()
 
     @property
     def datetime(self):
+        """Property datetime:
+        Returns:
+            dts (datetime.datetime): instance converted from .dts
         """
-        Property datetime:
-        Returns datetime.datetime instance converted from .dts"""
         return fromIso8601(self.dts)
+
+    @property
+    def ld(self):
+        """Property ld:  legal date str
+        Returns:
+            ld (str): .qb64 translated to full-date or ical date as appropriate
+        """
+        if self.code == MtrDex.DateTime:  # dts encoded
+            return self.datetime.date().isoformat()
+
+        ld = self.qb64[self.Sizes[self.code].hs:]
+        if "_" in ld:  # extensible convert to ical
+            return ld.lstrip("_")
+        return ld  # full-date
+
+    @property
+    def ldb(self):
+        """Property dtsb:  legal date bytes
+        Returns:
+            ldb (bytes): .qb64b translated to full-date or ical date as appropriate
+        """
+        return self.ld.encode()  # make bytes
+
+    @property
+    def date(self):
+        """Property date:
+        Returns:
+            date (datetime.date) instance naive date converted from .ld
+        """
+        if self.code == MtrDex.DateTime:  # dts encoded
+            return self.datetime.date()
+
+        if '-' in self.ld:
+            return datetime.date.fromisoformat(self.ld)
+
+        return datetime.datetime.strptime(self.ld, "%Y%m%d").date()
+
+
 
 
 class Tagger(Matter):
@@ -2281,7 +2395,7 @@ class Tagger(Matter):
 
         if tag:
             if hasattr(tag, "encode"):  # make tag bytes for regex
-                tag = tag.encode("utf-8")
+                tag = tag.encode()
 
             if not Reb64.match(tag):
                 raise InvalidSoftError(f"Non Base64 chars in {tag=}.")
@@ -2611,6 +2725,14 @@ class Truther(Matter):
         truth (bool): True if code == MtrDex.Yes, False otherwise
         """
         return True if self.code == MtrDex.Yes else False
+
+
+    @property
+    def yn(self):
+        """Returns:
+            yn (str): 'y' if .truth  'n' otherwise
+        """
+        return 'y' if self.code == MtrDex.Yes else 'n'
 
 
 # Versage namedtuple
