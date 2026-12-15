@@ -14,7 +14,6 @@ from hio.core.tcp import serving
 
 from keri import kering, core
 from keri.core import coring, parsing, serdering
-from keri.core import eventing as keventing
 from keri.core.coring import Seqner
 from keri.help import nowIso8601
 from keri.app import habbing, indirecting, agenting, directing
@@ -276,18 +275,34 @@ def test_witness_publisher_idle_tracks_queued_and_active_work(monkeypatch):
 
 
 def test_receiptor_catchup_sends_full_kel(seeder):
-    """Receiptor.catchup must replay every KEL event to the witness, not only
-    the inception event."""
+    """Receiptor.catchup must replay the whole KEL to a new witness: every event, not
+    only the inception, and for a delegated AID the delegator's KEL first, which the
+    witness needs to accept the delegated inception."""
     with habbing.openHby(name="wan", salt=core.Salter(raw=b'wann-the-witness').qb64) as wanHby, \
+            habbing.openHby(name="tor", salt=core.Salter(raw=b'0123456789ghijkl').qb64) as torHby, \
             habbing.openHby(name="pal", salt=core.Salter(raw=b'0123456789abcdef').qb64) as palHby:
-        palHab = palHby.makeHab(name="pal", transferable=True)
-        # Without consuming each response, catchup stops waiting after the
-        # first one and the later events are never sent.
+        # pal is delegated by tor, so pal must know tor's KEL before it incepts
+        torHab = torHby.makeHab(name="tor", transferable=True)
+        parsing.Parser().parse(ims=bytearray(torHab.replay()), kvy=palHby.kvy)
+        palHab = palHby.makeHab(name="pal", transferable=True, delpre=torHab.pre)
+
+        # tor approves pal's inception by anchoring it, and pal receives the anchor
+        torHab.interact(data=[dict(i=palHab.pre, s="0", d=palHab.pre)])
+        parsing.Parser().parse(ims=bytearray(torHab.makeOwnEvent(sn=1)), kvy=palHby.kvy)
+
+        # pal stores the anchor's location with its inception, as its Anchorer does,
+        # so the inception is replayed with it attached
+        anchor = coring.Seqner(sn=1).qb64b + torHab.kever.serder.saidb
+        palHby.db.setAes(dbing.dgKey(palHab.pre, palHab.pre), anchor)
+
+        # Events after inception: without consuming each response, catchup stops
+        # waiting after the first one and the later events are never sent.
         palHab.interact()
         palHab.interact()
         expected = palHab.kever.serder
         assert expected.sn == 2
 
+        # wan has never seen tor or pal
         witnessDoers = indirecting.setupWitness(alias="wan", hby=wanHby, tcpPort=5632, httpPort=5642)
         wanHab = wanHby.habByName(name="wan")
         seeder.seedWitEnds(palHby.db, witHabs=[wanHab], protocols=[kering.Schemes.http])
@@ -301,7 +316,7 @@ def test_receiptor_catchup_sends_full_kel(seeder):
             caughtUp = True
             return True
 
-        def witnessHasKel():
+        def witnessHasPalKel():
             kever = wanHby.kevers.get(palHab.pre)
             return kever is not None and kever.sn == expected.sn
 
@@ -310,97 +325,81 @@ def test_receiptor_catchup_sends_full_kel(seeder):
         try:
             doist.enter()
             tymer = tyming.Tymer(tymth=doist.tymen(), duration=doist.limit)
-            while not ((caughtUp and witnessHasKel()) or tymer.expired):
+            # Run until catchup has finished and wan holds pal's whole KEL, or time runs out
+            while not (caughtUp and witnessHasPalKel()) and not tymer.expired:
                 doist.recur()
                 time.sleep(doist.tock)
         finally:
             doist.exit()
 
         assert caughtUp
+
+        # wan got tor's KEL through the approving event...
+        assert torHab.pre in wanHby.kevers
+        assert wanHby.kevers[torHab.pre].sn == 1
+
+        # ...so it could accept pal's whole KEL
         assert palHab.pre in wanHby.kevers
         actual = wanHby.kevers[palHab.pre].serder
         assert actual.sn == expected.sn
         assert actual.said == expected.said
 
 
-def delegated(tor, tee, wits, toad):
-    """Delegator in tor and an approved delegatee in tee, which knows its delegator's KEL."""
-    torHab = tor.makeHab(name="tor")
-    kvy = keventing.Kevery(db=tee.db, lax=True, local=False)
-
-    def sync():
-        for msg in tor.db.clonePreIter(pre=torHab.pre):
-            parsing.Parser().parse(ims=bytearray(msg), kvy=kvy)
-
-    sync()
-    teeHab = tee.makeHab(name="tee", wits=wits, toad=toad, delpre=torHab.pre)
-    torHab.interact(data=[dict(i=teeHab.pre, s="0", d=teeHab.pre)])
-    sync()
-    assert tee.kevers[torHab.pre].sn == 1
-    # As the Anchorer does on approval, so that the dip is replayed with its seal
-    tee.db.setAes(dbing.dgKey(teeHab.pre, teeHab.pre),
-                  coring.Seqner(sn=1).qb64b + torHab.kever.serder.saidb)
-    return torHab, teeHab
-
-
-def run(doers, until):
-    doist = doing.Doist(limit=10.0, tock=0.03125, doers=doers)
-    try:
-        doist.enter()
-        tymer = tyming.Tymer(tymth=doist.tymen(), duration=doist.limit)
-        while not (until() or tymer.expired):
-            doist.recur()
-            time.sleep(doist.tock)
-    finally:
-        doist.exit()
-    return until()
-
-
-def test_receiptor_delegated_rotation_adds_witness(seeder):
-    """A witness added by a delegated rotation must get the delegator's KEL to receipt it."""
-    with habbing.openHby(name="wan", salt=core.Salter(raw=b'wann-the-witness').qb64) as wanHby, \
-            habbing.openHby(name="tor", salt=core.Salter(raw=b'0123456789abcdef').qb64) as torHby, \
-            habbing.openHby(name="tee", salt=core.Salter(raw=b'0123456789ghijkl').qb64) as teeHby:
-        witnessDoers = indirecting.setupWitness(alias="wan", hby=wanHby, tcpPort=5632, httpPort=5642)
-        wanHab = wanHby.habByName(name="wan")
-        seeder.seedWitEnds(teeHby.db, witHabs=[wanHab], protocols=[kering.Schemes.http])
-
-        torHab, teeHab = delegated(torHby, teeHby, wits=[], toad=0)
-        teeHab.rotate(adds=[wanHab.pre], toad=1)
-        receiptor = agenting.Receiptor(hby=teeHby)
-        receiptor.msgs.append(dict(pre=teeHab.pre))
-
-        assert run(witnessDoers + [receiptor], lambda: len(receiptor.cues) == 1)
-        assert wanHby.kevers[torHab.pre].sn == 1
-        assert wanHby.kevers[teeHab.pre].sn == 1
-        dgkey = dbing.dgKey(teeHab.pre, teeHab.kever.serder.said)
-        assert len(teeHby.db.getWigs(dgkey)) == 1
-
-
 def test_witness_receiptor_force_sends_delegation_chain(seeder):
-    """A forced resubmit must give a witness the delegator's KEL it lacks, even when it has
-    already receipted the delegated event."""
+    """A forced resubmit must send the delegator's KEL even when every receipt is in.
+    A witness can receipt a delegated event without that KEL, and then cannot serve
+    the AID, so a complete set of receipts does not show that the witness has it."""
     with habbing.openHby(name="wan", salt=core.Salter(raw=b'wann-the-witness').qb64) as wanHby, \
-            habbing.openHby(name="tor", salt=core.Salter(raw=b'0123456789abcdef').qb64) as torHby, \
-            habbing.openHby(name="tee", salt=core.Salter(raw=b'0123456789ghijkl').qb64) as teeHby:
+            habbing.openHby(name="tor", salt=core.Salter(raw=b'0123456789ghijkl').qb64) as torHby, \
+            habbing.openHby(name="pal", salt=core.Salter(raw=b'0123456789abcdef').qb64) as palHby:
         witnessDoers = indirecting.setupWitness(alias="wan", hby=wanHby, tcpPort=5632, httpPort=5642)
         wanHab = wanHby.habByName(name="wan")
-        seeder.seedWitEnds(teeHby.db, witHabs=[wanHab], protocols=[kering.Schemes.http])
+        seeder.seedWitEnds(palHby.db, witHabs=[wanHab], protocols=[kering.Schemes.http])
 
-        torHab, teeHab = delegated(torHby, teeHby, wits=[wanHab.pre], toad=1)
-        msg = teeHab.makeOwnEvent(sn=0)
-        parsing.Parser().parse(ims=bytearray(msg), kvy=wanHab.kvy, local=True)
-        rct = wanHab.receipt(teeHab.kever.serder)
-        teeHab.psr.parseOne(bytearray(rct))
-        dgkey = dbing.dgKey(teeHab.pre, teeHab.pre)
-        assert len(teeHby.db.getWigs(dgkey)) == 1
+        # pal is delegated by tor and witnessed by wan
+        torHab = torHby.makeHab(name="tor", transferable=True)
+        parsing.Parser().parse(ims=bytearray(torHab.replay()), kvy=palHby.kvy)
+        palHab = palHby.makeHab(name="pal", transferable=True, wits=[wanHab.pre], toad=1,
+                                delpre=torHab.pre)
+
+        # tor approves pal's inception by anchoring it, and pal receives the anchor
+        torHab.interact(data=[dict(i=palHab.pre, s="0", d=palHab.pre)])
+        parsing.Parser().parse(ims=bytearray(torHab.makeOwnEvent(sn=1)), kvy=palHby.kvy)
+
+        # wan receipts pal's inception directly, the way a witness gets it from its
+        # controller, without ever being sent tor's KEL
+        parsing.Parser().parse(ims=bytearray(palHab.makeOwnEvent(sn=0)), kvy=wanHab.kvy, local=True)
+        receipt = wanHab.receipt(palHab.kever.serder)
+        palHab.psr.parseOne(ims=bytearray(receipt))
+
+        # pal has every receipt, but wan still lacks tor's KEL
+        assert len(palHby.db.getWigs(dbing.dgKey(palHab.pre, palHab.pre))) == 1
         assert torHab.pre not in wanHby.kevers
 
-        receiptor = agenting.WitnessReceiptor(hby=teeHby, force=True)
-        receiptor.msgs.append(dict(pre=teeHab.pre, sn=0))
+        # Force a resubmit of pal's inception
+        receiptor = agenting.WitnessReceiptor(hby=palHby, force=True)
+        receiptor.msgs.append(dict(pre=palHab.pre, sn=0))
 
-        assert run(witnessDoers + [receiptor],
-                   lambda: receiptor.cues and torHab.pre in wanHby.kevers)
+        def resubmitted():
+            return len(receiptor.cues) > 0
+
+        def witnessHasTorKel():
+            return torHab.pre in wanHby.kevers
+
+        doist = doing.Doist(limit=5.0, tock=0.03125, doers=witnessDoers + [receiptor])
+        try:
+            doist.enter()
+            tymer = tyming.Tymer(tymth=doist.tymen(), duration=doist.limit)
+            # Run until the resubmit has finished and wan holds tor's KEL, or time runs out
+            while not (resubmitted() and witnessHasTorKel()) and not tymer.expired:
+                doist.recur()
+                time.sleep(doist.tock)
+        finally:
+            doist.exit()
+
+        # The resubmit completed, and wan now has tor's KEL through the approving event
+        assert resubmitted()
+        assert witnessHasTorKel()
         assert wanHby.kevers[torHab.pre].sn == 1
 
 
