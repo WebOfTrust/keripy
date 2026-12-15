@@ -7,6 +7,7 @@ import pytest
 
 import os
 import uuid
+from dataclasses import asdict
 
 from hio.base import doing
 
@@ -17,7 +18,7 @@ from keri.help import helping
 
 from keri.core import (Kramer, Kevery, Salter, Seqner, Number,
                        Diger, Dater, Parser, SerderKERI,
-                       Tiers, MtrDex, NumDex)
+                       Tiers, MtrDex, NumDex, Signer)
 
 from keri.app import (Configer, ConfigerDoer, Habery,
                       Hab, HaberyDoer, Keeper, KeeperDoer,
@@ -1498,9 +1499,16 @@ def test_seed_code_mapping_covers_every_algorithm_signer_supports():
     from keri.core.signing import SeedCodeByVerferCode
     from keri.core import Signer
 
-    seed_codes = [MtrDex.Ed25519_Seed, MtrDex.ECDSA_256r1_Seed, MtrDex.ECDSA_256k1_Seed,
-                  MtrDex.Ed448_Seed, MtrDex.ECDSA_384r1_Seed, MtrDex.ECDSA_521r1_Seed,
-                  MtrDex.MLDSA_44_Seed, MtrDex.MLDSA_65_Seed, MtrDex.MLDSA_87_Seed]
+    # Ask Signer which codes it can generate a seed for, rather than listing them, so a new
+    # algorithm added to Signer without a mapping entry fails here.
+    seed_codes = []
+    for code in asdict(MtrDex).values():
+        try:
+            Signer(code=code)
+        except Exception:
+            continue
+        seed_codes.append(code)
+    assert MtrDex.ECDSA_521r1_Seed in seed_codes and MtrDex.MLDSA_87_Seed in seed_codes
     for seed_code in seed_codes:
         for transferable in (True, False):
             signer = Signer(code=seed_code, transferable=transferable)
@@ -1538,6 +1546,41 @@ def test_newer_curves_rotate_on_their_own_curve_in_any_key_store(seed_code, verf
         data = b"signed after three rotations"
         siger = hab.sign(ser=data, indexed=True)[0]
         assert hab.kever.verfers[0].verify(siger.raw, data)
+
+
+def test_ingested_identifier_carries_its_algorithm_into_the_next_keys():
+    """Keys created after a Hab's ingested secrets use the ingested keys' algorithm.
+
+    Hab.make passed no ncode to Manager.ingest, which defaults to Ed25519, so an identifier
+    rebuilt from P-384 secrets moved to Ed25519 once its rotations ran past them.
+    """
+    salt = Salter(raw=b'0123456789abcdef').qb64
+    secrecies = [[Signer(code=MtrDex.ECDSA_384r1_Seed, transferable=True).qb64]
+                 for _ in range(2)]
+    with openHby(name="ingest384", temp=True, salt=salt) as hby:
+        hab = hby.makeHab(name="ingest384", secrecies=secrecies, wits=[], toad=0)
+        assert hab.kever.verfers[0].code == MtrDex.ECDSA_384r1
+        for expected_sn in (1, 2, 3):
+            hab.rotate()
+            assert hab.kever.sn == expected_sn
+            assert hab.kever.verfers[0].code == MtrDex.ECDSA_384r1
+
+
+def test_rotation_refuses_an_algorithm_it_cannot_carry_forward(monkeypatch):
+    """Rotation without ncode raises, rather than moving to Ed25519, when the current key's
+    code has no seed mapping."""
+    from keri.app import habbing
+
+    salt = Salter(raw=b'0123456789abcdef').qb64
+    with openHby(name="unmapped", temp=True, salt=salt) as hby:
+        hab = hby.makeHab(name="unmapped", icode=MtrDex.ECDSA_256r1_Seed, wits=[], toad=0)
+        monkeypatch.delitem(habbing.SeedCodeByVerferCode, MtrDex.ECDSA_256r1)
+        with pytest.raises(ValueError):
+            hab.rotate()
+        assert hab.kever.sn == 0
+
+        hab.rotate(ncode=MtrDex.ECDSA_256r1_Seed)  # an explicit ncode still works
+        assert hab.kever.sn == 1
 
 
 if __name__ == "__main__":
