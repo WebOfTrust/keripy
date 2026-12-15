@@ -1633,7 +1633,7 @@ def test_encrypter_wraps_every_seed_algorithm_signer_supports():
     encrypted. The sealed box is over the seed's fully qualified qb64, so the algorithm
     travels inside the cipher and one cipher code covers them all.
     """
-    from keri.core.signing import Encrypter, Decrypter, SeedCodes, Signer
+    from keri.core.signing import Encrypter, Decrypter, SeedCodes, Signer, CiXVarQB64Dex
     from keri.core.coring import MtrDex
 
     seed = Signer(code=MtrDex.Ed25519_Seed)  # the decryption key pair is always Ed25519
@@ -1642,10 +1642,18 @@ def test_encrypter_wraps_every_seed_algorithm_signer_supports():
 
     assert MtrDex.ECDSA_256r1_Seed in SeedCodes, "P-256 must be wrappable, not just Ed25519"
 
+    # Ed448, P-384, P-521 and ML-DSA seeds are longer than the fixed seed cipher code holds
+    for seed_code in (MtrDex.Ed448_Seed, MtrDex.ECDSA_384r1_Seed, MtrDex.ECDSA_521r1_Seed,
+                      MtrDex.MLDSA_44_Seed, MtrDex.MLDSA_65_Seed, MtrDex.MLDSA_87_Seed):
+        assert seed_code in SeedCodes
+
     for seed_code in sorted(SeedCodes):
         signer = Signer(code=seed_code, transferable=True)
         cipher = encrypter.encrypt(prim=signer)
-        assert cipher.code == MtrDex.X25519_Cipher_Seed
+        if len(signer.qb64b) == 44:
+            assert cipher.code == MtrDex.X25519_Cipher_Seed
+        else:
+            assert cipher.code in CiXVarQB64Dex
 
         recovered = decrypter.decrypt(cipher=cipher, transferable=True)
         assert recovered.code == seed_code, "the algorithm must survive the round trip"

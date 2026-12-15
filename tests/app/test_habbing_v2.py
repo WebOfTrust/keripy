@@ -1498,7 +1498,9 @@ def test_seed_code_mapping_covers_every_algorithm_signer_supports():
     from keri.core.signing import SeedCodeByVerferCode
     from keri.core import Signer
 
-    seed_codes = [MtrDex.Ed25519_Seed, MtrDex.ECDSA_256r1_Seed, MtrDex.ECDSA_256k1_Seed]
+    seed_codes = [MtrDex.Ed25519_Seed, MtrDex.ECDSA_256r1_Seed, MtrDex.ECDSA_256k1_Seed,
+                  MtrDex.Ed448_Seed, MtrDex.ECDSA_384r1_Seed, MtrDex.ECDSA_521r1_Seed,
+                  MtrDex.MLDSA_44_Seed, MtrDex.MLDSA_65_Seed, MtrDex.MLDSA_87_Seed]
     for seed_code in seed_codes:
         for transferable in (True, False):
             signer = Signer(code=seed_code, transferable=transferable)
@@ -1508,6 +1510,35 @@ def test_seed_code_mapping_covers_every_algorithm_signer_supports():
                 f"but the inverse map has no entry for it"
             )
             assert SeedCodeByVerferCode[verfer_code] == seed_code
+
+@pytest.mark.parametrize("seed_code, verfer_code", [
+    (MtrDex.Ed448_Seed, MtrDex.Ed448),
+    (MtrDex.ECDSA_384r1_Seed, MtrDex.ECDSA_384r1),
+    (MtrDex.ECDSA_521r1_Seed, MtrDex.ECDSA_521r1),
+])
+@pytest.mark.parametrize("bran", [None, "0123456789abcdefghijk"])
+def test_newer_curves_rotate_on_their_own_curve_in_any_key_store(seed_code, verfer_code, bran):
+    """Ed448, P-384 and P-521 identifiers can be incepted into an encrypted key store, and
+    stay on their curve past the second rotation.
+
+    The first rotation promotes keys pre-committed at inception, so it was the second that
+    fell back to Ed25519 while the seed code mapping lacked these curves. An encrypted key store
+    (bran set) refused them at inception, because Encrypter had no cipher code for a seed
+    longer than 44 qb64 chars.
+    """
+    salt = Salter(raw=b'0123456789abcdef').qb64
+    with openHby(name="newcurve", temp=True, salt=salt, bran=bran) as hby:
+        hab = hby.makeHab(name="newcurve", icode=seed_code, wits=[], toad=0)
+        assert hab.kever.verfers[0].code == verfer_code
+        for expected_sn in (1, 2, 3):
+            hab.rotate()
+            assert hab.kever.sn == expected_sn
+            assert hab.kever.verfers[0].code == verfer_code
+
+        data = b"signed after three rotations"
+        siger = hab.sign(ser=data, indexed=True)[0]
+        assert hab.kever.verfers[0].verify(siger.raw, data)
+
 
 if __name__ == "__main__":
     test_habery()

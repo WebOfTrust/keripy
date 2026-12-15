@@ -46,20 +46,6 @@ Tiers = Tierage(low='low', med='med', high='high')
 #
 # Both the transferable and non-transferable public codes map to the same seed code, because
 # transferability is a property of how the public key is encoded and not of the algorithm.
-# Todo XXXX add new seed codes and rountrips through encryptor
-#   MtrDex.Ed448: MtrDex.Ed448_Seed,
-#   MtrDex.Ed448N: MtrDex.Ed448_Seed,
-#   MtrDex.ECDSA_384r1: MtrDex.ECDSA_384r1_Seed
-#   MtrDex.ECDSA_384r1N: MtrDex.ECDSA_384r1_Seed
-#   MtrDex.ECDSA_521r1: MtrDex.ECDSA_521r1_Seed
-#   MtrDex.ECDSA_521r1N: MtrDex.ECDSA_384r1_Seed
-#   MtrDex.MLDSA_44: MtrDex.MLDSA_44_Seed
-#   MtrDex.ECDSA_44N: MtrDex.ECDSA_44_Seed
-#   MtrDex.MLDSA_65: MtrDex.MLDSA_65_Seed
-#   MtrDex.ECDSA_65N: MtrDex.ECDSA_65_Seed
-#   MtrDex.MLDSA_87: MtrDex.MLDSA_87_Seed
-#   MtrDex.ECDSA_87N: MtrDex.ECDSA_87_Seed
-
 SeedCodeByVerferCode = \
 {
     MtrDex.Ed25519: MtrDex.Ed25519_Seed,
@@ -68,11 +54,26 @@ SeedCodeByVerferCode = \
     MtrDex.ECDSA_256r1N: MtrDex.ECDSA_256r1_Seed,
     MtrDex.ECDSA_256k1: MtrDex.ECDSA_256k1_Seed,
     MtrDex.ECDSA_256k1N: MtrDex.ECDSA_256k1_Seed,
+    MtrDex.Ed448: MtrDex.Ed448_Seed,
+    MtrDex.Ed448N: MtrDex.Ed448_Seed,
+    MtrDex.ECDSA_384r1: MtrDex.ECDSA_384r1_Seed,
+    MtrDex.ECDSA_384r1N: MtrDex.ECDSA_384r1_Seed,
+    MtrDex.ECDSA_521r1: MtrDex.ECDSA_521r1_Seed,
+    MtrDex.ECDSA_521r1N: MtrDex.ECDSA_521r1_Seed,
+    MtrDex.MLDSA_44: MtrDex.MLDSA_44_Seed,
+    MtrDex.MLDSA_44N: MtrDex.MLDSA_44_Seed,
+    MtrDex.MLDSA_65: MtrDex.MLDSA_65_Seed,
+    MtrDex.MLDSA_65N: MtrDex.MLDSA_65_Seed,
+    MtrDex.MLDSA_87: MtrDex.MLDSA_87_Seed,
+    MtrDex.MLDSA_87N: MtrDex.MLDSA_87_Seed,
 }
 
 # Every private key seed Signer can be built from. Derived from the mapping above rather than
 # written out again, so the two cannot disagree about which algorithms exist.
 SeedCodes = frozenset(SeedCodeByVerferCode.values())
+
+# Length of the qb64 seed that the fixed size cipher code X25519_Cipher_Seed holds.
+FixedSeedQB64Size = 44
 
 
 class Signer(Matter):
@@ -1338,7 +1339,14 @@ class Encrypter(Matter):
                     # travels inside the cipher and decryption reconstructs the right kind of
                     # Signer. The cipher code therefore says how the wrapping was done, not
                     # which algorithm was wrapped, and one value covers all of them.
-                    code = MtrDex.X25519_Cipher_Seed
+                    #
+                    # The fixed size code holds a 44 char qb64 seed and nothing longer. Longer
+                    # seeds (Ed448, P-384, P-521 and ML-DSA) take the variable size code for QB64
+                    # plain text, which Cipher resizes to fit.
+                    if len(prim.qb64b) == FixedSeedQB64Size:
+                        code = MtrDex.X25519_Cipher_Seed
+                    else:
+                        code = CiXVarQB64Dex.X25519_Cipher_QB64_L0
                 else:
                     raise InvalidValueError(f"Unsupported primitive with code ="
                                             f" {prim.code} when cipher code is "
@@ -1532,6 +1540,18 @@ class Decrypter(Matter):
                     klas = Signer
                 elif cipher.code in CiXVarStrmDex:
                     klas = Streamer
+                elif cipher.code in CiXVarQB64Dex:
+                    # The plain text is fully qualified, so its own code says what it is.
+                    # Only seeds and salts are inferred. Anything else needs klas.
+                    pcode = Matter(qb64b=plain).code
+                    if pcode in SeedCodes:
+                        klas = Signer
+                    elif pcode == MtrDex.Salt_128:
+                        klas = Salter
+                    else:
+                        raise InvalidCodeError(f"Unsupported plain text code = {pcode}"
+                                               f" for cipher code = {cipher.code} when"
+                                               f" klas missing.")
                 else:
                     raise InvalidCodeError(f"Unsupported cipher code = {cipher.code}"
                                            f" when klas missing.")
