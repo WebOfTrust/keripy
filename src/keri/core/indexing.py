@@ -710,7 +710,7 @@ class Indexer:
 
             raw = paw[ls:]
 
-        if len(raw) != (len(qb64b) - cs) * 3 // 4:  # exact lengths
+        if len(raw) != ((len(qb64b) - cs) * 3 // 4) - ls :  # exact lengths
             raise ConversionError(f"Improperly qualified material = {qb64b}")
 
         self._code = hard
