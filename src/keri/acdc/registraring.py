@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 from hio.help import ogler
 
 from ..core import (BlindState, Blinder, BoundState, Diger, Infoage, Noncer,
-                    Number, Parser, SealSource, Tagger, Tabs, Treeage,
+                    Number, SealSource, Tagger, Tabs, Treeage,
                     messagize, reply)
 from ..kering import (ClosedError, ConfigurationError, Ilks, MisanchorError,
                       MissingAnchorError, ValidationError, Vrsn_2_0)
@@ -156,7 +156,6 @@ class Regery:
         self.names = {}
         if self.store.opened:
             self.loadRegistries()
-            self.loadPublished()
 
     def makeRegistry(self, name, prefix, **kwa):
         """Create, stage, and register a new local V2 registry.
@@ -218,78 +217,6 @@ class Regery:
                 self.regs[reg.regk] = reg
             self.names[name] = reg
 
-    def loadPublished(self):
-        """Restore finalized batch views and committed SITs from storage."""
-        byMaster = {}
-        for (master, update), stream in self.baser.bstr.getTopItemIter():
-            raw = bytearray(stream.encode())
-            parsed = Parser(version=Vrsn_2_0).parse(
-                ims=raw, framed=False, processive=False)
-            if len(parsed) != 1 or raw or len(parsed[0].tabs) != 1:
-                raise ConfigurationError("published SIT batch evidence is incomplete")
-            tabs = parsed[0].tabs[0]
-            rip = self.store.event(master)
-            event = self.store.event(update)
-            if (rip is None or event is None or len(tabs) < 2 or
-                    not isinstance(tabs[0], Treeage) or
-                    any(not isinstance(tab, Infoage) for tab in tabs[1:])):
-                raise ConfigurationError("published SIT batch evidence is incomplete")
-            children = tuple(self.store.event(tab.info.qb64)
-                             for tab in tabs[1:])
-            if any(child is None for child in children):
-                raise ConfigurationError("published SIT child event is missing")
-            batch = PublishedBatch(rip=rip, event=event, children=children,
-                                   stream=stream.encode())
-            byMaster.setdefault(master, []).append(batch)
-
-        seenTuids = set()
-        for master, batches in byMaster.items():
-            state = None
-            publishedHeads = {}
-            published = {}
-            for batch in sorted(batches, key=lambda item: item.event.sn):
-                state = regeventing.ingestSitBatch(
-                    batch, db=self.hby.db, previous=state)
-                published[batch.event.said] = batch
-                publishedHeads[master] = batch.event.sn
-                for child in batch.children:
-                    regid = child.sad.get("rd") or child.said
-                    publishedHeads[regid] = child.sn
-                    path, included = state.tree.prove(
-                        info=Noncer(nonce=child.said), full=False)
-                    if included is not True:
-                        raise ConfigurationError("published SIT proof is missing")
-                    self.sitProofs[child.said] = regeventing.SitEventProof(
-                        path=tuple(path), master=batch.rip,
-                        updates=state.updates, blinder=state.blinder)
-            if state.tuid in seenTuids:
-                raise ConfigurationError("different masters share a SIT tree identifier")
-            seenTuids.add(state.tuid)
-            state.tree = self._committedSit(state.tuid, state.mainRoot)
-            if master in self.regs:
-                self._bulkStates[master] = _BulkState(
-                    tree=state.tree, head=state.head.said,
-                    publishedHeads=publishedHeads, batches=published)
-            else:
-                self.sitStates[master] = state
-
-        for (said,), record in self.store.proofRecords.getTopItemIter():
-            event = self.store.event(said)
-            master = self.store.event(record.master)
-            updates = tuple(self.store.event(update) for update in record.updates)
-            path = self.baser.spfs.get(keys=Diger(qb64=said))
-            if (event is None or master is None or not updates or
-                    any(update is None for update in updates) or not path):
-                raise ConfigurationError("selected SIT proof evidence is incomplete")
-            blinder = Blinder(clan=BoundState if record.bound else BlindState,
-                              qb64=record.blinder)
-            regeventing.vetSitProof(event, path, master=master,
-                                    updates=updates, blinder=blinder,
-                                    db=self.hby.db)
-            self.sitProofs[said] = regeventing.SitEventProof(
-                path=tuple(path), master=master, updates=updates,
-                blinder=blinder)
-
     def _committedSit(self, tuid, root):
         """Open the persisted SIT at the root authenticated by its master TEL."""
         tree = Siter(tuid=tuid, code=Diger(qb64=root).code,
@@ -318,10 +245,8 @@ class Regery:
         """Verify a published batch and retain its child TEL and SIT evidence.
 
         The observer supplies independently verified issuer KEL events in
-        ``hby.db`` before calling this method. Accepted TEL heads, the SIT,
-        and inclusion proofs survive reopening for IPEX verification. A child
-        previously followed through ``ingestSitTel`` may join the full batch
-        history when its accepted events agree with the published batches.
+        ``hby.db`` before calling this method. Batches must arrive in master
+        TEL order. Accepted child TELs and inclusion proofs support IPEX.
 
         Parameters:
             batch (PublishedBatch): one finalized master update, its children,
@@ -341,21 +266,6 @@ class Regery:
                 raise ConfigurationError(
                     f"published SIT child conflicts with accepted TEL: registry={regid} "
                     f"sn={event.sn} said={event.said}")
-            known = previous.registries.get(regid) if previous is not None else None
-            head = self.store.headEvent(regid)
-            if known is not None:
-                priorHead = self.store.seqEvent(regid, known[1].sn)
-                if (head is None or head.sn < known[1].sn or
-                        priorHead is None or priorHead.said != known[1].said):
-                    raise ConfigurationError(
-                        f"observer child TEL differs from accepted SIT head: registry={regid}")
-            # A selected TEL may lead the full SIT; its verified head must
-            # come from this master before the histories are reconciled.
-            if head is not None and (known is None or head.sn > known[1].sn):
-                proof = self.sitProofs.get(head.said)
-                if proof is None or proof.master.said != master:
-                    raise ConfigurationError(
-                        f"observer child TEL is not proven by this master: registry={regid}")
 
         if previous is not None:
             # Validation edits a disposable overlay, leaving the published root intact.
@@ -394,46 +304,12 @@ class Regery:
                 path=tuple(path), master=batch.rip, updates=state.updates,
                 blinder=state.blinder)
 
-        # Retain the verified master tree before accepting child TELs one by one.
-        self.store.acceptBatch((), published=batch, sitStore=state.tree.store)
+        self.store.acceptBatch(batch.children, published=batch,
+                               sitStore=state.tree.store)
         state.tree = self._committedSit(state.tuid, state.mainRoot)
         self.sitStates[master] = state
         self.sitProofs.update(proofs)
-        self.store.acceptBatch(batch.children)
         return state
-
-    def ingestSitTel(self, rip, updates, *, sitProofs):
-        """Verify and accept one child TEL using its published SIT proofs.
-
-        Supply the complete child TEL prefix and one proof per event. This
-        path needs neither the other children nor a local copy of the SIT.
-        The caller is responsible for obtaining the latest published head.
-
-        Returns:
-            RegStateRecord: verified state of the supplied child TEL head.
-        """
-        updates = tuple(sorted(updates, key=lambda event: event.sn))
-        events = (rip, *updates)
-        proofs = {}
-        for event in events:
-            proof = sitProofs.get(event.said)
-            if not isinstance(proof, regeventing.SitEventProof):
-                raise ValidationError(f"missing SIT proof for child event {event.said}")
-            proofs[event.said] = proof
-        if len({proof.master.said for proof in proofs.values()}) != 1:
-            raise ValidationError("child TEL proofs must name one master registry")
-        priorProof = self.sitProofs.get(rip.said)
-        if (priorProof is not None and
-                priorProof.master.said != proofs[rip.said].master.said):
-            raise ConfigurationError("selected child TEL changes its SIT master")
-
-        record = regeventing.vet(rip, updates, db=self.hby.db, sitProofs=proofs)
-        head = self.store.headEvent(rip.said)
-        if head is not None and head.sn > record.sn:
-            raise ConfigurationError("selected child TEL is older than its accepted head")
-        self.store.acceptBatch(events, proofs=proofs)
-        self.sitProofs.update(proofs)
-        return record
 
     def processEscrows(self):
         """Retry queued escrow work for every managed registry.
@@ -804,27 +680,6 @@ class Registrar:
             raise ConfigurationError("published TEL prefix is incomplete")
         return events
 
-    def publishedSitProof(self, master, eventSaid):
-        """Return an inclusion proof for one published child TEL event.
-
-        The proof is restored from the finalized batch on reopening and can
-        be paired with ``publishedTel`` for a selected child registry.
-        """
-        master = self._registry(master)
-        if self.rgy.regs.get(master.regk) is not master:
-            raise ConfigurationError("bulk master is not managed by this registrar")
-        state = self.rgy._bulkStates.get(master.regk)
-        event = self.rgy.store.event(eventSaid)
-        if state is None or event is None:
-            return None
-        regid = event.sad.get('rd') or event.said
-        accepted = self.rgy.store.seqEvent(regid, event.sn)
-        if (state.publishedHeads.get(regid, -1) < event.sn or
-                accepted is None or accepted.said != eventSaid):
-            return None
-        proof = self.rgy.sitProofs.get(eventSaid)
-        return proof if proof is not None and proof.master.said == master.regk else None
-
     def publishedBulk(self, master, updateSaid):
         """Read the signed reply for a finalized master registry update.
 
@@ -835,8 +690,7 @@ class Registrar:
         Returns:
             bytes | None: signed reply with the master blinder and SIT leaf
                 attachments, or ``None`` if the batch is not published. Child
-                TEL event bodies are retrieved separately with
-                ``publishedTel``. Published streams survive reopening.
+                TEL event bodies are retrieved separately with ``publishedTel``.
 
         Raises:
             ConfigurationError: if the master is not managed by this registrar.
