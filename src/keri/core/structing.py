@@ -34,9 +34,9 @@ created = 'created' is for the created state
 updated = 'updated' is for the updated state
 
 """
-Blindage = namedtuple("Blindage", "empty issued revoked transferred created updated")
-BTStates = Blindage(empty="", issued="issued", revoked='revoked',
-                    transferred='transferred', created='created', updated='updated')
+Blindage = namedtuple("Blindage", "empty issued revoked transferred created updated yes no")
+BTStates = Blindage(empty="", issued="issued", revoked='revoked', transferred='transferred',
+                    created='created', updated='updated', yes='yes', no='no')
 
 
 """Sealage Doc String
@@ -617,8 +617,8 @@ class BlindAge(namedtuple("BlindAge", "tab blid ue date age met")):
         age (Number): instance encoding person age threshold. All thresholds are
             evaluated as >= to age as of the date.
         met (Labeler): instance encoding state of (met) age threshold.
-            'y' means person's true age >= age threshold at date
-            'n' means person's true age < age threshold at date
+            'yes' means person's true age >= age threshold at date
+            'no' means person's true age < age threshold at date
             '' empty string means leaf is placeholder
 
     Equivalent but without class fields and properties of:
@@ -3306,7 +3306,7 @@ class Ager(Structor):
             date (str): threshold date as legal date Dater.ls string 'YYYY-MM-DD'
             age (str): threshold age as Number.snh which is hex str
                         no leading zeros
-            met (str): threshold met state as 'y' or 'n' for True or False respectively
+            met (str): threshold met state as 'yes' or 'no' for True or False respectively
                         a value of '' empty means its a placeholder leaf at that
                         date and age
             tier (str|None): used to generate salt when not provided

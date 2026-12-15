@@ -63,7 +63,9 @@ def test_btstates():
         'revoked': 'revoked',
         'transferred': 'transferred',
         'created': 'created',
-        'updated': 'updated'
+        'updated': 'updated',
+        'yes': 'yes',
+        'no': 'no'
     }
 
     """Done Proof"""
@@ -3977,24 +3979,26 @@ def test_ager():
                    ue=Noncer(qb64=ues[0]),
                    date=Dater(ld="2026-12-01"),
                    age=Number(num=13),
-                   met=Labeler(text='y'))  # empty said
+                   met=Labeler(text=BTStates.yes))  # empty said
 
     ager = Ager(data=data, makify=True)
     assert ager.clan == clan
     assert ager.saids == {'blid': 'E'}
-    assert ager.said == ager.blid == 'EOShdgrUvW1H_V6pF4cb-r_qGOk68FCwQc_AOc4FqaAq'
+    assert ager.said == ager.blid == 'EFzeHdam_Ips6OmHRB5GmI0TIShwhDKULLHkRb0jxdWt'
     assert ager.crew == BlindAge(tab='age',
-                                 blid='EOShdgrUvW1H_V6pF4cb-r_qGOk68FCwQc_AOc4FqaAq',
+                                 blid='EFzeHdam_Ips6OmHRB5GmI0TIShwhDKULLHkRb0jxdWt',
                                  ue='0AB0ZXN0YWdlcnNhbHQwMDAw',
                                  date='2026-12-01',
                                  age='d',
-                                 met='y')
+                                 met='yes')
+
     assert ager.gang == BlindAge(tab='Xage',
-                                 blid='EOShdgrUvW1H_V6pF4cb-r_qGOk68FCwQc_AOc4FqaAq',
+                                 blid='EFzeHdam_Ips6OmHRB5GmI0TIShwhDKULLHkRb0jxdWt',
                                  ue='0AB0ZXN0YWdlcnNhbHQwMDAw',
                                  date='0T2026-12-01',
                                  age='MAAN',
-                                 met='0J_y')
+                                 met='Xyes')
+
     assert ager.tab == Tabs.age
 
     data = BlindAge(tab=Tagger(tag=Tabs.age),
@@ -4002,7 +4006,7 @@ def test_ager():
                    ue=Noncer(qb64=ues[1]),
                    date=Dater(ld="2026-12-01"),
                    age=Number(num=13),
-                   met=Labeler(text=''))  # empty said and empty met
+                   met=Labeler(text=BTStates.empty))  # empty said and empty met
 
     ager = Ager(data=data, makify=True)
     assert ager.crew == BlindAge(tab='age',
