@@ -3970,7 +3970,6 @@ def test_ager():
     with pytest.raises(InvalidValueError):
         ager = Ager()  # test default without data, crew, or gang so raises error
 
-    code = DigDex.Blake3_256
     clan = BlindAge
 
     data = BlindAge(tab=Tagger(tag=Tabs.age),
@@ -3979,7 +3978,11 @@ def test_ager():
                    date=Dater(ld="2026-12-01"),
                    age=Number(num=13),
                    met=Labeler(text='y'))  # empty said
+
     ager = Ager(data=data, makify=True)
+    assert ager.clan == clan
+    assert ager.saids == {'blid': 'E'}
+    assert ager.said == ager.blid == 'EOShdgrUvW1H_V6pF4cb-r_qGOk68FCwQc_AOc4FqaAq'
     assert ager.crew == BlindAge(tab='age',
                                  blid='EOShdgrUvW1H_V6pF4cb-r_qGOk68FCwQc_AOc4FqaAq',
                                  ue='0AB0ZXN0YWdlcnNhbHQwMDAw',
@@ -3992,6 +3995,7 @@ def test_ager():
                                  date='0T2026-12-01',
                                  age='MAAN',
                                  met='0J_y')
+    assert ager.tab == Tabs.age
 
     data = BlindAge(tab=Tagger(tag=Tabs.age),
                    blid=Noncer(nonce=""),
@@ -3999,6 +4003,7 @@ def test_ager():
                    date=Dater(ld="2026-12-01"),
                    age=Number(num=13),
                    met=Labeler(text=''))  # empty said and empty met
+
     ager = Ager(data=data, makify=True)
     assert ager.crew == BlindAge(tab='age',
                                  blid='EG_zBOSzChpq6zk48TGk9oAGohZ8ws_tDU4SQCzat365',
@@ -4017,6 +4022,7 @@ def test_ager():
     # now test constructors .blind and validator .unblind
 
 
+    # add full set of properties and test
 
 
     """Done Test"""

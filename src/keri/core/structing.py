@@ -1452,9 +1452,12 @@ class Structor:
             Use crew to deserialize values provided in qb64 form.
             Use cast to convert crew values to data CESR/Matter instance values
             when need Matter init parameter besides qb64. Clan holds class.
-        plain (NamedTuple): instance of with .qb64 of data field values.
+        gang (NamedTuple): instance of with .qb64 of data field values.
             Does not cast with .ipn from castage, plain returns crew as if .cast
             had been created with naive so no special init parameter name casting.
+        asdict (dict): .crew._asdict() as a field value map (dict) with
+                serialized values of the data value Matter instances whose
+                serializations respect the .cast Castage.ipn serialization formats
         qb64 (str): concatenated data values as qb64 str of data's primitives
         qb64b (bytes): concatenated data values as qb64b  of data's primitives
         qb2 (bytes): concatenated data values as qb2 bytes of data's primitives
@@ -3208,11 +3211,22 @@ class Ager(Structor):
 
 
     Inherited Properties:
-        data (NamedTuple): fields are named instances of CESR primitives
-        clan (type[NamedTuple]): class reference of .data's class
-        cast (NamedTuple): CESR primitive class references of .data's primitive
-            instances
-        crew (NamedTuple): named qb64 values of .data's primitive instances
+        data (NamedTuple): instance whose fields are named instances of CESR primitives
+        clan (type[NamedTuple]): .data's namedtuple class, class object reference
+        cast (NamedTuple | None): values are Castage instances that each provide
+            CESR primitive class references and primitive init parameters
+            used to initialize .data's primitive instances.
+        crew (NamedTuple): instance with .qb64 serialized values of .data's CESR
+            primitives where data.x = Matter(qb64=crew.x).
+            Use crew to deserialize values provided in qb64 form.
+            Use cast to convert crew values to data CESR/Matter instance values
+            when need Matter init parameter besides qb64. Clan holds class.
+        gang (NamedTuple): instance of with .qb64 of data field values.
+            Does not cast with .ipn from castage, plain returns crew as if .cast
+            had been created with naive so no special init parameter name casting.
+        asdict (dict): .crew._asdict() as a field value map (dict) with
+                serialized values of the data value Matter instances whose
+                serializations respect the .cast Castage.ipn serialization formats
         qb64 (str): concatenated data values as qb64 str of data's primitives
         qb64b (bytes): concatenated data values as qb64b  of data's primitives
         qb2 (bytes): concatenated data values as qb2 bytes of data's primitives
@@ -3222,10 +3236,10 @@ class Ager(Structor):
         saidb (bytes): qb64b said given .saids as saidive fields .data.d.qb64b
         saidive (bool): True means compute SAID(s) for toplevel fields in .saids
             False means do not compute SAIDs
-        saids (dict):   default saidive fields at top-level.
+        saids (dict):   default saidive field labels and codes at top-level.
             Assumes .mad already in most compact form.
             Each key is label of saidive field.
-            Each value is default primitive code of said digest
+            Each value is default primitive code of said digest algo for field
                 value to be computed from serialized dummied .mad
         dummy (str): char used to dummy saidive fields when computing said
 
@@ -3442,6 +3456,25 @@ class Ager(Structor):
 
         if self.clan is not self.TClans.BlindAge:
             raise InvalidValueError("Invalid clan={self.clan} not BlindAge")
+
+    @property
+    def tab(self):
+        """tab property getter
+
+        Returns:
+            tab (str): .data.tab.tag
+        """
+        return self.data.tab.tag
+
+
+    @property
+    def tabb(self):
+        """tabb property getter
+
+        Returns:
+            tabb (bytes): .tab.encode()
+        """
+        return self.tab.encode()
 
 
     @property
