@@ -1677,6 +1677,25 @@ def test_encrypter_refuses_a_cipher_code_too_small_for_the_cipher_text():
     assert encrypter.encrypt(prim=signer).code == MtrDex.X25519_Cipher_Seed
 
 
+def test_signer_generates_a_random_seed_for_every_algorithm():
+    """Signer with a code and no raw makes a fresh key pair for every algorithm it supports.
+
+    The P-521 branch repeated the P-384 condition, so it never ran and a random P-521 Signer
+    raised ValueError. Salter.signer passes raw, which is why derived P-521 keys still worked.
+    """
+    from keri.core.signing import Signer
+    from keri.core.coring import MtrDex
+
+    ser = b'signed by a freshly generated key'
+    for code in (MtrDex.Ed25519_Seed, MtrDex.ECDSA_256r1_Seed, MtrDex.ECDSA_256k1_Seed,
+                 MtrDex.Ed448_Seed, MtrDex.ECDSA_384r1_Seed, MtrDex.ECDSA_521r1_Seed,
+                 MtrDex.MLDSA_44_Seed, MtrDex.MLDSA_65_Seed, MtrDex.MLDSA_87_Seed):
+        signer = Signer(code=code, transferable=True)
+        assert signer.code == code
+        assert signer.verfer.verify(signer.sign(ser).raw, ser)
+        assert Signer(code=code).raw != signer.raw
+
+
 if __name__ == "__main__":
     test_signer()
     test_salter()
@@ -1689,3 +1708,4 @@ if __name__ == "__main__":
     test_streamer()
     test_encrypter_wraps_every_seed_algorithm_signer_supports()
     test_encrypter_refuses_a_cipher_code_too_small_for_the_cipher_text()
+    test_signer_generates_a_random_seed_for_every_algorithm()

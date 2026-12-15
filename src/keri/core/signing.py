@@ -147,7 +147,7 @@ class Signer(Matter):
             elif code == MtrDex.ECDSA_384r1_Seed:
                 raw = pysodium.randombytes(ECDSA_384r1_SEEDBYTES)
                 super(Signer, self).__init__(raw=bytes(raw), code=code, **kwa)
-            elif code == MtrDex.ECDSA_384r1_Seed:
+            elif code == MtrDex.ECDSA_521r1_Seed:
                 while True:  # have to mask off 7 MSbs of 66 byte random seed
                     raw = pysodium.randombytes(ECDSA_521r1_SEEDBYTES)
                     d = int.from_bytes(raw, byteorder="big")
