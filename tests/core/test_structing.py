@@ -3958,6 +3958,7 @@ def test_ager():
 
     raws = [b'testagersalt' + b'%04x'%(i, ) for i in range(4)]
     ues = [Noncer(raw=raw).qb64 for raw in raws]
+
     assert ues == \
     [
         '0AB0ZXN0YWdlcnNhbHQwMDAw',
@@ -3967,9 +3968,56 @@ def test_ager():
     ]
 
     with pytest.raises(InvalidValueError):
-        ager = Ager()  # test default
+        ager = Ager()  # test default without data, crew, or gang so raises error
 
     code = DigDex.Blake3_256
+    clan = BlindAge
+
+    data = BlindAge(tab=Tagger(tag=Tabs.age),
+                   blid=Noncer(nonce=""),
+                   ue=Noncer(qb64=ues[0]),
+                   date=Dater(ld="2026-12-01"),
+                   age=Number(num=13),
+                   met=Labeler(text='y'))  # empty said
+    ager = Ager(data=data, makify=True)
+    assert ager.crew == BlindAge(tab='age',
+                                 blid='EOShdgrUvW1H_V6pF4cb-r_qGOk68FCwQc_AOc4FqaAq',
+                                 ue='0AB0ZXN0YWdlcnNhbHQwMDAw',
+                                 date='2026-12-01',
+                                 age='d',
+                                 met='y')
+    assert ager.gang == BlindAge(tab='Xage',
+                                 blid='EOShdgrUvW1H_V6pF4cb-r_qGOk68FCwQc_AOc4FqaAq',
+                                 ue='0AB0ZXN0YWdlcnNhbHQwMDAw',
+                                 date='0T2026-12-01',
+                                 age='MAAN',
+                                 met='0J_y')
+
+    data = BlindAge(tab=Tagger(tag=Tabs.age),
+                   blid=Noncer(nonce=""),
+                   ue=Noncer(qb64=ues[1]),
+                   date=Dater(ld="2026-12-01"),
+                   age=Number(num=13),
+                   met=Labeler(text=''))  # empty said and empty met
+    ager = Ager(data=data, makify=True)
+    assert ager.crew == BlindAge(tab='age',
+                                 blid='EG_zBOSzChpq6zk48TGk9oAGohZ8ws_tDU4SQCzat365',
+                                 ue='0AB0ZXN0YWdlcnNhbHQwMDAx',
+                                 date='2026-12-01',
+                                 age='d',
+                                 met='')
+
+    assert ager.gang == BlindAge(tab='Xage',
+                                 blid='EG_zBOSzChpq6zk48TGk9oAGohZ8ws_tDU4SQCzat365',
+                                 ue='0AB0ZXN0YWdlcnNhbHQwMDAx',
+                                 date='0T2026-12-01',
+                                 age='MAAN',
+                                 met='1AAP')
+
+    # now test constructors .blind and validator .unblind
+
+
+
 
     """Done Test"""
 
