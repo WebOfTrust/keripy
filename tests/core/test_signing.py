@@ -1653,6 +1653,28 @@ def test_encrypter_wraps_every_seed_algorithm_signer_supports():
         assert recovered.verfer.qb64 == signer.verfer.qb64
 
 
+def test_encrypter_refuses_a_cipher_code_too_small_for_the_cipher_text():
+    """A fixed size cipher code that cannot hold the sealed box is an error, not a truncation.
+
+    Cipher keeps only as many raw bytes as a fixed size code holds. Encrypting a seed longer
+    than 44 qb64 chars under X25519_Cipher_Seed used to succeed and return a cipher that could
+    never be decrypted, so a key store would have held an unrecoverable key without saying so.
+    """
+    from keri.core.signing import Encrypter, Signer
+    from keri.core.coring import MtrDex
+    from keri.kering import InvalidSizeError
+
+    seed = Signer(code=MtrDex.Ed25519_Seed)
+    encrypter = Encrypter(verkey=seed.verfer.qb64b)
+
+    signer = Signer(code=MtrDex.ECDSA_384r1_Seed, transferable=True)  # 68 char qb64
+    assert len(signer.qb64b) > 44
+    with pytest.raises(InvalidSizeError):
+        encrypter.encrypt(prim=signer, code=MtrDex.X25519_Cipher_Seed)
+
+    # a seed that fits is unaffected
+    signer = Signer(code=MtrDex.Ed25519_Seed, transferable=True)
+    assert encrypter.encrypt(prim=signer).code == MtrDex.X25519_Cipher_Seed
 
 
 if __name__ == "__main__":
@@ -1666,5 +1688,4 @@ if __name__ == "__main__":
     test_roundtrip()
     test_streamer()
     test_encrypter_wraps_every_seed_algorithm_signer_supports()
-
-
+    test_encrypter_refuses_a_cipher_code_too_small_for_the_cipher_text()

@@ -1378,7 +1378,11 @@ class Encrypter(Matter):
             pubkey (bytes): raw binary serialization of encryption public key
             code (str): cipher derivation code"""
         raw = pysodium.crypto_box_seal(ser, pubkey)
-        return Cipher(raw=raw, code=code)
+        cipher = Cipher(raw=raw, code=code)
+        if cipher.raw != raw:  # a fixed size code keeps only as much as it holds
+            raise InvalidSizeError(f"Cipher code = {code} cannot hold {len(raw)} bytes"
+                                   f" of cipher text.")
+        return cipher
 
 
 class Decrypter(Matter):
