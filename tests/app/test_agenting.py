@@ -13,7 +13,8 @@ from hio.core import http
 from hio.core.tcp import serving
 
 from keri import kering, core
-from keri.core import coring, serdering
+from keri.core import coring, parsing, serdering
+from keri.core import eventing as keventing
 from keri.core.coring import Seqner
 from keri.help import nowIso8601
 from keri.app import habbing, indirecting, agenting, directing
@@ -320,6 +321,87 @@ def test_receiptor_catchup_sends_full_kel(seeder):
         actual = wanHby.kevers[palHab.pre].serder
         assert actual.sn == expected.sn
         assert actual.said == expected.said
+
+
+def delegated(tor, tee, wits, toad):
+    """Delegator in tor and an approved delegatee in tee, which knows its delegator's KEL."""
+    torHab = tor.makeHab(name="tor")
+    kvy = keventing.Kevery(db=tee.db, lax=True, local=False)
+
+    def sync():
+        for msg in tor.db.clonePreIter(pre=torHab.pre):
+            parsing.Parser().parse(ims=bytearray(msg), kvy=kvy)
+
+    sync()
+    teeHab = tee.makeHab(name="tee", wits=wits, toad=toad, delpre=torHab.pre)
+    torHab.interact(data=[dict(i=teeHab.pre, s="0", d=teeHab.pre)])
+    sync()
+    assert tee.kevers[torHab.pre].sn == 1
+    # As the Anchorer does on approval, so that the dip is replayed with its seal
+    tee.db.setAes(dbing.dgKey(teeHab.pre, teeHab.pre),
+                  coring.Seqner(sn=1).qb64b + torHab.kever.serder.saidb)
+    return torHab, teeHab
+
+
+def run(doers, until):
+    doist = doing.Doist(limit=10.0, tock=0.03125, doers=doers)
+    try:
+        doist.enter()
+        tymer = tyming.Tymer(tymth=doist.tymen(), duration=doist.limit)
+        while not (until() or tymer.expired):
+            doist.recur()
+            time.sleep(doist.tock)
+    finally:
+        doist.exit()
+    return until()
+
+
+def test_receiptor_delegated_rotation_adds_witness(seeder):
+    """A witness added by a delegated rotation must get the delegator's KEL to receipt it."""
+    with habbing.openHby(name="wan", salt=core.Salter(raw=b'wann-the-witness').qb64) as wanHby, \
+            habbing.openHby(name="tor", salt=core.Salter(raw=b'0123456789abcdef').qb64) as torHby, \
+            habbing.openHby(name="tee", salt=core.Salter(raw=b'0123456789ghijkl').qb64) as teeHby:
+        witnessDoers = indirecting.setupWitness(alias="wan", hby=wanHby, tcpPort=5632, httpPort=5642)
+        wanHab = wanHby.habByName(name="wan")
+        seeder.seedWitEnds(teeHby.db, witHabs=[wanHab], protocols=[kering.Schemes.http])
+
+        torHab, teeHab = delegated(torHby, teeHby, wits=[], toad=0)
+        teeHab.rotate(adds=[wanHab.pre], toad=1)
+        receiptor = agenting.Receiptor(hby=teeHby)
+        receiptor.msgs.append(dict(pre=teeHab.pre))
+
+        assert run(witnessDoers + [receiptor], lambda: len(receiptor.cues) == 1)
+        assert wanHby.kevers[torHab.pre].sn == 1
+        assert wanHby.kevers[teeHab.pre].sn == 1
+        dgkey = dbing.dgKey(teeHab.pre, teeHab.kever.serder.said)
+        assert len(teeHby.db.getWigs(dgkey)) == 1
+
+
+def test_witness_receiptor_force_sends_delegation_chain(seeder):
+    """A forced resubmit must give a witness the delegator's KEL it lacks, even when it has
+    already receipted the delegated event."""
+    with habbing.openHby(name="wan", salt=core.Salter(raw=b'wann-the-witness').qb64) as wanHby, \
+            habbing.openHby(name="tor", salt=core.Salter(raw=b'0123456789abcdef').qb64) as torHby, \
+            habbing.openHby(name="tee", salt=core.Salter(raw=b'0123456789ghijkl').qb64) as teeHby:
+        witnessDoers = indirecting.setupWitness(alias="wan", hby=wanHby, tcpPort=5632, httpPort=5642)
+        wanHab = wanHby.habByName(name="wan")
+        seeder.seedWitEnds(teeHby.db, witHabs=[wanHab], protocols=[kering.Schemes.http])
+
+        torHab, teeHab = delegated(torHby, teeHby, wits=[wanHab.pre], toad=1)
+        msg = teeHab.makeOwnEvent(sn=0)
+        parsing.Parser().parse(ims=bytearray(msg), kvy=wanHab.kvy, local=True)
+        rct = wanHab.receipt(teeHab.kever.serder)
+        teeHab.psr.parseOne(bytearray(rct))
+        dgkey = dbing.dgKey(teeHab.pre, teeHab.pre)
+        assert len(teeHby.db.getWigs(dgkey)) == 1
+        assert torHab.pre not in wanHby.kevers
+
+        receiptor = agenting.WitnessReceiptor(hby=teeHby, force=True)
+        receiptor.msgs.append(dict(pre=teeHab.pre, sn=0))
+
+        assert run(witnessDoers + [receiptor],
+                   lambda: receiptor.cues and torHab.pre in wanHby.kevers)
+        assert wanHby.kevers[torHab.pre].sn == 1
 
 
 def test_witness_receiptor(seeder):
