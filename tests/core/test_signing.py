@@ -1625,124 +1625,128 @@ def test_streamer():
 
 
 def test_encrypter_wraps_every_seed_algorithm_signer_supports():
-    """An encrypted key store must be able to hold any key Signer can make.
-
-    Encrypter.encrypt picked its cipher code from a two-branch check that named Ed25519_Seed
-    and nothing else, so a P-256 identifier could be incepted into a plain key store and not
-    into an encrypted one -- and heti's lockbox, like any passcode-protected store, is
-    encrypted. The sealed box is over the seed's fully qualified qb64, so the algorithm
-    travels inside the cipher and one cipher code covers them all.
+    """
+    Test Encrypter and Decrypter round trip a seed of every algorithm Signer supports,
+    so an encrypted key store can hold any of them
     """
     from keri.core.signing import Encrypter, Decrypter, SeedCodes, Signer, CiXVarQB64Dex
     from keri.core.coring import MtrDex
 
-    seed = Signer(code=MtrDex.Ed25519_Seed)  # the decryption key pair is always Ed25519
-    encrypter = Encrypter(verkey=seed.verfer.qb64b)
+    seed = Signer(raw=b'0123456789abcdef0123456789abcdef', code=MtrDex.Ed25519_Seed)
+    encrypter = Encrypter(verkey=seed.verfer.qb64b)  # always an Ed25519 key pair
     decrypter = Decrypter(seed=seed.qb64b)
 
-    assert MtrDex.ECDSA_256r1_Seed in SeedCodes, "P-256 must be wrappable, not just Ed25519"
+    newer = {MtrDex.Ed448_Seed, MtrDex.ECDSA_384r1_Seed, MtrDex.ECDSA_521r1_Seed,
+             MtrDex.MLDSA_44_Seed, MtrDex.MLDSA_65_Seed, MtrDex.MLDSA_87_Seed}
+    assert newer - SeedCodes == set()  # any code left here is one Encrypter refuses
 
-    # Ed448, P-384, P-521 and ML-DSA seeds are longer than the fixed seed cipher code holds
-    for seed_code in (MtrDex.Ed448_Seed, MtrDex.ECDSA_384r1_Seed, MtrDex.ECDSA_521r1_Seed,
-                      MtrDex.MLDSA_44_Seed, MtrDex.MLDSA_65_Seed, MtrDex.MLDSA_87_Seed):
-        assert seed_code in SeedCodes
-
-    for seed_code in sorted(SeedCodes):
-        signer = Signer(code=seed_code, transferable=True)
+    for code in sorted(SeedCodes):
+        signer = Signer(code=code, transferable=True)
         cipher = encrypter.encrypt(prim=signer)
-        if len(signer.qb64b) == 44:
+        if len(signer.qb64b) == 44:  # all that the fixed X25519_Cipher_Seed holds
             assert cipher.code == MtrDex.X25519_Cipher_Seed
-        else:
+        else:  # Ed448, P-384, P-521 and ML-DSA seeds are longer
             assert cipher.code in CiXVarQB64Dex
 
-        recovered = decrypter.decrypt(cipher=cipher, transferable=True)
-        assert recovered.code == seed_code, "the algorithm must survive the round trip"
-        assert recovered.qb64 == signer.qb64
-        assert recovered.verfer.qb64 == signer.verfer.qb64
+        plain = decrypter.decrypt(cipher=cipher, transferable=True)
+        assert plain.code == code
+        assert plain.qb64 == signer.qb64
+        assert plain.verfer.qb64 == signer.verfer.qb64
 
 
 def test_encrypter_refuses_a_cipher_code_too_small_for_the_cipher_text():
-    """A fixed size cipher code that cannot hold the sealed box is an error, not a truncation.
-
-    Cipher keeps only as many raw bytes as a fixed size code holds. Encrypting a seed longer
-    than 44 qb64 chars under X25519_Cipher_Seed used to succeed and return a cipher that could
-    never be decrypted, so a key store would have held an unrecoverable key without saying so.
     """
-    from keri.core.signing import Encrypter, Signer
+    Test Encrypter raises rather than truncating a sealed box to fit a fixed size code
+    """
+    from keri.core.signing import Encrypter, Decrypter, Signer
     from keri.core.coring import MtrDex
     from keri.kering import InvalidSizeError
 
-    seed = Signer(code=MtrDex.Ed25519_Seed)
+    seed = Signer(raw=b'0123456789abcdef0123456789abcdef', code=MtrDex.Ed25519_Seed)
     encrypter = Encrypter(verkey=seed.verfer.qb64b)
+    decrypter = Decrypter(seed=seed.qb64b)
 
-    signer = Signer(code=MtrDex.ECDSA_384r1_Seed, transferable=True)  # 68 char qb64
-    assert len(signer.qb64b) > 44
+    # a P-384 seed is 68 chars and X25519_Cipher_Seed holds 44. This used to
+    # encrypt without error and give a cipher that could not be decrypted.
+    longsigner = Signer(code=MtrDex.ECDSA_384r1_Seed, transferable=True)
+    assert len(longsigner.qb64b) == 68
     with pytest.raises(InvalidSizeError):
-        encrypter.encrypt(prim=signer, code=MtrDex.X25519_Cipher_Seed)
+        encrypter.encrypt(prim=longsigner, code=MtrDex.X25519_Cipher_Seed)
 
-    # a seed that fits is unaffected
-    signer = Signer(code=MtrDex.Ed25519_Seed, transferable=True)
-    assert encrypter.encrypt(prim=signer).code == MtrDex.X25519_Cipher_Seed
+    # a 44 char Ed25519 seed fits and still round trips
+    shortsigner = Signer(code=MtrDex.Ed25519_Seed, transferable=True)
+    assert len(shortsigner.qb64b) == 44
+    cipher = encrypter.encrypt(prim=shortsigner, code=MtrDex.X25519_Cipher_Seed)
+    assert decrypter.decrypt(cipher=cipher, transferable=True).qb64 == shortsigner.qb64
 
 
 def test_signer_generates_a_random_seed_for_every_algorithm():
-    """Signer with a code and no raw makes a fresh key pair for every algorithm it supports.
-
-    The P-521 branch repeated the P-384 condition, so it never ran and a random P-521 Signer
-    raised ValueError. Salter.signer passes raw, which is why derived P-521 keys still worked.
+    """
+    Test Signer with a code and no raw makes a working key pair for every algorithm
     """
     from keri.core.signing import Signer
     from keri.core.coring import MtrDex
 
-    ser = b'signed by a freshly generated key'
+    ser = b'abc'
     for code in (MtrDex.Ed25519_Seed, MtrDex.ECDSA_256r1_Seed, MtrDex.ECDSA_256k1_Seed,
-                 MtrDex.Ed448_Seed, MtrDex.ECDSA_384r1_Seed, MtrDex.ECDSA_521r1_Seed,
+                 MtrDex.Ed448_Seed, MtrDex.ECDSA_384r1_Seed,
+                 MtrDex.ECDSA_521r1_Seed,  # raised ValueError, its branch tested P-384
                  MtrDex.MLDSA_44_Seed, MtrDex.MLDSA_65_Seed, MtrDex.MLDSA_87_Seed):
         signer = Signer(code=code, transferable=True)
         assert signer.code == code
-        assert signer.verfer.verify(signer.sign(ser).raw, ser)
-        assert Signer(code=code).raw != signer.raw
+
+        cigar = signer.sign(ser)
+        assert signer.verfer.verify(cigar.raw, ser)
+        assert not signer.verfer.verify(cigar.raw, ser + b'1234')
+
+        other = Signer(code=code)
+        assert other.raw != signer.raw  # each seed is fresh
 
 
 def test_decrypter_infers_only_a_whole_seed_from_var_qb64_plain_text():
-    """Without klas, a variable size QB64 cipher is decrypted as a Signer only when the whole
-    plain text is one seed.
-
-    An indexed Ed25519 signature begins with 'A', which is also the Ed25519 seed code, so its
-    first 44 chars parse as a seed. Inferring from that prefix would hand back a Signer built
-    from signature bytes.
+    """
+    Test Decrypter with no klas makes a Signer from a variable size QB64 cipher only
+    when the whole plain text is one seed
     """
     from keri.core.signing import Encrypter, Decrypter, Signer, Salter, CiXVarQB64Dex
     from keri.core.coring import MtrDex
     from keri.core.indexing import Siger, IdrDex
     from keri.kering import InvalidCodeError
 
-    seed = Signer(code=MtrDex.Ed25519_Seed)
+    seed = Signer(raw=b'0123456789abcdef0123456789abcdef', code=MtrDex.Ed25519_Seed)
     encrypter = Encrypter(verkey=seed.verfer.qb64b)
     decrypter = Decrypter(seed=seed.qb64b)
-    code = CiXVarQB64Dex.X25519_Cipher_QB64_L0
+    code = CiXVarQB64Dex.X25519_Cipher_QB64_L0  # cipher of any qb64 plain text
 
-    siger = seed.sign(b'not a seed', index=0)
-    assert siger.code == IdrDex.Ed25519_Sig and siger.qb64.startswith(MtrDex.Ed25519_Seed)
-    cipher = encrypter.encrypt(prim=siger, code=code)
+    # a whole seed is inferred
+    mlsigner = Signer(raw=b'0123456789abcdef0123456789abcdef', code=MtrDex.MLDSA_65_Seed)
+    mlcipher = encrypter.encrypt(prim=mlsigner)
+    assert mlcipher.code in CiXVarQB64Dex  # chosen because the seed is longer than 44
+    assert decrypter.decrypt(cipher=mlcipher).qb64 == mlsigner.qb64
+
+    # An indexed Ed25519 signature starts with 'A', the Ed25519 seed code, so its
+    # first 44 chars parse as a seed. It must not come back as a Signer.
+    siger = seed.sign(b'abc', index=0)
+    assert siger.code == IdrDex.Ed25519_Sig
+    assert siger.qb64[0] == MtrDex.Ed25519_Seed == 'A'
+    sigcipher = encrypter.encrypt(prim=siger, code=code)
     with pytest.raises(InvalidCodeError):
-        decrypter.decrypt(cipher=cipher)
-    assert decrypter.decrypt(cipher=cipher, klas=Siger).qb64 == siger.qb64
+        decrypter.decrypt(cipher=sigcipher)
+    assert decrypter.decrypt(cipher=sigcipher, klas=Siger).qb64 == siger.qb64
 
-    cipher = encrypter.encrypt(ser=b'not CESR at all', code=code)
+    # plain text that is not CESR at all
+    textcipher = encrypter.encrypt(ser=b'not CESR at all', code=code)
     with pytest.raises(InvalidCodeError):
-        decrypter.decrypt(cipher=cipher)
+        decrypter.decrypt(cipher=textcipher)
 
-    signer = Signer(code=MtrDex.MLDSA_65_Seed, transferable=True)
-    assert decrypter.decrypt(cipher=encrypter.encrypt(prim=signer)).qb64 == signer.qb64
-
-    # a salt is not inferred from this code, since Encrypter gives it X25519_Cipher_Salt
+    # a salt is not inferred from this code, since Encrypter gives a salt
+    # its own fixed X25519_Cipher_Salt code
     salter = Salter(raw=b'0123456789abcdef')
     assert encrypter.encrypt(prim=salter).code == MtrDex.X25519_Cipher_Salt
-    cipher = encrypter.encrypt(prim=salter, code=code)
+    saltcipher = encrypter.encrypt(prim=salter, code=code)
     with pytest.raises(InvalidCodeError):
-        decrypter.decrypt(cipher=cipher)
-    assert decrypter.decrypt(cipher=cipher, klas=Salter).qb64 == salter.qb64
+        decrypter.decrypt(cipher=saltcipher)
+    assert decrypter.decrypt(cipher=saltcipher, klas=Salter).qb64 == salter.qb64
 
 
 if __name__ == "__main__":
