@@ -8,20 +8,19 @@ from datetime import timedelta
 from collections import deque
 from types import SimpleNamespace
 
-import pysodium
 import pytest
 from keri import Ilks, Kinds, Vrsn_2_0
 from keri.acdc import (IpexHandler, Regery, Registrar, SchemaEvaluator, acdcagg,
                        acdcatt, acdcmap,
                        blindate, apply as ipexApply, admit as ipexAdmit,
-                       agree as ipexAgree, dhkeQuery, dhkeReply, grant as ipexGrant,
+                       agree as ipexAgree, grant as ipexGrant,
                        loadHandlers, offer as ipexOffer, regcept,
                        spurn as ipexSpurn)
 from keri.acdc.ipexing import _validDisclosurePath
 from keri.app import openCF, openHby
-from keri.core import (Aggor, Blinder, Codens, Compactor, Counter, Diger, Encrypter, GenDex,
+from keri.core import (Aggor, Blinder, Codens, Compactor, Counter, Diger, GenDex,
                        Kevery, Kramer, Mapper, Noncer, Number, Parser, Schemer, SealEvent,
-                       SealSource, Salter, messagize, SerderKERI, Serdery, Texter, exchange)
+                       SealSource, messagize, SerderKERI, Serdery, Texter, exchange)
 from keri.db import reopenDB
 from keri.acdc import chaining
 from keri.acdc.chaining import Verdicts
@@ -31,8 +30,6 @@ from keri.kering import (Colds, InvalidCredentialStateError,
 from keri.help import helping
 from keri.peer import Exchanger, cloneMessage, serializeMessage
 from keri.recording import TxnMsgCacheRecord
-from tests.sedi.test_sedi import (AgentSchema, AgentSchemaSaid, CoreSchema,
-                                  CoreSchemaSaid, UnitSchema, UnitSchemaSaid)
 
 # Patch it to a function to assert correct behavior
 class Recorder:
@@ -144,42 +141,6 @@ def _anchor(hab, registry, serder, *, framed=False):
     anc = hab.interact(data=[seal], framed=framed, gvrsn=Vrsn_2_0)
     assert registry.anchorMsg(serder.said) is True
     return anc
-
-
-def _coreSedi(issuer, registry, aid, agent, givenName, primary):
-    """Build one schema-valid Core SEDI for a primary or bulk-copy AID."""
-    attributes = dict(
-        d="", u=Noncer().qb64, i=aid.pre, primary=primary,
-        givenName=dict(d="", u=Noncer().qb64, value=givenName),
-        middleName=dict(d="", u=Noncer().qb64, value=""),
-        familyName=dict(d="", u=Noncer().qb64, value="Holder"),
-        nameSuffix=dict(d="", u=Noncer().qb64, value=""),
-        birthDate=dict(d="", u=Noncer().qb64,
-                       value="2000-01-01T00:00:00.000000+00:00"),
-        facialImageProof=dict(d="", u=Noncer().qb64,
-                              value=Diger(ser=givenName.encode()).qb64),
-        legalPresenceStatus=dict(d="", u=Noncer().qb64, value="citizen"),
-        issuedDate=dict(d="", u=Noncer().qb64,
-                        value="2026-09-01T00:00:00.000000+00:00"),
-        expirationDate=dict(d="", u=Noncer().qb64,
-                            value="2028-09-01T00:00:00.000000+00:00"),
-    )
-    attributes = Compactor(mad=attributes, makify=True, compactify=True,
-                           saidive=True, kind=Kinds.json).partials[
-        (".givenName", ".middleName", ".familyName", ".nameSuffix",
-         ".birthDate", ".facialImageProof", ".legalPresenceStatus",
-         ".issuedDate", ".expirationDate")].mad
-
-    edge = dict(d="", u=Noncer().qb64,
-                utahAgent=dict(d="", u=Noncer().qb64, n=agent.said,
-                               s=AgentSchemaSaid, o="I2I"))
-    edge = Compactor(mad=edge, makify=True, compactify=True,
-                     saidive=True, kind=Kinds.json).partials[(".utahAgent",)].mad
-    rule = Mapper(mad=dict(d="", l="Use only for identity verification."),
-                  makify=True, saidive=True, kind=Kinds.json).mad
-    return acdcmap(israid=issuer.pre, uuid=Noncer().qb64,
-                   regid=registry.regk, schema=CoreSchemaSaid,
-                   attribute=attributes, edge=edge, rule=rule, kind=Kinds.json)
 
 
 def _edge(label, node, *, op=None, schema=None):

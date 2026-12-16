@@ -4,6 +4,7 @@
 from contextlib import contextmanager
 from types import SimpleNamespace
 
+import pysodium
 import pytest
 from jsonschema import Draft202012Validator as SchemaValidator
 
@@ -18,6 +19,8 @@ from keri.acdc import (
     agree as ipexAgree,
     apply as ipexApply,
     blindate,
+    dhkeQuery,
+    dhkeReply,
     grant as ipexGrant,
     loadHandlers,
     offer as ipexOffer,
@@ -29,6 +32,7 @@ from keri.core import (
     Blinder,
     Compactor,
     Diger,
+    Encrypter,
     Kevery,
     Kramer,
     Mapper,
@@ -214,6 +218,42 @@ def _proofed(acdc, *proofs, source=None):
         anchor = SerderKERI(raw=stream)
         bonds.append(SealEvent(i=hab.pre, s=anchor.snh, d=anchor.said))
     return messagize(serder=acdc, bonds=bonds, framed=False, gvrsn=Vrsn_2_0)
+
+
+def _coreSedi(issuer, registry, aid, agent, givenName, primary):
+    """Build one schema-valid Core SEDI for a primary or bulk-copy AID."""
+    attributes = dict(
+        d="", u=Noncer().qb64, i=aid.pre, primary=primary,
+        givenName=dict(d="", u=Noncer().qb64, value=givenName),
+        middleName=dict(d="", u=Noncer().qb64, value=""),
+        familyName=dict(d="", u=Noncer().qb64, value="Holder"),
+        nameSuffix=dict(d="", u=Noncer().qb64, value=""),
+        birthDate=dict(d="", u=Noncer().qb64,
+                       value="2000-01-01T00:00:00.000000+00:00"),
+        facialImageProof=dict(d="", u=Noncer().qb64,
+                              value=Diger(ser=givenName.encode()).qb64),
+        legalPresenceStatus=dict(d="", u=Noncer().qb64, value="citizen"),
+        issuedDate=dict(d="", u=Noncer().qb64,
+                        value="2026-09-01T00:00:00.000000+00:00"),
+        expirationDate=dict(d="", u=Noncer().qb64,
+                            value="2028-09-01T00:00:00.000000+00:00"),
+    )
+    attributes = Compactor(mad=attributes, makify=True, compactify=True,
+                           saidive=True, kind=Kinds.json).partials[
+        (".givenName", ".middleName", ".familyName", ".nameSuffix",
+         ".birthDate", ".facialImageProof", ".legalPresenceStatus",
+         ".issuedDate", ".expirationDate")].mad
+
+    edge = dict(d="", u=Noncer().qb64,
+                utahAgent=dict(d="", u=Noncer().qb64, n=agent.said,
+                               s=AgentSchemaSaid, o="I2I"))
+    edge = Compactor(mad=edge, makify=True, compactify=True,
+                     saidive=True, kind=Kinds.json).partials[(".utahAgent",)].mad
+    rule = Mapper(mad=dict(d="", l="Use only for identity verification."),
+                  makify=True, saidive=True, kind=Kinds.json).mad
+    return acdcmap(israid=issuer.pre, uuid=Noncer().qb64,
+                   regid=registry.regk, schema=CoreSchemaSaid,
+                   attribute=attributes, edge=edge, rule=rule, kind=Kinds.json)
 
 
 def _signed(acdc, hab):
