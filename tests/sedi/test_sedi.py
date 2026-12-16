@@ -54,6 +54,9 @@ import json
 from collections import deque
 from base64 import urlsafe_b64encode as encodeB64
 from base64 import urlsafe_b64decode as decodeB64
+import datetime
+import dateutil
+
 
 import pytest
 
@@ -8704,7 +8707,62 @@ def test_bulk_anchor_update():
     """Done Test"""
 
 def test_age_proof_sit():
-    """Demonstrate to build an age proof from a set of hierrachical SITS"""
+    """Demonstrate to build an age proof from a set of hierrachical SITS
+
+    Scenario:  Ann born 2012-06-21 on 2027-01-01 needs to prove she is over 13
+
+    Age Proof SIT structure:
+
+    Top layer SIT age thresholds with 128 leaves representing
+    128 thresholds from >0 to > 127.
+    For binary tree, 128 is a convenient upper bound on age thresholds. A power
+    of two makes for a full balanced tree. The oldest modern human reached an
+    age of 122 years so 128 is the lowest upper bound that satisfies this
+    convenience. Since age is not fixed maybe someone lives longer than 122.
+
+    Mid layer Sit is day of year SIT with 366 (365) leaves, one for each day of the
+    year.  This is a partially filled tree whose upper bound would be 512 leaves.
+    Since the day of year have a hard max at 366, then no need to be any more.
+
+    The bottom layer SIT is content addressable so that correlator can't infer
+    age from tree limbs. One leaf for each current year into the future up to
+    the max age of 128 given the birthdate of the person.  To minimize any
+    observable correlation between persons age and number of leaves, older people
+    have vaccuous placeholder leaves for years in the past.
+
+    Backyear.  Because many threshold conditions measure age threshold up to
+    a year in the past, the tree alsways encodes thresholds for one year in the
+    past. Any query for a date more distance that one year in the past is an
+    unallowed query.  Any threshold for age in past of younger or other ages
+    is resovable by subtracting or adding the delta to the current age.
+
+    Someone born on February 29 in a leap year is generally considered 1 year
+    old on March 1 the next year. Legal and official age: In the U.S. and many
+    other places, turning another year older on March 1 in non-leap years is
+    the standard rule for things like driving, voting, or age milestones.
+    (Though specific laws can vary by country or state.)
+
+    Normal birthdays: Spanning a leap year simply gives you a 366-day calendar
+    year instead of 365. You still turn a year older on your normal birthday date.
+    February 29 birthdays: Even if you're born on Leap Day, you legally and
+    practically age one full year every calendar year—not once every four years.
+    In non-leap years, official records and birthdays generally roll over a
+    round February 28 or March 1 depending on local rules.
+    Age in days: If you measure exact age in days rather than years, living
+    through February 29 adds one extra day to your total count.
+
+
+    datetime.date object  d.timetuple().tm_yday  returns day of year
+
+    dateutil.relative delta
+
+
+    """
+    today = datetime.date.today().isoformat()
+    date = datetime.date.fromisoformat("2026-12-01")
+    date = datetime.datetime.strptime("20261201", "%Y%m%d").date()
+
+
 
 
     """Done Test"""
