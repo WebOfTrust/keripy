@@ -20,7 +20,7 @@ from keri.acdc import (IpexHandler, Regery, Registrar, SchemaEvaluator, acdcagg,
 from keri.acdc.ipexing import _validDisclosurePath
 from keri.app import openCF, openHby
 from keri.core import (Aggor, Blinder, Codens, Compactor, Counter, Diger, Encrypter, GenDex,
-                       Kevery, Kramer, Noncer, Number, Parser, Schemer, SealEvent,
+                       Kevery, Kramer, Mapper, Noncer, Number, Parser, Schemer, SealEvent,
                        SealSource, Salter, messagize, SerderKERI, Serdery, Texter, exchange)
 from keri.db import reopenDB
 from keri.acdc import chaining
@@ -31,6 +31,8 @@ from keri.kering import (Colds, InvalidCredentialStateError,
 from keri.help import helping
 from keri.peer import Exchanger, cloneMessage, serializeMessage
 from keri.recording import TxnMsgCacheRecord
+from tests.sedi.test_sedi import (AgentSchema, AgentSchemaSaid, CoreSchema,
+                                  CoreSchemaSaid, UnitSchema, UnitSchemaSaid)
 
 # Patch it to a function to assert correct behavior
 class Recorder:
@@ -142,6 +144,42 @@ def _anchor(hab, registry, serder, *, framed=False):
     anc = hab.interact(data=[seal], framed=framed, gvrsn=Vrsn_2_0)
     assert registry.anchorMsg(serder.said) is True
     return anc
+
+
+def _coreSedi(issuer, registry, aid, agent, givenName, primary):
+    """Build one schema-valid Core SEDI for a primary or bulk-copy AID."""
+    attributes = dict(
+        d="", u=Noncer().qb64, i=aid.pre, primary=primary,
+        givenName=dict(d="", u=Noncer().qb64, value=givenName),
+        middleName=dict(d="", u=Noncer().qb64, value=""),
+        familyName=dict(d="", u=Noncer().qb64, value="Holder"),
+        nameSuffix=dict(d="", u=Noncer().qb64, value=""),
+        birthDate=dict(d="", u=Noncer().qb64,
+                       value="2000-01-01T00:00:00.000000+00:00"),
+        facialImageProof=dict(d="", u=Noncer().qb64,
+                              value=Diger(ser=givenName.encode()).qb64),
+        legalPresenceStatus=dict(d="", u=Noncer().qb64, value="citizen"),
+        issuedDate=dict(d="", u=Noncer().qb64,
+                        value="2026-09-01T00:00:00.000000+00:00"),
+        expirationDate=dict(d="", u=Noncer().qb64,
+                            value="2028-09-01T00:00:00.000000+00:00"),
+    )
+    attributes = Compactor(mad=attributes, makify=True, compactify=True,
+                           saidive=True, kind=Kinds.json).partials[
+        (".givenName", ".middleName", ".familyName", ".nameSuffix",
+         ".birthDate", ".facialImageProof", ".legalPresenceStatus",
+         ".issuedDate", ".expirationDate")].mad
+
+    edge = dict(d="", u=Noncer().qb64,
+                utahAgent=dict(d="", u=Noncer().qb64, n=agent.said,
+                               s=AgentSchemaSaid, o="I2I"))
+    edge = Compactor(mad=edge, makify=True, compactify=True,
+                     saidive=True, kind=Kinds.json).partials[(".utahAgent",)].mad
+    rule = Mapper(mad=dict(d="", l="Use only for identity verification."),
+                  makify=True, saidive=True, kind=Kinds.json).mad
+    return acdcmap(israid=issuer.pre, uuid=Noncer().qb64,
+                   regid=registry.regk, schema=CoreSchemaSaid,
+                   attribute=attributes, edge=edge, rule=rule, kind=Kinds.json)
 
 
 def _edge(label, node, *, op=None, schema=None):
@@ -5981,548 +6019,6 @@ def test_ipex_v2_compact_aggregate_entry_is_not_a_hidden_issuer_registry():
 
         assert _grantAccepted(hby, issuer, recipient, compact,
                               "Compact aggregate entry falls back to signature")
-
-
-def test_ipex_aux_bulk_two_holders_present_updated_credentials():
-    """Two holders receive and present four independently registered copies of credentials."""
-    with (openHby(name="ipex-sit-many-issuer", version=Vrsn_2_0) as issuerHby,
-          openHby(name="ipex-sit-many-holder-one", version=Vrsn_2_0) as firstHby,
-          openHby(name="ipex-sit-many-holder-two", version=Vrsn_2_0) as secondHby,
-          openHby(name="ipex-sit-many-verifier", version=Vrsn_2_0) as verifierHby):
-
-        # 1 Issuer, 2 Holders each with 2 separate AIDs, 1 verifier
-        issuer = issuerHby.makeHab(name="issuer")
-        firstA = firstHby.makeHab(name="first-a")
-        firstB = firstHby.makeHab(name="first-b")
-        secondA = secondHby.makeHab(name="second-a")
-        secondB = secondHby.makeHab(name="second-b")
-        verifier = verifierHby.makeHab(name="verifier")
-
-        issuerRgy = Regery(hby=issuerHby, name=issuerHby.name, temp=True)
-        firstRgy = Regery(hby=firstHby, name=firstHby.name, temp=True)
-        secondRgy = Regery(hby=secondHby, name=secondHby.name, temp=True)
-        verifierRgy = Regery(hby=verifierHby, name=verifierHby.name, temp=True)
-        try:
-            # Issuer creates the master registry
-            registrar = Registrar(issuerRgy)
-            master = registrar.makeRegistry("master", issuer.pre)
-            _anchor(issuer, master, issuerRgy.store.event(master.regk))
-
-            # Create one registry for each holder AID
-            holderAids = (firstA, firstB, secondA, secondB)
-            copies = []
-
-            # Prepare one child registry and ACDC for each holder AID.
-            for index, aid in enumerate(holderAids):
-                child = registrar.makeRegistry(f"copy-{index}", issuer.pre)
-                rip = issuerRgy.store.event(child.regk)
-                acdc = acdcmap(israid=issuer.pre, regid=rip.said,
-                               attribute=dict(d="", role=f"copy-{index}"),
-                               iseaid=aid.pre)
-                copies.append((child, rip, acdc))
-
-            # Set up the bulk for those 4 registries
-            creation = registrar.stageBulk(master, [rip for _, rip, _ in copies])
-            issuer.interact(data=[creation.seal])
-            registrar.finalizeBulk(creation)
-
-            firstAReg, firstARip, firstACdc = copies[0]
-            firstBReg, firstBRip, firstBCdc = copies[1]
-            secondAReg, secondARip, secondACdc = copies[2]
-            secondBReg, secondBRip, secondBCdc = copies[3]
-
-            # Holders ingest the issuer KEL
-            firstHby.psr.parse(ims=bytearray(issuer.replay()))
-            secondHby.psr.parse(ims=bytearray(issuer.replay()))
-
-            # Issuer learns each holder AID's KEL
-            issuerHby.psr.parse(ims=bytearray(firstA.replay()))
-            issuerHby.psr.parse(ims=bytearray(firstB.replay()))
-            issuerHby.psr.parse(ims=bytearray(secondA.replay()))
-            issuerHby.psr.parse(ims=bytearray(secondB.replay()))
-
-            # Load Exchanger and handlers
-            issuerExc = Exchanger(hby=issuerHby, handlers=[])
-            issuerAux = loadHandlers(hby=issuerHby, exc=issuerExc,
-                                     notifier=Recorder(), rgy=issuerRgy)
-            firstExc = Exchanger(hby=firstHby, handlers=[])
-            firstAux = loadHandlers(hby=firstHby, exc=firstExc,
-                                    notifier=Recorder(), rgy=firstRgy)
-            secondExc = Exchanger(hby=secondHby, handlers=[])
-            secondAux = loadHandlers(hby=secondHby, exc=secondExc,
-                                     notifier=Recorder(), rgy=secondRgy)
-            verifierExc = Exchanger(hby=verifierHby, handlers=[])
-            loadHandlers(hby=verifierHby, exc=verifierExc,
-                         notifier=Recorder(), rgy=verifierRgy)
-
-            # Each holder AID and issuer derive the same salt through DHKE.
-
-            # First Issuer Grants Holder 1 the ACDC of registry A
-            firstAGrant, firstAAtc = ipexGrant(
-                hab=issuer, recp=firstA.pre, message="Bulk issued credential",
-                origin=firstACdc, ax=[True])
-
-            # Holder 1 ingest the new issuer KEL event.
-            firstHby.psr.parse(ims=bytearray(issuer.replay()))
-
-            # Both Holder A and Issuer ingest the Grant for the ACDC of registry A
-            issuerHby.psr.parseOneBare(
-                ims=bytearray(firstAGrant.raw) + firstAAtc,
-                framed=False, exc=issuerExc)
-            firstHby.psr.parseOneBare(
-                ims=bytearray(firstAGrant.raw) + firstAAtc,
-                framed=False, exc=firstExc)
-
-            assert firstAGrant.said in issuerAux.grants
-            assert firstAGrant.said in firstAux.grants
-
-            # Do the same for Holder 1 registry B
-            firstBGrant, firstBAtc = ipexGrant(
-                hab=issuer, recp=firstB.pre, message="Bulk issued credential",
-                origin=firstBCdc, ax=[True])
-
-            firstHby.psr.parse(ims=bytearray(issuer.replay()))
-
-            issuerHby.psr.parseOneBare(
-                ims=bytearray(firstBGrant.raw) + firstBAtc,
-                framed=False, exc=issuerExc)
-            firstHby.psr.parseOneBare(
-                ims=bytearray(firstBGrant.raw) + firstBAtc,
-                framed=False, exc=firstExc)
-
-            assert firstBGrant.said in issuerAux.grants
-            assert firstBGrant.said in firstAux.grants
-
-            # Do the same for Holder 2 registry A
-            secondAGrant, secondAAtc = ipexGrant(
-                hab=issuer, recp=secondA.pre, message="Bulk issued credential",
-                origin=secondACdc, ax=[True])
-            secondHby.psr.parse(ims=bytearray(issuer.replay()))
-            issuerHby.psr.parseOneBare(
-                ims=bytearray(secondAGrant.raw) + secondAAtc,
-                framed=False, exc=issuerExc)
-            secondHby.psr.parseOneBare(
-                ims=bytearray(secondAGrant.raw) + secondAAtc,
-                framed=False, exc=secondExc)
-            assert secondAGrant.said in issuerAux.grants
-            assert secondAGrant.said in secondAux.grants
-
-            # Do the same for Holder 2 registry B
-            secondBGrant, secondBAtc = ipexGrant(
-                hab=issuer, recp=secondB.pre, message="Bulk issued credential",
-                origin=secondBCdc, ax=[True])
-            secondHby.psr.parse(ims=bytearray(issuer.replay()))
-            issuerHby.psr.parseOneBare(
-                ims=bytearray(secondBGrant.raw) + secondBAtc,
-                framed=False, exc=issuerExc)
-            secondHby.psr.parseOneBare(
-                ims=bytearray(secondBGrant.raw) + secondBAtc,
-                framed=False, exc=secondExc)
-            assert secondBGrant.said in issuerAux.grants
-            assert secondBGrant.said in secondAux.grants
-
-            # Holder 1 and the issuer each create a keypair for the Diffie-Hellman key exchange
-            firstIssuerPublic, firstIssuerPrivate = pysodium.crypto_box_seed_keypair(
-                bytes([1]) * 32)
-            firstHolderPublic, firstHolderPrivate = pysodium.crypto_box_seed_keypair(
-                bytes([2]) * 32)
-
-            # Issuer sends the DHKE Query containing the issuer's public key to Holder 1 for registry A
-            request, atc = dhkeQuery(
-                issuer, firstAGrant,
-                {firstARip.said: Encrypter(raw=firstIssuerPublic)})
-
-            firstHby.psr.parseOneBare(ims=bytearray(request.raw) + atc, framed=False)
-            receivedQuery, _ = firstAux.requests[(firstAGrant.said, "/ipex/dhke")]
-
-            # Holder 1 replies back with its public key
-            reply, atc = dhkeReply(
-                firstA, firstAGrant, receivedQuery,
-                {firstARip.said: Encrypter(raw=firstHolderPublic)})
-
-            issuerHby.psr.parseOneBare(ims=bytearray(reply.raw) + atc, framed=False)
-            receivedReply, _ = issuerAux.replies[(firstAGrant.said, "/ipex/dhke")]
-
-            # Create the Salts
-            firstIssuerSalt = Salter(raw=pysodium.crypto_box_beforenm(
-                Encrypter(qb64=receivedReply.ked["a"]["pk"][firstARip.said]).raw,
-                firstIssuerPrivate)[:16]).qb64
-
-            firstHolderSalt = Salter(raw=pysodium.crypto_box_beforenm(
-                Encrypter(qb64=receivedQuery.ked["q"]["pk"][firstARip.said]).raw,
-                firstHolderPrivate)[:16]).qb64
-
-            assert firstIssuerSalt == firstHolderSalt
-
-            # Holder 1's second AID and the Issuer agree on registry B's salt
-            firstBIssuerPublic, firstBIssuerPrivate = pysodium.crypto_box_seed_keypair(
-                bytes([5]) * 32)
-            firstBHolderPublic, firstBHolderPrivate = pysodium.crypto_box_seed_keypair(
-                bytes([6]) * 32)
-
-            # Issuer sends DHKE Query to Holder 1 for Registry B
-            request, atc = dhkeQuery(
-                issuer, firstBGrant,
-                {firstBRip.said: Encrypter(raw=firstBIssuerPublic)})
-            firstHby.psr.parseOneBare(ims=bytearray(request.raw) + atc, framed=False)
-            receivedQuery, _ = firstAux.requests[(firstBGrant.said, "/ipex/dhke")]
-
-            # Holder 1 replies back
-            reply, atc = dhkeReply(
-                firstB, firstBGrant, receivedQuery,
-                {firstBRip.said: Encrypter(raw=firstBHolderPublic)})
-
-            issuerHby.psr.parseOneBare(ims=bytearray(reply.raw) + atc, framed=False)
-            receivedReply, _ = issuerAux.replies[(firstBGrant.said, "/ipex/dhke")]
-
-            firstBIssuerSalt = Salter(raw=pysodium.crypto_box_beforenm(
-                Encrypter(qb64=receivedReply.ked["a"]["pk"][firstBRip.said]).raw,
-                firstBIssuerPrivate)[:16]).qb64
-
-            firstBHolderSalt = Salter(raw=pysodium.crypto_box_beforenm(
-                Encrypter(qb64=receivedQuery.ked["q"]["pk"][firstBRip.said]).raw,
-                firstBHolderPrivate)[:16]).qb64
-
-            assert firstBIssuerSalt == firstBHolderSalt
-
-            # Holder 2 does the same thing for its registry A AID
-            secondIssuerPublic, secondIssuerPrivate = pysodium.crypto_box_seed_keypair(
-                bytes([3]) * 32)
-            secondHolderPublic, secondHolderPrivate = pysodium.crypto_box_seed_keypair(
-                bytes([4]) * 32)
-
-            # Issuer sends a DHKE Query to Holder 2 for registry A
-            request, atc = dhkeQuery(
-                issuer, secondAGrant,
-                {secondARip.said: Encrypter(raw=secondIssuerPublic)})
-
-            secondHby.psr.parseOneBare(ims=bytearray(request.raw) + atc, framed=False)
-            receivedQuery, _ = secondAux.requests[(secondAGrant.said, "/ipex/dhke")]
-
-            # Holder 2 replies
-            reply, atc = dhkeReply(
-                secondA, secondAGrant, receivedQuery,
-                {secondARip.said: Encrypter(raw=secondHolderPublic)})
-
-            issuerHby.psr.parseOneBare(ims=bytearray(reply.raw) + atc, framed=False)
-            receivedReply, _ = issuerAux.replies[(secondAGrant.said, "/ipex/dhke")]
-
-            secondIssuerSalt = Salter(raw=pysodium.crypto_box_beforenm(
-                Encrypter(qb64=receivedReply.ked["a"]["pk"][secondARip.said]).raw,
-                secondIssuerPrivate)[:16]).qb64
-
-            secondHolderSalt = Salter(raw=pysodium.crypto_box_beforenm(
-                Encrypter(qb64=receivedQuery.ked["q"]["pk"][secondARip.said]).raw,
-                secondHolderPrivate)[:16]).qb64
-
-            assert secondIssuerSalt == secondHolderSalt
-
-            # Holder 2's second AID agrees on another independent salt
-            secondBIssuerPublic, secondBIssuerPrivate = pysodium.crypto_box_seed_keypair(
-                bytes([7]) * 32)
-            secondBHolderPublic, secondBHolderPrivate = pysodium.crypto_box_seed_keypair(
-                bytes([8]) * 32)
-
-            # Issuer sends the DHKE Query to Holder 2 for registry B
-            request, atc = dhkeQuery(
-                issuer, secondBGrant,
-                {secondBRip.said: Encrypter(raw=secondBIssuerPublic)})
-
-            secondHby.psr.parseOneBare(ims=bytearray(request.raw) + atc, framed=False)
-            receivedQuery, _ = secondAux.requests[(secondBGrant.said, "/ipex/dhke")]
-
-            reply, atc = dhkeReply(
-                secondB, secondBGrant, receivedQuery,
-                {secondBRip.said: Encrypter(raw=secondBHolderPublic)})
-
-            issuerHby.psr.parseOneBare(ims=bytearray(reply.raw) + atc, framed=False)
-            receivedReply, _ = issuerAux.replies[(secondBGrant.said, "/ipex/dhke")]
-
-            secondBIssuerSalt = Salter(raw=pysodium.crypto_box_beforenm(
-                Encrypter(qb64=receivedReply.ked["a"]["pk"][secondBRip.said]).raw,
-                secondBIssuerPrivate)[:16]).qb64
-
-            secondBHolderSalt = Salter(raw=pysodium.crypto_box_beforenm(
-                Encrypter(qb64=receivedQuery.ked["q"]["pk"][secondBRip.said]).raw,
-                secondBHolderPrivate)[:16]).qb64
-
-            assert secondBIssuerSalt == secondBHolderSalt
-
-            # Issue all four credentials in one master SIT update
-            firstABlinder, firstAIssued = registrar.issue(
-                firstAReg, firstACdc, salt=firstIssuerSalt)
-            firstBBlinder, firstBIssued = registrar.issue(
-                firstBReg, firstBCdc, salt=firstBIssuerSalt)
-            secondABlinder, secondAIssued = registrar.issue(
-                secondAReg, secondACdc, salt=secondIssuerSalt)
-            secondBBlinder, secondBIssued = registrar.issue(
-                secondBReg, secondBCdc, salt=secondBIssuerSalt)
-
-            issuance = registrar.stageBulk(master, [firstAIssued, firstBIssued,
-                                                    secondAIssued, secondBIssued])
-            issuer.interact(data=[issuance.seal])
-            registrar.finalizeBulk(issuance)
-
-            # Assert 4 ACDCs in 4 registries
-            assert len({acdc.said for _, _, acdc in copies}) == 4
-            assert len({rip.said for _, rip, _ in copies}) == 4
-            assert [event.sn for event in (firstAIssued, firstBIssued,
-                                           secondAIssued, secondBIssued)] == [1, 1, 1, 1]
-
-            # Each holder and the verifier independently ingest the whole batch
-            for hby, rgy in ((firstHby, firstRgy),
-                             (secondHby, secondRgy),
-                             (verifierHby, verifierRgy)):
-                hby.psr.parse(ims=bytearray(issuer.replay()))
-                for batch in registrar.publishedBatches(master):
-                    rgy.ingestSitBatch(batch)
-
-            # The verifier ingest the KEL of the issuer and holders
-            for aid in holderAids:
-                verifierHby.psr.parse(ims=bytearray(aid.replay()))
-
-            # Holder 1 unblinds its issued TEL event and finishes the pending Grant.
-            firstHolderEvent = firstRgy.store.headEvent(firstARip.said)
-            firstHolderBlinder = Blinder.unblind(
-                said=firstHolderEvent.sad["b"], salt=firstHolderSalt,
-                sn=firstHolderEvent.sn, acdc=firstACdc.said, states=["issued"])
-            assert firstHolderBlinder.crew == firstABlinder.crew
-
-            # Retry the Grant now with the registry proofs
-            issuerAux.retryGrant(firstAGrant, blinders=[firstABlinder])
-            firstAux.retryGrant(firstAGrant, blinders=[firstHolderBlinder])
-            assert firstHby.db.exrs.get(keys=(firstAGrant.said, firstACdc.said)).state == "issued"
-
-            # Holder admits only after verifying its issued registry state
-            firstAdmit, firstAdmitAtc, states = ipexAdmit(
-                hab=firstA, message="Accept issued credential", grant=firstAGrant,
-                blinders=[firstHolderBlinder], returnStates=True)
-
-            assert states[firstACdc.said].state == "issued"
-            assert firstAdmit.ked["p"] == firstAGrant.said
-
-            issuerHby.psr.parse(ims=bytearray(firstA.replay()))
-            issuerHby.psr.parseOneBare(
-                ims=bytearray(firstAdmit.raw) + firstAdmitAtc,
-                framed=False, exc=issuerExc)
-            assert issuerHby.db.exns.get(keys=(firstAdmit.said,)) is not None
-
-            # Holder 1 presents ACDC A to the verifier
-            presentation, atc = ipexGrant(
-                hab=firstA, recp=verifier.pre, message="Present bulk credential",
-                origin=_proofed(firstACdc, firstHolderBlinder))
-
-            wire = bytearray(presentation.raw) + atc
-            Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=verifierExc)
-            assert wire == bytearray()
-            assert verifierHby.db.exrs.get(keys=(presentation.said, firstACdc.said)).state == "issued"
-            assert verifierRgy.store.headEvent(firstARip.said).said == firstAIssued.said
-            assert verifierRgy.store.anchor(firstAIssued.said) is None
-
-            # Holder 1's second AID completes its Grant and check the state using the shared salt
-            firstBHolderEvent = firstRgy.store.headEvent(firstBRip.said)
-            firstBHolderBlinder = Blinder.unblind(
-                said=firstBHolderEvent.sad["b"], salt=firstBHolderSalt,
-                sn=firstBHolderEvent.sn, acdc=firstBCdc.said, states=["issued"])
-            assert firstBHolderBlinder.crew == firstBBlinder.crew
-
-            issuerAux.retryGrant(firstBGrant, blinders=[firstBBlinder])
-            firstAux.retryGrant(firstBGrant, blinders=[firstBHolderBlinder])
-            assert firstHby.db.exrs.get(keys=(firstBGrant.said, firstBCdc.said)).state == "issued"
-
-            # The second AID sends the Admit to complete its issuance exchange.
-            firstBAdmit, firstBAdmitAtc, states = ipexAdmit(
-                hab=firstB, message="Accept issued credential", grant=firstBGrant,
-                blinders=[firstBHolderBlinder], returnStates=True)
-
-            assert states[firstBCdc.said].state == "issued"
-            assert firstBAdmit.ked["p"] == firstBGrant.said
-
-            issuerHby.psr.parse(ims=bytearray(firstB.replay()))
-            issuerHby.psr.parseOneBare(
-                ims=bytearray(firstBAdmit.raw) + firstBAdmitAtc,
-                framed=False, exc=issuerExc)
-            assert issuerHby.db.exns.get(keys=(firstBAdmit.said,)) is not None
-
-            # Holder 1 presents ACDC B
-            presentation, atc = ipexGrant(
-                hab=firstB, recp=verifier.pre, message="Present bulk credential",
-                origin=_proofed(firstBCdc, firstBHolderBlinder))
-
-            wire = bytearray(presentation.raw) + atc
-            Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=verifierExc)
-            assert wire == bytearray()
-            assert verifierHby.db.exrs.get(keys=(presentation.said, firstBCdc.said)).state == "issued"
-            assert verifierRgy.store.headEvent(firstBRip.said).said == firstBIssued.said
-
-            # Holder 2 unblinds its issued TEL event and finishes the pending Grant.
-            secondHolderEvent = secondRgy.store.headEvent(secondARip.said)
-            secondHolderBlinder = Blinder.unblind(
-                said=secondHolderEvent.sad["b"], salt=secondHolderSalt,
-                sn=secondHolderEvent.sn, acdc=secondACdc.said, states=["issued"])
-            assert secondHolderBlinder.crew == secondABlinder.crew
-
-            issuerAux.retryGrant(secondAGrant, blinders=[secondABlinder])
-            secondAux.retryGrant(secondAGrant, blinders=[secondHolderBlinder])
-
-            assert secondHby.db.exrs.get(keys=(secondAGrant.said, secondACdc.said)).state == "issued"
-
-            # Holder two admits its first issued copy
-            secondAdmit, secondAdmitAtc, states = ipexAdmit(
-                hab=secondA, message="Accept issued credential", grant=secondAGrant,
-                blinders=[secondHolderBlinder], returnStates=True)
-
-            assert states[secondACdc.said].state == "issued"
-            assert secondAdmit.ked["p"] == secondAGrant.said
-
-            issuerHby.psr.parse(ims=bytearray(secondA.replay()))
-            issuerHby.psr.parseOneBare(
-                ims=bytearray(secondAdmit.raw) + secondAdmitAtc,
-                framed=False, exc=issuerExc)
-
-            # Holder 2 present ACDC A
-            presentation, atc = ipexGrant(
-                hab=secondA, recp=verifier.pre, message="Present bulk credential",
-                origin=_proofed(secondACdc, secondHolderBlinder))
-
-            wire = bytearray(presentation.raw) + atc
-            Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=verifierExc)
-            assert wire == bytearray()
-            assert verifierHby.db.exrs.get(
-                keys=(presentation.said, secondACdc.said)).state == "issued"
-            assert verifierRgy.store.headEvent(secondARip.said).said == secondAIssued.said
-
-            # Holder 2's second AID completes its Grant from its own salt.
-            secondBHolderEvent = secondRgy.store.headEvent(secondBRip.said)
-            secondBHolderBlinder = Blinder.unblind(
-                said=secondBHolderEvent.sad["b"], salt=secondBHolderSalt,
-                sn=secondBHolderEvent.sn, acdc=secondBCdc.said, states=["issued"])
-
-            assert secondBHolderBlinder is not None
-            assert secondBHolderBlinder.crew == secondBBlinder.crew
-
-            issuerAux.retryGrant(secondBGrant, blinders=[secondBBlinder])
-            secondAux.retryGrant(secondBGrant, blinders=[secondBHolderBlinder])
-
-            assert secondHby.db.exrs.get(keys=(secondBGrant.said, secondBCdc.said)).state == "issued"
-
-            # Holder two's second AID completes the last issuance exchange.
-            secondBAdmit, secondBAdmitAtc, states = ipexAdmit(
-                hab=secondB, message="Accept issued credential", grant=secondBGrant,
-                blinders=[secondBHolderBlinder], returnStates=True)
-
-            assert states[secondBCdc.said].state == "issued"
-            assert secondBAdmit.ked["p"] == secondBGrant.said
-
-            issuerHby.psr.parse(ims=bytearray(secondB.replay()))
-            issuerHby.psr.parseOneBare(
-                ims=bytearray(secondBAdmit.raw) + secondBAdmitAtc,
-                framed=False, exc=issuerExc)
-
-            assert issuerHby.db.exns.get(keys=(secondBAdmit.said,)) is not None
-
-            # Holder 2 present ACDC B
-            presentation, atc = ipexGrant(
-                hab=secondB, recp=verifier.pre, message="Present bulk credential",
-                origin=_proofed(secondBCdc, secondBHolderBlinder))
-
-            wire = bytearray(presentation.raw) + atc
-            Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=verifierExc)
-            assert wire == bytearray()
-            assert verifierHby.db.exrs.get(keys=(presentation.said, secondBCdc.said)).state == "issued"
-            assert verifierRgy.store.headEvent(secondBRip.said).said == secondBIssued.said
-
-            # Revoke Holder 1 ACDC A and Holder 2 ACDC A
-            firstARevBlinder, firstARevoked = registrar.issue(
-                firstAReg, firstACdc, state="revoked", salt=firstIssuerSalt)
-            secondARevBlinder, secondARevoked = registrar.issue(
-                secondAReg, secondACdc, state="revoked", salt=secondIssuerSalt)
-
-            # Run the bulk update
-            update = registrar.stageBulk(master, [firstARevoked, secondARevoked])
-            issuer.interact(data=[update.seal])
-            registrar.finalizeBulk(update)
-
-            # Both holder and verifier ingest the update
-            publishedUpdate = registrar.publishedBatches(master)[2]
-
-            firstHby.psr.parse(ims=bytearray(issuer.replay()))
-            firstRgy.ingestSitBatch(publishedUpdate)
-
-            secondHby.psr.parse(ims=bytearray(issuer.replay()))
-            secondRgy.ingestSitBatch(publishedUpdate)
-
-            verifierHby.psr.parse(ims=bytearray(issuer.replay()))
-            verifierRgy.ingestSitBatch(publishedUpdate)
-
-            # Check the sn for each registry, both A registries are at sn=2
-            assert [verifierRgy.store.headEvent(rip.said).sn for _, rip, _ in copies] == [
-                2, 1, 2, 1]
-
-            # Holder 1 can unblind the published update with its shared salt
-            firstHolderEvent = firstRgy.store.headEvent(firstARip.said)
-            assert firstHolderEvent.said == firstARevoked.said
-
-            firstHolderBlinder = Blinder.unblind(
-                said=firstHolderEvent.sad["b"], salt=firstHolderSalt,
-                sn=firstHolderEvent.sn,
-                acdc=firstACdc.said, states=["revoked"])
-            assert firstHolderBlinder.crew == firstARevBlinder.crew
-
-            # Holder 1 present ACDC A
-            presentation, atc = ipexGrant(
-                hab=firstA, recp=verifier.pre, message="Present updated state",
-                origin=_proofed(firstACdc, firstHolderBlinder))
-            wire = bytearray(presentation.raw) + atc
-            Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=verifierExc)
-            assert wire == bytearray()
-
-            # Assert the state is revoked
-            assert verifierHby.db.exrs.get(keys=(presentation.said, firstACdc.said)).state == "revoked"
-            assert verifierRgy.store.headEvent(firstARip.said).said == firstARevoked.said
-
-            # Holder 1's ACDC B remains issued
-            presentation, atc = ipexGrant(
-                hab=firstB, recp=verifier.pre, message="Present unchanged state",
-                origin=_proofed(firstBCdc, firstBHolderBlinder))
-            wire = bytearray(presentation.raw) + atc
-            Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=verifierExc)
-            assert wire == bytearray()
-            assert verifierHby.db.exrs.get(keys=(presentation.said, firstBCdc.said)).state == "issued"
-
-            # Holder 2 unblinds and presents its published update.
-            secondHolderEvent = secondRgy.store.headEvent(secondARip.said)
-            assert secondHolderEvent.said == secondARevoked.said
-
-            secondHolderBlinder = Blinder.unblind(
-                said=secondHolderEvent.sad["b"], salt=secondHolderSalt,
-                sn=secondHolderEvent.sn,
-                acdc=secondACdc.said, states=["revoked"])
-            assert secondHolderBlinder.crew == secondARevBlinder.crew
-
-            presentation, atc = ipexGrant(
-                hab=secondA, recp=verifier.pre, message="Present updated state",
-                origin=_proofed(secondACdc, secondHolderBlinder))
-            wire = bytearray(presentation.raw) + atc
-            Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=verifierExc)
-            assert wire == bytearray()
-            assert verifierHby.db.exrs.get(keys=(presentation.said, secondACdc.said)).state == "revoked"
-            assert verifierRgy.store.headEvent(secondARip.said).said == secondARevoked.said
-
-            # Holder 2's other ACDC remains issued after the bulk update
-            presentation, atc = ipexGrant(
-                hab=secondB, recp=verifier.pre, message="Present unchanged state",
-                origin=_proofed(secondBCdc, secondBHolderBlinder))
-            wire = bytearray(presentation.raw) + atc
-            Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=verifierExc)
-            assert wire == bytearray()
-            assert verifierHby.db.exrs.get(
-                keys=(presentation.said, secondBCdc.said)).state == "issued"
-        finally:
-            verifierRgy.close()
-            secondRgy.close()
-            firstRgy.close()
-            issuerRgy.close()
 
 
 def test_ipex_v2_blindable_registry_roundtrip():

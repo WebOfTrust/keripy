@@ -4052,3 +4052,616 @@ def test_gal_and_wyn_bespoke_sedi_dags_through_ipex():
             assert {galGrant.said, wynGrant.said}.issubset(notified)
         finally:
             rgy.close()
+
+
+def test_ipex_aux_bulk_two_holders_present_updated_credentials():
+    """Two holders receive primary and bulk SEDI, then present updated states."""
+    with (openHby(name="issuer", version=Vrsn_2_0) as issuerHby,
+          openHby(name="holder-one", version=Vrsn_2_0) as firstHby,
+          openHby(name="holder-two", version=Vrsn_2_0) as secondHby,
+          openHby(name="verifier", version=Vrsn_2_0) as verifierHby):
+
+        # 1 Root of Trust, 1 Organizational Unit,
+        # 1 Issuer, 2 Holders each with 2 AIDs, 1 Verifier
+        root = issuerHby.makeHab(name="state-root")
+        org = issuerHby.makeHab(name="state-unit")
+        issuer = issuerHby.makeHab(name="issuer")
+        firstA = firstHby.makeHab(name="first-a")
+        firstB = firstHby.makeHab(name="first-b")
+        secondA = secondHby.makeHab(name="second-a")
+        secondB = secondHby.makeHab(name="second-b")
+        verifier = verifierHby.makeHab(name="verifier")
+
+        issuerRgy = Regery(hby=issuerHby, name=issuerHby.name, temp=True)
+        firstRgy = Regery(hby=firstHby, name=firstHby.name, temp=True)
+        secondRgy = Regery(hby=secondHby, name=secondHby.name, temp=True)
+        verifierRgy = Regery(hby=verifierHby, name=verifierHby.name, temp=True)
+        try:
+            registrar = Registrar(issuerRgy)
+
+            # Have the Holders, Verifier and Issuer ingest the SEDI schemas first
+            for hby in (issuerHby, firstHby, secondHby, verifierHby):
+                for said, schema in ((UnitSchemaSaid, UnitSchema),
+                                     (AgentSchemaSaid, AgentSchema),
+                                     (CoreSchemaSaid, CoreSchema)):
+                    hby.db.schema.pin(said, Schemer(sed=dict(schema)))
+
+            # Create ROT's registry for the unit's credential and anchor its inception in its KEL
+            unitReg = registrar.makeRegistry("sedi-unit", root.pre)
+            unitRip = issuerRgy.store.event(unitReg.regk)
+            _anchor(root, unitReg, unitRip)
+
+            # State Root authorizes a unit, that unit authorizes the state agent.
+            unitAttribute = Mapper(
+                mad=dict(d="", u=Noncer().qb64, i=org.pre,
+                         issuedDate="2026-09-01T00:00:00.000000+00:00",
+                         unit="SediProgramOffice"),
+                makify=True, saidive=True, kind=Kinds.json).mad
+
+            rule = Mapper(mad=dict(d="", l="Use only for identity verification."),
+                          makify=True, saidive=True, kind=Kinds.json).mad
+            unit = acdcmap(israid=root.pre, uuid=Noncer().qb64,
+                           regid=unitReg.regk, schema=UnitSchemaSaid,
+                           attribute=unitAttribute, rule=rule, kind=Kinds.json)
+
+            # Issue that credential to the Org and anchor in the ROT KEL
+            unitProof, unitIssued = registrar.issue(unitReg, unit)
+            _anchor(root, unitReg, unitIssued)
+
+            # State agent creates a registry for the citizens SEDI credential
+            agentReg = registrar.makeRegistry("sedi-agent", org.pre)
+            agentRip = issuerRgy.store.event(agentReg.regk)
+            _anchor(org, agentReg, agentRip)
+
+            agentAttribute = Compactor(
+                mad=dict(d="", u=Noncer().qb64, i=issuer.pre,
+                         issuedDate="2026-09-01T00:00:00.000000+00:00",
+                         role="SediIssuingAgent",
+                         name=dict(d="", u=Noncer().qb64, value="State Agent")),
+                makify=True, compactify=True, saidive=True,
+                kind=Kinds.json).partials[(".name",)].mad
+
+            # Create the Edge pointing to the Org
+            agentEdge = Compactor(
+                mad=dict(d="", u=Noncer().qb64,
+                         orgUnit=dict(d="", u=Noncer().qb64, n=unit.said,
+                                      s=UnitSchemaSaid, o="I2I")),
+                makify=True, compactify=True, saidive=True,
+                kind=Kinds.json).partials[(".orgUnit",)].mad
+
+            agent = acdcmap(israid=org.pre, uuid=Noncer().qb64,
+                            regid=agentReg.regk, schema=AgentSchemaSaid,
+                            attribute=agentAttribute, edge=agentEdge,
+                            rule=rule, kind=Kinds.json)
+
+            # Issue the credential and anchor it in the Org's KEL
+            agentProof, agentIssued = registrar.issue(agentReg, agent)
+            _anchor(org, agentReg, agentIssued)
+
+            # Create a registry for Holder 1 and anchor it in the issuer's KEL
+            firstCoreReg = registrar.makeRegistry("first-primary", issuer.pre)
+            firstCoreRip = issuerRgy.store.event(firstCoreReg.regk)
+            _anchor(issuer, firstCoreReg, firstCoreRip)
+
+            # Create a registry for Holder 2
+            secondCoreReg = registrar.makeRegistry("second-primary", issuer.pre)
+            secondCoreRip = issuerRgy.store.event(secondCoreReg.regk)
+            _anchor(issuer, secondCoreReg, secondCoreRip)
+
+            # Build the PRIMARY Core SEDI credential for Holder 1A, issue it and anchor it
+            firstCore = _coreSedi(issuer, firstCoreReg, firstA, agent, "First", primary=True)
+            firstCoreProof, firstCoreIssued = registrar.issue(firstCoreReg, firstCore)
+            _anchor(issuer, firstCoreReg, firstCoreIssued)
+
+            # Build the PRIMARY Core SEDI credential for Holder 2A, issue it and anchor it
+            secondCore = _coreSedi(issuer, secondCoreReg, secondA, agent, "Second", primary=True)
+            secondCoreProof, secondCoreIssued = registrar.issue(secondCoreReg, secondCore)
+            _anchor(issuer, secondCoreReg, secondCoreIssued)
+
+            # Give each IPEX verifier the authority KEL and relevant direct TEL.
+            for hby, rgy in ((firstHby, firstRgy),
+                             (secondHby, secondRgy),
+                             (verifierHby, verifierRgy)):
+                hby.psr.parse(ims=bytearray(root.replay())) # Root's KEL
+                hby.psr.parse(ims=bytearray(org.replay()))  # Org's KEL
+                hby.psr.parse(ims=bytearray(issuer.replay()))   # Issuer's KEL
+
+                rgy.store.accept(unitRip.said, 0, unitRip)  # Root's registry
+                rgy.store.accept(unitRip.said, 1, unitIssued) # Org's credential
+                rgy.store.accept(agentRip.said, 0, agentRip) # Org's registry
+                rgy.store.accept(agentRip.said, 1, agentIssued) # Issuer's credential
+
+            # Both holders ingest the rip and issuance events of their credential registries
+            firstRgy.store.accept(firstCoreRip.said, 0, firstCoreRip)
+            firstRgy.store.accept(firstCoreRip.said, 1, firstCoreIssued)
+            secondRgy.store.accept(secondCoreRip.said, 0, secondCoreRip)
+            secondRgy.store.accept(secondCoreRip.said, 1, secondCoreIssued)
+
+            # The issuer knows both holders' AIDs before sending primary grants.
+            issuerHby.psr.parse(ims=bytearray(firstA.replay()))
+            issuerHby.psr.parse(ims=bytearray(firstB.replay()))
+            issuerHby.psr.parse(ims=bytearray(secondA.replay()))
+            issuerHby.psr.parse(ims=bytearray(secondB.replay()))
+
+            # Load Exchanger and Handlers for the Issuer, Holders and Verifier
+            issuerExc = Exchanger(hby=issuerHby, handlers=[])
+            issuerAux = loadHandlers(hby=issuerHby, exc=issuerExc,
+                                     notifier=Recorder(), rgy=issuerRgy)
+            firstExc = Exchanger(hby=firstHby, handlers=[])
+            firstAux = loadHandlers(hby=firstHby, exc=firstExc,
+                                    notifier=Recorder(), rgy=firstRgy)
+            secondExc = Exchanger(hby=secondHby, handlers=[])
+            secondAux = loadHandlers(hby=secondHby, exc=secondExc,
+                                     notifier=Recorder(), rgy=secondRgy)
+            verifierExc = Exchanger(hby=verifierHby, handlers=[])
+            loadHandlers(hby=verifierHby, exc=verifierExc,
+                         notifier=Recorder(), rgy=verifierRgy)
+
+            sediPlan = [[CoreSchemaSaid, "/", [""]],
+                        [AgentSchemaSaid, "/e/utahAgent/_/", [""]],
+                        [UnitSchemaSaid, "/e/utahAgent/_/e/orgUnit/_/", [""]]]
+            authority = [_proofed(agent, agentProof), _proofed(unit, unitProof)]
+
+            # Complete the first primary SEDI issuance transaction: Issuer to Holder 1A
+            firstPrimaryGrant, atc = ipexGrant(
+                hab=issuer, recp=firstA.pre, message="Issue primary Core SEDI",
+                origin=_proofed(firstCore, firstCoreProof), artifacts=authority,
+                modifiers=dict(dp=[sediPlan]), ax=[True])
+
+            firstHby.psr.parse(ims=bytearray(issuer.replay()))
+            issuerHby.psr.parseOneBare(ims=bytearray(firstPrimaryGrant.raw) + atc,
+                                      framed=False, exc=issuerExc)
+            firstHby.psr.parseOneBare(ims=bytearray(firstPrimaryGrant.raw) + atc,
+                                     framed=False, exc=firstExc)
+
+            # Assert Authority chain
+            assert firstHby.db.exrs.get(keys=(firstPrimaryGrant.said, firstCore.said)).state == "issued"
+            assert firstHby.db.exrs.get(keys=(firstPrimaryGrant.said, agent.said)).state == "issued"
+            assert firstHby.db.exrs.get(keys=(firstPrimaryGrant.said, unit.said)).state == "issued"
+
+            # Holder 1A replies with the Admit
+            firstPrimaryAdmit, atc = ipexAdmit(
+                hab=firstA, message="Accept primary Core SEDI",
+                grant=firstPrimaryGrant)
+
+            issuerHby.psr.parse(ims=bytearray(firstA.replay()))
+            issuerHby.psr.parseOneBare(ims=bytearray(firstPrimaryAdmit.raw) + atc,
+                                      framed=False, exc=issuerExc)
+            assert issuerHby.db.exns.get(keys=(firstPrimaryAdmit.said,)) is not None
+
+            # Holder 2A completes its primary SEDI credential issuance
+            secondPrimaryGrant, atc = ipexGrant(
+                hab=issuer, recp=secondA.pre, message="Issue primary Core SEDI",
+                origin=_proofed(secondCore, secondCoreProof), artifacts=authority,
+                modifiers=dict(dp=[sediPlan]), ax=[True])
+
+            secondHby.psr.parse(ims=bytearray(issuer.replay()))
+            issuerHby.psr.parseOneBare(ims=bytearray(secondPrimaryGrant.raw) + atc,
+                                      framed=False, exc=issuerExc)
+            secondHby.psr.parseOneBare(ims=bytearray(secondPrimaryGrant.raw) + atc,
+                                      framed=False, exc=secondExc)
+
+            # Assert chain of authority
+            assert secondHby.db.exrs.get(keys=(secondPrimaryGrant.said, secondCore.said)).state == "issued"
+            assert secondHby.db.exrs.get(keys=(secondPrimaryGrant.said, agent.said)).state == "issued"
+            assert secondHby.db.exrs.get(keys=(secondPrimaryGrant.said, unit.said)).state == "issued"
+
+            # Holder 2A replies with the Admit
+            secondPrimaryAdmit, atc = ipexAdmit(
+                hab=secondA, message="Accept primary Core SEDI",
+                grant=secondPrimaryGrant)
+            issuerHby.psr.parse(ims=bytearray(secondA.replay()))
+            issuerHby.psr.parseOneBare(ims=bytearray(secondPrimaryAdmit.raw) + atc,
+                                      framed=False, exc=issuerExc)
+            assert issuerHby.db.exns.get(keys=(secondPrimaryAdmit.said,)) is not None
+
+            # To Start bulk issuance, each primary AID requests
+            # bulk copies by presenting its issued SEDI credential
+
+            # Holder 1A presents their primary SEDI credential as proof
+            firstRequest, atc = ipexGrant(
+                hab=firstA, recp=issuer.pre, message="Request bulk SEDI copies",
+                origin=_proofed(firstCore, firstCoreProof), artifacts=authority,
+                attrs=dict(requestedAids=[firstB.pre]),
+                modifiers=dict(dp=[sediPlan]), ax=[True])
+
+            issuerHby.psr.parse(ims=bytearray(firstA.replay()))
+            issuerHby.psr.parseOneBare(ims=bytearray(firstRequest.raw) + atc,
+                                      framed=False, exc=issuerExc)
+
+            # Assert the credential presented is the PRIMARY SEDI credential
+            assert firstRequest.pre == firstCore.iseaid == firstA.pre
+            assert firstRequest.ked["a"]["requestedAids"] == [firstB.pre]
+
+            # Holder 2A also presents their primary SEDI credential
+            secondRequest, atc = ipexGrant(
+                hab=secondA, recp=issuer.pre, message="Request bulk SEDI copies",
+                origin=_proofed(secondCore, secondCoreProof), artifacts=authority,
+                attrs=dict(requestedAids=[secondB.pre]),
+                modifiers=dict(dp=[sediPlan]), ax=[True])
+
+            issuerHby.psr.parse(ims=bytearray(secondA.replay()))
+            issuerHby.psr.parseOneBare(ims=bytearray(secondRequest.raw) + atc,
+                                      framed=False, exc=issuerExc)
+
+            # Assert the credential presented is the PRIMARY SEDI credential
+            assert secondRequest.pre == secondCore.iseaid == secondA.pre
+            assert secondRequest.ked["a"]["requestedAids"] == [secondB.pre]
+
+            # The Issuer creates the master registry and anchor its rip
+            master = registrar.makeRegistry("master", issuer.pre)
+            _anchor(issuer, master, issuerRgy.store.event(master.regk))
+
+            # Create the registry for Holder 1's secondary AID (Holder 1B)
+            firstBReg = registrar.makeRegistry("first-secondary", issuer.pre)
+            firstBRip = issuerRgy.store.event(firstBReg.regk)
+            firstBCdc = _coreSedi(issuer, firstBReg, firstB, agent, "First", primary=False)
+
+            # Create the registry for Holder 2B
+            secondBReg = registrar.makeRegistry("second-secondary", issuer.pre)
+            secondBRip = issuerRgy.store.event(secondBReg.regk)
+            secondBCdc = _coreSedi(issuer, secondBReg, secondB, agent, "Second", primary=False)
+
+            identityFields = ("givenName", "middleName", "familyName",
+                              "nameSuffix", "birthDate", "facialImageProof",
+                              "legalPresenceStatus", "issuedDate", "expirationDate")
+
+            # Assert that the primary flag matches
+            assert firstCore.sad["a"]["primary"] is True
+            assert secondCore.sad["a"]["primary"] is True
+            assert firstBCdc.sad["a"]["primary"] is False
+            assert secondBCdc.sad["a"]["primary"] is False
+
+            # Check that the copy has the same values as the original
+            assert tuple(firstBCdc.sad["a"][field]["value"]
+                         for field in identityFields) == tuple(
+                firstCore.sad["a"][field]["value"] for field in identityFields)
+
+            assert tuple(secondBCdc.sad["a"][field]["value"]
+                         for field in identityFields) == tuple(
+                secondCore.sad["a"][field]["value"] for field in identityFields)
+
+            # Create the SIT tree using the registry inceptions, anchor it in the issuer KEL
+            creation = registrar.stageBulk(master, [firstBRip, secondBRip])
+            issuer.interact(data=[creation.seal])
+            registrar.finalizeBulk(creation)
+
+            firstHby.psr.parse(ims=bytearray(issuer.replay()))
+            secondHby.psr.parse(ims=bytearray(issuer.replay()))
+
+            # The Issuer sends Holder 1's secondary AID a grant for the bulk issued copy
+            firstBGrant, atc = ipexGrant(
+                hab=issuer, recp=firstB.pre, message="Bulk issued credential",
+                origin=firstBCdc, artifacts=authority,
+                modifiers=dict(dp=[sediPlan]), ax=[True])
+
+            firstHby.psr.parse(ims=bytearray(issuer.replay()))
+            issuerHby.psr.parseOneBare(ims=bytearray(firstBGrant.raw) + atc,
+                                      framed=False, exc=issuerExc)
+            firstHby.psr.parseOneBare(ims=bytearray(firstBGrant.raw) + atc,
+                                     framed=False, exc=firstExc)
+
+            # Assert retention for the Diffie-Hellman Key Exchange
+            assert firstBGrant.said in issuerAux.grants
+            assert firstBGrant.said in firstAux.grants
+
+            # Issuer does the same thing for Holder B's secondary AID
+            secondBGrant, atc = ipexGrant(
+                hab=issuer, recp=secondB.pre, message="Bulk issued credential",
+                origin=secondBCdc, artifacts=authority,
+                modifiers=dict(dp=[sediPlan]), ax=[True])
+
+            secondHby.psr.parse(ims=bytearray(issuer.replay()))
+            issuerHby.psr.parseOneBare(ims=bytearray(secondBGrant.raw) + atc,
+                                      framed=False, exc=issuerExc)
+            secondHby.psr.parseOneBare(ims=bytearray(secondBGrant.raw) + atc,
+                                      framed=False, exc=secondExc)
+
+            # Assert retention for the Diffie-Hellman Key Exchange
+            assert secondBGrant.said in issuerAux.grants
+            assert secondBGrant.said in secondAux.grants
+
+            # The issuer and Holder 1 agree on the first secondary registry salt.
+            firstIssuerPublic, firstIssuerPrivate = pysodium.crypto_box_seed_keypair(
+                bytes([5]) * 32)
+            firstHolderPublic, firstHolderPrivate = pysodium.crypto_box_seed_keypair(
+                bytes([6]) * 32)
+
+            # Issuer sends the DHKE Query with its public key attached
+            request, atc = dhkeQuery(
+                issuer, firstBGrant, {firstBRip.said: Encrypter(raw=firstIssuerPublic)})
+
+            firstHby.psr.parseOneBare(ims=bytearray(request.raw) + atc, framed=False)
+            firstQuery, _ = firstAux.requests[(firstBGrant.said, "/ipex/dhke")]
+
+            # Holder 1 replies with its chose public key
+            reply, atc = dhkeReply(
+                firstB, firstBGrant, firstQuery,
+                {firstBRip.said: Encrypter(raw=firstHolderPublic)})
+
+            issuerHby.psr.parseOneBare(ims=bytearray(reply.raw) + atc, framed=False)
+            firstReply, _ = issuerAux.replies[(firstBGrant.said, "/ipex/dhke")]
+
+            # Create both Salt and assert they are equal
+            firstIssuerSalt = Salter(raw=pysodium.crypto_box_beforenm(
+                Encrypter(qb64=firstReply.ked["a"]["pk"][firstBRip.said]).raw,
+                firstIssuerPrivate)[:16]).qb64
+            firstHolderSalt = Salter(raw=pysodium.crypto_box_beforenm(
+                Encrypter(qb64=firstQuery.ked["q"]["pk"][firstBRip.said]).raw,
+                firstHolderPrivate)[:16]).qb64
+
+            assert firstIssuerSalt == firstHolderSalt
+
+            # Holder 2 does the same
+            secondIssuerPublic, secondIssuerPrivate = pysodium.crypto_box_seed_keypair(
+                bytes([7]) * 32)
+            secondHolderPublic, secondHolderPrivate = pysodium.crypto_box_seed_keypair(
+                bytes([8]) * 32)
+
+            # Issuer sends the DHKE Query to Holder 2
+            request, atc = dhkeQuery(
+                issuer, secondBGrant, {secondBRip.said: Encrypter(raw=secondIssuerPublic)})
+
+            secondHby.psr.parseOneBare(ims=bytearray(request.raw) + atc, framed=False)
+            secondQuery, _ = secondAux.requests[(secondBGrant.said, "/ipex/dhke")]
+
+            # Holder 2 replies with its public key
+            reply, atc = dhkeReply(
+                secondB, secondBGrant, secondQuery,
+                {secondBRip.said: Encrypter(raw=secondHolderPublic)})
+
+            issuerHby.psr.parseOneBare(ims=bytearray(reply.raw) + atc, framed=False)
+            secondReply, _ = issuerAux.replies[(secondBGrant.said, "/ipex/dhke")]
+
+            # Generate the salts
+            secondIssuerSalt = Salter(raw=pysodium.crypto_box_beforenm(
+                Encrypter(qb64=secondReply.ked["a"]["pk"][secondBRip.said]).raw,
+                secondIssuerPrivate)[:16]).qb64
+            secondHolderSalt = Salter(raw=pysodium.crypto_box_beforenm(
+                Encrypter(qb64=secondQuery.ked["q"]["pk"][secondBRip.said]).raw,
+                secondHolderPrivate)[:16]).qb64
+
+            assert secondIssuerSalt == secondHolderSalt
+
+            # Holder 1 and Holder 2's salts differ
+            assert firstIssuerSalt != secondIssuerSalt
+
+            # Issue both copies
+            firstBBlinder, firstBIssued = registrar.issue(firstBReg, firstBCdc, salt=firstIssuerSalt)
+            secondBBlinder, secondBIssued = registrar.issue(secondBReg, secondBCdc, salt=secondIssuerSalt)
+
+            # Stage the bulk, anchor the update and finalize it
+            issuance = registrar.stageBulk(master, [firstBIssued, secondBIssued])
+            issuer.interact(data=[issuance.seal])
+            registrar.finalizeBulk(issuance)
+
+            # Retrieve the published update
+            published = registrar.publishedBatches(master)
+            assert published[0].children == (firstBRip, secondBRip)
+            assert published[1].children == (firstBIssued, secondBIssued)
+
+            # Holder 1, Holder 2 and the Verifier ingest the Issuer KEL,
+            # the whole batch and each other's KEL
+            firstHby.psr.parse(ims=bytearray(issuer.replay()))
+            verifierHby.psr.parse(ims=bytearray(issuer.replay()))
+            secondHby.psr.parse(ims=bytearray(issuer.replay()))
+
+            firstRgy.ingestSitBatch(published[0])
+            firstRgy.ingestSitBatch(published[1])
+
+            secondRgy.ingestSitBatch(published[0])
+            secondRgy.ingestSitBatch(published[1])
+
+            verifierRgy.ingestSitBatch(published[0])
+            verifierRgy.ingestSitBatch(published[1])
+
+            # Verifier ingest both Holder's AIDs KEL
+            verifierHby.psr.parse(ims=bytearray(firstA.replay()))
+            verifierHby.psr.parse(ims=bytearray(firstB.replay()))
+            verifierHby.psr.parse(ims=bytearray(secondA.replay()))
+            verifierHby.psr.parse(ims=bytearray(secondB.replay()))
+
+            # Each secondary AID completes its issuance Grant and Admit.
+            firstBHolderEvent = firstRgy.store.headEvent(firstBRip.said)
+            firstBHolderBlinder = Blinder.unblind(
+                said=firstBHolderEvent.sad["b"], salt=firstHolderSalt,
+                sn=firstBHolderEvent.sn, acdc=firstBCdc.said, states=["issued"])
+            assert firstBHolderBlinder.crew == firstBBlinder.crew
+
+            # Retry the Grant with the registry proofs
+            issuerAux.retryGrant(firstBGrant, blinders=[firstBBlinder])
+            firstAux.retryGrant(firstBGrant, blinders=[firstBHolderBlinder])
+
+            # Holder 1 sends the Admit and checks that the copy's state is "issued"
+            assert firstHby.db.exrs.get(keys=(firstBGrant.said, firstBCdc.said)).state == "issued"
+            firstBAdmit, atc, states = ipexAdmit(
+                hab=firstB, message="Accept bulk Core SEDI", grant=firstBGrant,
+                blinders=[firstBHolderBlinder], returnStates=True)
+
+            # Issuer parses the Admit
+            issuerHby.psr.parse(ims=bytearray(firstB.replay()))
+            issuerHby.psr.parseOneBare(ims=bytearray(firstBAdmit.raw) + atc, framed=False, exc=issuerExc)
+            assert issuerHby.db.exns.get(keys=(firstBAdmit.said,)) is not None
+
+            # Holder 2 does the same thing
+            secondBHolderEvent = secondRgy.store.headEvent(secondBRip.said)
+            secondBHolderBlinder = Blinder.unblind(
+                said=secondBHolderEvent.sad["b"], salt=secondHolderSalt,
+                sn=secondBHolderEvent.sn, acdc=secondBCdc.said, states=["issued"])
+            assert secondBHolderBlinder.crew == secondBBlinder.crew
+
+            # Retry the Grant with the registry proofs
+            issuerAux.retryGrant(secondBGrant, blinders=[secondBBlinder])
+            secondAux.retryGrant(secondBGrant, blinders=[secondBHolderBlinder])
+
+            # Holder 2 sends the Admit
+            assert secondHby.db.exrs.get(keys=(secondBGrant.said, secondBCdc.said)).state == "issued"
+            secondBAdmit, atc, states = ipexAdmit(
+                hab=secondB, message="Accept bulk Core SEDI", grant=secondBGrant,
+                blinders=[secondBHolderBlinder], returnStates=True)
+
+            # Issuer parses the Admit
+            issuerHby.psr.parse(ims=bytearray(secondB.replay()))
+            issuerHby.psr.parseOneBare(ims=bytearray(secondBAdmit.raw) + atc, framed=False, exc=issuerExc)
+            assert issuerHby.db.exns.get(keys=(secondBAdmit.said,)) is not None
+
+            # Each secondary AID presents its issued copy to the verifier
+            firstIssuedPresentation, atc = ipexGrant(
+                hab=firstB, recp=verifier.pre, message="Present issued bulk SEDI",
+                origin=_proofed(firstBCdc, firstBHolderBlinder),
+                artifacts=authority, modifiers=dict(dp=[sediPlan]))
+
+            wire = bytearray(firstIssuedPresentation.raw) + atc
+            Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=verifierExc)
+            assert wire == bytearray()
+
+            # Retrieve the grant from the verifier
+            firstIssuedState = verifierHby.db.exrs.get(keys=(firstIssuedPresentation.said, firstBCdc.said))
+            assert firstIssuedState.state == "issued"
+            assert firstIssuedState.sn == 1
+            assert firstIssuedState.said == firstBIssued.said
+
+            # Holder 2 presents it to the verifier
+            secondIssuedPresentation, atc = ipexGrant(
+                hab=secondB, recp=verifier.pre, message="Present issued bulk SEDI",
+                origin=_proofed(secondBCdc, secondBHolderBlinder),
+                artifacts=authority, modifiers=dict(dp=[sediPlan]))
+
+            wire = bytearray(secondIssuedPresentation.raw) + atc
+            Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=verifierExc)
+            assert wire == bytearray()
+
+            # Retrieve the grant from the verifier
+            secondIssuedState = verifierHby.db.exrs.get(keys=(secondIssuedPresentation.said, secondBCdc.said))
+            assert secondIssuedState.state == "issued"
+            assert secondIssuedState.sn == 1
+            assert secondIssuedState.said == secondBIssued.said
+
+            # Bulk issued copy updates are done through SIT, primary credentials are done directly.
+            # Let's revoke Holder 2's copy
+            secondBRevBlinder, secondBRevoked = registrar.issue(secondBReg, secondBCdc, state="revoked", salt=secondIssuerSalt)
+
+            # Let's do a vacuous update on Holder 1's copy
+            firstBVacBlinder, firstBVacuous = registrar.vacate(firstBReg, salt=firstIssuerSalt)
+            
+            # Stage the bulk update, anchor it in the issuer KEL and finalize it
+            update = registrar.stageBulk(master, [firstBVacuous, secondBRevoked])
+            issuer.interact(data=[update.seal])
+            registrar.finalizeBulk(update)
+
+            # Run a vacuous update on the Holder 1's primary credential, anchor it directly
+            firstCoreVacBlinder, firstCoreVacuous = registrar.vacate(firstCoreReg)
+            _anchor(issuer, firstCoreReg, firstCoreVacuous)
+
+            # Revoke Holder 2's primary credential, anchor it directly
+            secondCoreRevBlinder, secondCoreRevoked = registrar.issue(secondCoreReg, secondCore, state="revoked")
+            _anchor(issuer, secondCoreReg, secondCoreRevoked)
+
+            # Retrieve the published bulk updates
+            publishedUpdate = registrar.publishedBatches(master)[2]
+
+            assert publishedUpdate.children == (firstBVacuous, secondBRevoked)
+
+            # Both Holder and the verifier ingest the Issuer KEL and the whole batch update
+            firstHby.psr.parse(ims=bytearray(issuer.replay()))
+            verifierHby.psr.parse(ims=bytearray(issuer.replay()))
+            secondHby.psr.parse(ims=bytearray(issuer.replay()))
+            
+            firstRgy.ingestSitBatch(publishedUpdate)
+            secondRgy.ingestSitBatch(publishedUpdate)
+            verifierRgy.ingestSitBatch(publishedUpdate)
+
+            firstRgy.store.accept(firstCoreRip.said, 2, firstCoreVacuous)
+            secondRgy.store.accept(secondCoreRip.said, 2, secondCoreRevoked)
+            verifierRgy.store.accept(firstCoreRip.said, 0, firstCoreRip)
+            verifierRgy.store.accept(firstCoreRip.said, 1, firstCoreIssued)
+            verifierRgy.store.accept(firstCoreRip.said, 2, firstCoreVacuous)
+            verifierRgy.store.accept(secondCoreRip.said, 0, secondCoreRip)
+            verifierRgy.store.accept(secondCoreRip.said, 1, secondCoreIssued)
+            verifierRgy.store.accept(secondCoreRip.said, 2, secondCoreRevoked)
+            
+            assert verifierRgy.store.headEvent(firstBRip.said).said == firstBVacuous.said
+            assert verifierRgy.store.headEvent(secondBRip.said).said == secondBRevoked.said
+            assert verifierRgy.store.headEvent(firstCoreRip.said).said == firstCoreVacuous.said
+            assert verifierRgy.store.headEvent(secondCoreRip.said).said == secondCoreRevoked.said
+
+            # The shared salts let each holder disclose its secondary update
+            firstBHolderEvent = firstRgy.store.headEvent(firstBRip.said)
+            firstBHolderVac = Blinder.unblind(
+                said=firstBHolderEvent.sad["b"], salt=firstHolderSalt,
+                sn=firstBHolderEvent.sn, acdc=firstBCdc.said, states=["issued", "revoked"])
+            assert firstBHolderVac.crew == firstBVacBlinder.crew
+            assert (firstBHolderVac.crew.td, firstBHolderVac.crew.ts) == ("", "")
+            
+            secondBHolderEvent = secondRgy.store.headEvent(secondBRip.said)
+            secondBHolderRev = Blinder.unblind(
+                said=secondBHolderEvent.sad["b"], salt=secondHolderSalt,
+                sn=secondBHolderEvent.sn, acdc=secondBCdc.said,
+                states=["issued", "revoked"])
+            assert secondBHolderRev.crew == secondBRevBlinder.crew
+
+            # Holder 1 present its primary credential to the verifier
+            firstPrimaryPresentation, atc = ipexGrant(
+                hab=firstA, recp=verifier.pre, message="Present primary SEDI",
+                origin=_proofed(firstCore, firstCoreProof, firstCoreVacBlinder),
+                artifacts=authority, modifiers=dict(dp=[sediPlan]))
+            
+            wire = bytearray(firstPrimaryPresentation.raw) + atc
+            Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=verifierExc)
+            assert wire == bytearray()
+            
+            # Retrieve the Grant from the verifier
+            firstPrimaryState = verifierHby.db.exrs.get(keys=(firstPrimaryPresentation.said, firstCore.said))
+            assert firstPrimaryState.state == "issued"
+            assert firstPrimaryState.sn == 2
+
+            # Holder 1 present its bulk issued copy to the verifier
+            firstBulkPresentation, atc = ipexGrant(
+                hab=firstB, recp=verifier.pre, message="Present bulk SEDI",
+                origin=_proofed(firstBCdc, firstBHolderBlinder, firstBHolderVac),
+                artifacts=authority, modifiers=dict(dp=[sediPlan]))
+
+            wire = bytearray(firstBulkPresentation.raw) + atc
+            Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=verifierExc)
+            assert wire == bytearray()
+
+            # Retrieve the Grant from the verifier
+            firstBulkState = verifierHby.db.exrs.get(keys=(firstBulkPresentation.said, firstBCdc.said))
+            assert firstBulkState.state == "issued"
+            assert firstBulkState.sn == 2
+
+            # Holder 2 present its primary credential to the verifier
+            secondPrimaryPresentation, atc = ipexGrant(
+                hab=secondA, recp=verifier.pre, message="Present primary SEDI",
+                origin=_proofed(secondCore, secondCoreProof, secondCoreRevBlinder),
+                artifacts=authority, modifiers=dict(dp=[sediPlan]))
+            
+            wire = bytearray(secondPrimaryPresentation.raw) + atc
+            Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=verifierExc)
+            assert wire == bytearray()
+            
+            # Retrieve the Grant from the verifier
+            secondPrimaryState = verifierHby.db.exrs.get(keys=(secondPrimaryPresentation.said, secondCore.said))
+            assert secondPrimaryState.state == "revoked"
+            assert secondPrimaryState.sn == 2
+
+            # Holder 2 present its bulk issued copy to the verifier
+            secondBulkPresentation, atc = ipexGrant(
+                hab=secondB, recp=verifier.pre, message="Present bulk SEDI",
+                origin=_proofed(secondBCdc, secondBHolderBlinder, secondBHolderRev),
+                artifacts=authority, modifiers=dict(dp=[sediPlan]))
+            
+            wire = bytearray(secondBulkPresentation.raw) + atc
+            Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=verifierExc)
+            assert wire == bytearray()
+
+            # Retrieve the Grant from the verifier
+            secondBulkState = verifierHby.db.exrs.get(keys=(secondBulkPresentation.said, secondBCdc.said))
+            assert secondBulkState.state == "revoked"
+            assert secondBulkState.sn == 2
+        finally:
+            verifierRgy.close()
+            secondRgy.close()
+            firstRgy.close()
+            issuerRgy.close()
+
