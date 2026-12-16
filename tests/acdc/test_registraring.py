@@ -42,9 +42,8 @@ def test_bulk_issues_independent_credentials_one_at_a_time():
         # 1 Issuer, 3 holder AIDs, 1 verifier
         issuer = issuerHby.makeHab(name="issuer")
         holderAids = (holderHby.makeHab(name="holder-a"),
-                   holderHby.makeHab(name="holder-b"),
-                   holderHby.makeHab(name="holder-c"))
-        verifierHby.makeHab(name="verifier")
+                      holderHby.makeHab(name="holder-b"),
+                      holderHby.makeHab(name="holder-c"))
         issuerRgy = Regery(hby=issuerHby, name=issuerHby.name, temp=True)
         verifierRgy = Regery(hby=verifierHby, name=verifierHby.name, temp=True)
         try:
@@ -69,7 +68,7 @@ def test_bulk_issues_independent_credentials_one_at_a_time():
             issuer.interact(data=[creation.seal])
             registrar.finalizeBulk(creation)
 
-            # Verifier ingest the issuer KEL and the Bulk batch
+            # Verifier ingests the issuer KEL and the first bulk batch.
             verifierHby.psr.parse(ims=bytearray(issuer.replay()))
             verifierRgy.ingestSitBatch(registrar.publishedBatches(master)[0])
 
@@ -89,22 +88,22 @@ def test_bulk_issues_independent_credentials_one_at_a_time():
 
             # Verifier ingests issuer KEL
             verifierHby.psr.parse(ims=bytearray(issuer.replay()))
-            
+
             # Retrieved the published batch
             published = registrar.publishedBatches(master)
-            assert published[1].children == (firstEvent,) 
+            assert published[1].children == (firstEvent,)
             assert published[1].event.sn == 2   # Rip -> First event
 
             # Verifier ingest the bulk update
             verifierRgy.ingestSitBatch(published[1])
-            
+
             # Run validation
             record = regeventing.vetBinds(
                 firstRip, [firstEvent], db=verifierHby.db,
                 blinders=[firstBlinder], target=firstAcdc.said,
                 controller=issuer.pre, acdc=firstAcdc,
                 sitProofs=verifierRgy.sitProofs)
-           
+
             assert record.state == "issued"
             assert record.acdc == firstAcdc.said
             assert record.sn == 1
@@ -122,9 +121,9 @@ def test_bulk_issues_independent_credentials_one_at_a_time():
             published = registrar.publishedBatches(master)
             assert published[2].children == (secondEvent,)
             assert published[2].event.sn == 3
-            
+
             verifierRgy.ingestSitBatch(published[2])
-            
+
             record = regeventing.vetBinds(
                 secondRip, [secondEvent], db=verifierHby.db,
                 blinders=[secondBlinder], target=secondAcdc.said,
@@ -147,9 +146,9 @@ def test_bulk_issues_independent_credentials_one_at_a_time():
             published = registrar.publishedBatches(master)
             assert published[3].children == (thirdEvent,)
             assert published[3].event.sn == 4
-            
+
             verifierRgy.ingestSitBatch(published[3])
-            
+
             record = regeventing.vetBinds(
                 thirdRip, [thirdEvent], db=verifierHby.db,
                 blinders=[thirdBlinder], target=thirdAcdc.said,
