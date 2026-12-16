@@ -33,6 +33,139 @@ def _anchor(hab, registry, serder):
     return serder
 
 
+def test_bulk_issues_independent_credentials_one_at_a_time():
+    """Each issued copy gets its own master SIT update and verifier check."""
+    with (openHby(name="bulk-sequential-issuer", version=Vrsn_2_0) as issuerHby,
+          openHby(name="bulk-sequential-holder", version=Vrsn_2_0) as holderHby,
+          openHby(name="bulk-sequential-verifier", version=Vrsn_2_0) as verifierHby):
+
+        # 1 Issuer, 3 holder AIDs, 1 verifier
+        issuer = issuerHby.makeHab(name="issuer")
+        holderAids = (holderHby.makeHab(name="holder-a"),
+                   holderHby.makeHab(name="holder-b"),
+                   holderHby.makeHab(name="holder-c"))
+        verifierHby.makeHab(name="verifier")
+        issuerRgy = Regery(hby=issuerHby, name=issuerHby.name, temp=True)
+        verifierRgy = Regery(hby=verifierHby, name=verifierHby.name, temp=True)
+        try:
+
+            # Create the Issuer's master registry
+            registrar = Registrar(issuerRgy)
+            master = registrar.makeRegistry("master", issuer.pre)
+            _anchor(issuer, master, issuerRgy.store.event(master.regk))
+
+            # Create 3 independent registries, and acdc for each holder
+            copies = []
+            for index, holder in enumerate(holderAids):
+                child = registrar.makeRegistry(f"copy-{index}", issuer.pre)
+                rip = issuerRgy.store.event(child.regk)
+                acdc = acdcmap(israid=issuer.pre, regid=rip.said,
+                               attribute=dict(d="", role=f"copy-{index}"),
+                               iseaid=holder.pre)
+                copies.append((child, rip, acdc))
+
+            # Set up the SIT tree with those registries
+            creation = registrar.stageBulk(master, [rip for _, rip, _ in copies])
+            issuer.interact(data=[creation.seal])
+            registrar.finalizeBulk(creation)
+
+            # Verifier ingest the issuer KEL and the Bulk batch
+            verifierHby.psr.parse(ims=bytearray(issuer.replay()))
+            verifierRgy.ingestSitBatch(registrar.publishedBatches(master)[0])
+
+            # Assert 3 registries were created
+            assert [verifierRgy.store.headEvent(rip.said).sn for _, rip, _ in copies] == [
+                0, 0, 0]
+
+            firstReg, firstRip, firstAcdc = copies[0]
+            secondReg, secondRip, secondAcdc = copies[1]
+            thirdReg, thirdRip, thirdAcdc = copies[2]
+
+            # Issue the first copy in its own master batch.
+            firstBlinder, firstEvent = registrar.issue(firstReg, firstAcdc)
+            firstBatch = registrar.stageBulk(master, [firstEvent])
+            issuer.interact(data=[firstBatch.seal])
+            registrar.finalizeBulk(firstBatch)
+
+            # Verifier ingests issuer KEL
+            verifierHby.psr.parse(ims=bytearray(issuer.replay()))
+            
+            # Retrieved the published batch
+            published = registrar.publishedBatches(master)
+            assert published[1].children == (firstEvent,) 
+            assert published[1].event.sn == 2   # Rip -> First event
+
+            # Verifier ingest the bulk update
+            verifierRgy.ingestSitBatch(published[1])
+            
+            # Run validation
+            record = regeventing.vetBinds(
+                firstRip, [firstEvent], db=verifierHby.db,
+                blinders=[firstBlinder], target=firstAcdc.said,
+                controller=issuer.pre, acdc=firstAcdc,
+                sitProofs=verifierRgy.sitProofs)
+           
+            assert record.state == "issued"
+            assert record.acdc == firstAcdc.said
+            assert record.sn == 1
+            assert (verifierRgy.store.headEvent(firstRip.said).sn,
+                    verifierRgy.store.headEvent(secondRip.said).sn,
+                    verifierRgy.store.headEvent(thirdRip.said).sn) == (1, 0, 0)
+
+            # Issue the second copy
+            secondBlinder, secondEvent = registrar.issue(secondReg, secondAcdc)
+            secondBatch = registrar.stageBulk(master, [secondEvent])
+            issuer.interact(data=[secondBatch.seal])
+            registrar.finalizeBulk(secondBatch)
+
+            verifierHby.psr.parse(ims=bytearray(issuer.replay()))
+            published = registrar.publishedBatches(master)
+            assert published[2].children == (secondEvent,)
+            assert published[2].event.sn == 3
+            
+            verifierRgy.ingestSitBatch(published[2])
+            
+            record = regeventing.vetBinds(
+                secondRip, [secondEvent], db=verifierHby.db,
+                blinders=[secondBlinder], target=secondAcdc.said,
+                controller=issuer.pre, acdc=secondAcdc,
+                sitProofs=verifierRgy.sitProofs)
+            assert record.state == "issued"
+            assert record.acdc == secondAcdc.said
+            assert record.sn == 1
+            assert (verifierRgy.store.headEvent(firstRip.said).sn,
+                    verifierRgy.store.headEvent(secondRip.said).sn,
+                    verifierRgy.store.headEvent(thirdRip.said).sn) == (1, 1, 0)
+
+            # Issue the last copy
+            thirdBlinder, thirdEvent = registrar.issue(thirdReg, thirdAcdc)
+            thirdBatch = registrar.stageBulk(master, [thirdEvent])
+            issuer.interact(data=[thirdBatch.seal])
+            registrar.finalizeBulk(thirdBatch)
+
+            verifierHby.psr.parse(ims=bytearray(issuer.replay()))
+            published = registrar.publishedBatches(master)
+            assert published[3].children == (thirdEvent,)
+            assert published[3].event.sn == 4
+            
+            verifierRgy.ingestSitBatch(published[3])
+            
+            record = regeventing.vetBinds(
+                thirdRip, [thirdEvent], db=verifierHby.db,
+                blinders=[thirdBlinder], target=thirdAcdc.said,
+                controller=issuer.pre, acdc=thirdAcdc,
+                sitProofs=verifierRgy.sitProofs)
+            assert record.state == "issued"
+            assert record.acdc == thirdAcdc.said
+            assert record.sn == 1
+            assert (verifierRgy.store.headEvent(firstRip.said).sn,
+                    verifierRgy.store.headEvent(secondRip.said).sn,
+                    verifierRgy.store.headEvent(thirdRip.said).sn) == (1, 1, 1)
+        finally:
+            verifierRgy.close()
+            issuerRgy.close()
+
+
 def test_bulk_registrar_publishes_only_finalized_events():
     """Published reads hide staged TELs until the master batch is final."""
     with openHby(name="bulk-registrar-publication", version=Vrsn_2_0) as hby:
