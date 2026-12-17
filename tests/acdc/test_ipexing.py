@@ -19,13 +19,12 @@ from keri.acdc import (IpexHandler, Regery, Registrar, SchemaEvaluator, acdcagg,
 from keri.acdc.ipexing import _validDisclosurePath
 from keri.app import openCF, openHby
 from keri.core import (Aggor, Blinder, Codens, Compactor, Counter, Diger, GenDex,
-                       Kevery, Kramer, Mapper, Noncer, Number, Parser, Schemer, SealEvent,
+                       Kevery, Kramer, Noncer, Number, Parser, Schemer, SealEvent,
                        SealSource, messagize, SerderKERI, Serdery, Texter, exchange)
 from keri.db import reopenDB
 from keri.acdc import chaining
 from keri.acdc.chaining import Verdicts
 from keri.kering import (Colds, InvalidCredentialStateError,
-                         MissingAnchorError, MissingChainError,
                          MissingSignatureError, sniff)
 from keri.help import helping
 from keri.peer import Exchanger, cloneMessage, serializeMessage

@@ -2,6 +2,7 @@
 """Worked IPEX presentations for the current SEDI credential design."""
 
 from contextlib import contextmanager
+from copy import deepcopy
 from types import SimpleNamespace
 
 import pysodium
@@ -220,10 +221,10 @@ def _proofed(acdc, *proofs, source=None):
     return messagize(serder=acdc, bonds=bonds, framed=False, gvrsn=Vrsn_2_0)
 
 
-def _coreSedi(issuer, registry, aid, agent, givenName, primary):
+def _coreSedi(issuer, registry, issuee, agent, givenName, primary):
     """Build one schema-valid Core SEDI for a primary or bulk-copy AID."""
     attributes = dict(
-        d="", u=Noncer().qb64, i=aid.pre, primary=primary,
+        d="", u=Noncer().qb64, i=issuee, primary=primary,
         givenName=dict(d="", u=Noncer().qb64, value=givenName),
         middleName=dict(d="", u=Noncer().qb64, value=""),
         familyName=dict(d="", u=Noncer().qb64, value="Holder"),
@@ -4095,7 +4096,7 @@ def test_gal_and_wyn_bespoke_sedi_dags_through_ipex():
 
 
 def test_ipex_aux_bulk_two_holders_present_updated_credentials():
-    """Two holders receive primary and bulk SEDI, then present updated states."""
+    """Two holders derive primary and bulk proofs, then present updated SEDI."""
     with (openHby(name="issuer", version=Vrsn_2_0) as issuerHby,
           openHby(name="holder-one", version=Vrsn_2_0) as firstHby,
           openHby(name="holder-two", version=Vrsn_2_0) as secondHby,
@@ -4188,15 +4189,9 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             secondCoreRip = issuerRgy.store.event(secondCoreReg.regk)
             _anchor(issuer, secondCoreReg, secondCoreRip)
 
-            # Build the PRIMARY Core SEDI credential for Holder 1A, issue it and anchor it
-            firstCore = _coreSedi(issuer, firstCoreReg, firstA, agent, "First", primary=True)
-            firstCoreProof, firstCoreIssued = registrar.issue(firstCoreReg, firstCore)
-            _anchor(issuer, firstCoreReg, firstCoreIssued)
-
-            # Build the PRIMARY Core SEDI credential for Holder 2A, issue it and anchor it
-            secondCore = _coreSedi(issuer, secondCoreReg, secondA, agent, "Second", primary=True)
-            secondCoreProof, secondCoreIssued = registrar.issue(secondCoreReg, secondCore)
-            _anchor(issuer, secondCoreReg, secondCoreIssued)
+            # Build primary credentials before issuance so each holder can agree on its salt.
+            firstCore = _coreSedi(issuer, firstCoreReg, firstA.pre, agent, "First", primary=True)
+            secondCore = _coreSedi(issuer, secondCoreReg, secondA.pre, agent, "Second", primary=True)
 
             # Give each IPEX verifier the authority KEL and relevant direct TEL.
             for hby, rgy in ((firstHby, firstRgy),
@@ -4213,9 +4208,7 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
 
             # Both holders ingest the rip and issuance events of their credential registries
             firstRgy.store.accept(firstCoreRip.said, 0, firstCoreRip)
-            firstRgy.store.accept(firstCoreRip.said, 1, firstCoreIssued)
             secondRgy.store.accept(secondCoreRip.said, 0, secondCoreRip)
-            secondRgy.store.accept(secondCoreRip.said, 1, secondCoreIssued)
 
             # The issuer knows both holders' AIDs before sending primary grants.
             issuerHby.psr.parse(ims=bytearray(firstA.replay()))
@@ -4245,7 +4238,7 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             # Complete the first primary SEDI issuance transaction: Issuer to Holder 1A
             firstPrimaryGrant, atc = ipexGrant(
                 hab=issuer, recp=firstA.pre, message="Issue primary Core SEDI",
-                origin=_proofed(firstCore, firstCoreProof), artifacts=authority,
+                origin=firstCore, artifacts=authority,
                 modifiers=dict(dp=[sediPlan]), ax=[True])
 
             firstHby.psr.parse(ims=bytearray(issuer.replay()))
@@ -4253,6 +4246,55 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
                                       framed=False, exc=issuerExc)
             firstHby.psr.parseOneBare(ims=bytearray(firstPrimaryGrant.raw) + atc,
                                      framed=False, exc=firstExc)
+            assert firstPrimaryGrant.said in issuerAux.grants
+            assert firstPrimaryGrant.said in firstAux.grants
+
+            # Create the two key pairs for the DHKE
+            firstCoreIssuerPublic, firstCoreIssuerPrivate = pysodium.crypto_box_seed_keypair(
+                bytes([1]) * 32)
+            firstCoreHolderPublic, firstCoreHolderPrivate = pysodium.crypto_box_seed_keypair(
+                bytes([2]) * 32)
+
+            # Issuer sends the Query with its public key pair
+            request, atc = dhkeQuery(
+                issuer, firstPrimaryGrant,
+                {firstCoreRip.said: Encrypter(raw=firstCoreIssuerPublic)})
+
+            firstHby.psr.parseOneBare(ims=bytearray(request.raw) + atc, framed=False)
+            firstCoreQuery, _ = firstAux.requests[(firstPrimaryGrant.said, "/ipex/dhke")]
+
+            # Holder 1 replies with its public key pair
+            reply, atc = dhkeReply(
+                firstA, firstPrimaryGrant, firstCoreQuery,
+                {firstCoreRip.said: Encrypter(raw=firstCoreHolderPublic)})
+
+            issuerHby.psr.parseOneBare(ims=bytearray(reply.raw) + atc, framed=False)
+            firstCoreReply, _ = issuerAux.replies[(firstPrimaryGrant.said, "/ipex/dhke")]
+
+            # Create the two salts
+            firstCoreIssuerSalt = Salter(raw=pysodium.crypto_box_beforenm(
+                Encrypter(qb64=firstCoreReply.ked["a"]["pk"][firstCoreRip.said]).raw,
+                firstCoreIssuerPrivate)[:16]).qb64
+            firstCoreHolderSalt = Salter(raw=pysodium.crypto_box_beforenm(
+                Encrypter(qb64=firstCoreQuery.ked["q"]["pk"][firstCoreRip.said]).raw,
+                firstCoreHolderPrivate)[:16]).qb64
+            assert firstCoreIssuerSalt == firstCoreHolderSalt
+
+            firstCoreProof, firstCoreIssued = registrar.issue(firstCoreReg, firstCore, salt=firstCoreIssuerSalt)
+            _anchor(issuer, firstCoreReg, firstCoreIssued)
+
+            firstHby.psr.parse(ims=bytearray(issuer.replay()))
+            firstRgy.store.accept(firstCoreRip.said, 1, firstCoreIssued)
+            firstCoreHolderEvent = firstRgy.store.headEvent(firstCoreRip.said)
+
+            firstCoreHolderProof = Blinder.unblind(
+                said=firstCoreHolderEvent.sad["b"], salt=firstCoreHolderSalt,
+                sn=firstCoreHolderEvent.sn, acdc=firstCore.said, states=["issued"])
+
+            assert firstCoreHolderProof.crew == firstCoreProof.crew
+
+            issuerAux.retryGrant(firstPrimaryGrant, blinders=[firstCoreProof])
+            firstAux.retryGrant(firstPrimaryGrant, blinders=[firstCoreHolderProof])
 
             # Assert Authority chain
             assert firstHby.db.exrs.get(keys=(firstPrimaryGrant.said, firstCore.said)).state == "issued"
@@ -4262,7 +4304,7 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             # Holder 1A replies with the Admit
             firstPrimaryAdmit, atc = ipexAdmit(
                 hab=firstA, message="Accept primary Core SEDI",
-                grant=firstPrimaryGrant)
+                grant=firstPrimaryGrant, blinders=[firstCoreHolderProof])
 
             issuerHby.psr.parse(ims=bytearray(firstA.replay()))
             issuerHby.psr.parseOneBare(ims=bytearray(firstPrimaryAdmit.raw) + atc,
@@ -4272,7 +4314,7 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             # Holder 2A completes its primary SEDI credential issuance
             secondPrimaryGrant, atc = ipexGrant(
                 hab=issuer, recp=secondA.pre, message="Issue primary Core SEDI",
-                origin=_proofed(secondCore, secondCoreProof), artifacts=authority,
+                origin=secondCore, artifacts=authority,
                 modifiers=dict(dp=[sediPlan]), ax=[True])
 
             secondHby.psr.parse(ims=bytearray(issuer.replay()))
@@ -4280,6 +4322,57 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
                                       framed=False, exc=issuerExc)
             secondHby.psr.parseOneBare(ims=bytearray(secondPrimaryGrant.raw) + atc,
                                       framed=False, exc=secondExc)
+
+            assert secondPrimaryGrant.said in issuerAux.grants
+            assert secondPrimaryGrant.said in secondAux.grants
+
+            # Create the two key pairs for the DHKE
+            secondCoreIssuerPublic, secondCoreIssuerPrivate = pysodium.crypto_box_seed_keypair(
+                bytes([3]) * 32)
+            secondCoreHolderPublic, secondCoreHolderPrivate = pysodium.crypto_box_seed_keypair(
+                bytes([4]) * 32)
+
+            # Issuer sends the Query with its public key pair
+            request, atc = dhkeQuery(
+                issuer, secondPrimaryGrant,
+                {secondCoreRip.said: Encrypter(raw=secondCoreIssuerPublic)})
+
+            secondHby.psr.parseOneBare(ims=bytearray(request.raw) + atc, framed=False)
+            secondCoreQuery, _ = secondAux.requests[(secondPrimaryGrant.said, "/ipex/dhke")]
+
+
+            # Holder 2 replies with its public key pair
+            reply, atc = dhkeReply(
+                secondA, secondPrimaryGrant, secondCoreQuery,
+                {secondCoreRip.said: Encrypter(raw=secondCoreHolderPublic)})
+
+            issuerHby.psr.parseOneBare(ims=bytearray(reply.raw) + atc, framed=False)
+            secondCoreReply, _ = issuerAux.replies[(secondPrimaryGrant.said, "/ipex/dhke")]
+
+            # Create the two salts
+            secondCoreIssuerSalt = Salter(raw=pysodium.crypto_box_beforenm(
+                Encrypter(qb64=secondCoreReply.ked["a"]["pk"][secondCoreRip.said]).raw,
+                secondCoreIssuerPrivate)[:16]).qb64
+            secondCoreHolderSalt = Salter(raw=pysodium.crypto_box_beforenm(
+                Encrypter(qb64=secondCoreQuery.ked["q"]["pk"][secondCoreRip.said]).raw,
+                secondCoreHolderPrivate)[:16]).qb64
+            assert secondCoreIssuerSalt == secondCoreHolderSalt
+
+            secondCoreProof, secondCoreIssued = registrar.issue(secondCoreReg, secondCore, salt=secondCoreIssuerSalt)
+            _anchor(issuer, secondCoreReg, secondCoreIssued)
+
+            secondHby.psr.parse(ims=bytearray(issuer.replay()))
+            secondRgy.store.accept(secondCoreRip.said, 1, secondCoreIssued)
+            secondCoreHolderEvent = secondRgy.store.headEvent(secondCoreRip.said)
+
+            secondCoreHolderProof = Blinder.unblind(
+                said=secondCoreHolderEvent.sad["b"], salt=secondCoreHolderSalt,
+                sn=secondCoreHolderEvent.sn, acdc=secondCore.said, states=["issued"])
+
+            assert secondCoreHolderProof.crew == secondCoreProof.crew
+
+            issuerAux.retryGrant(secondPrimaryGrant, blinders=[secondCoreProof])
+            secondAux.retryGrant(secondPrimaryGrant, blinders=[secondCoreHolderProof])
 
             # Assert chain of authority
             assert secondHby.db.exrs.get(keys=(secondPrimaryGrant.said, secondCore.said)).state == "issued"
@@ -4289,44 +4382,56 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             # Holder 2A replies with the Admit
             secondPrimaryAdmit, atc = ipexAdmit(
                 hab=secondA, message="Accept primary Core SEDI",
-                grant=secondPrimaryGrant)
+                grant=secondPrimaryGrant, blinders=[secondCoreHolderProof])
             issuerHby.psr.parse(ims=bytearray(secondA.replay()))
             issuerHby.psr.parseOneBare(ims=bytearray(secondPrimaryAdmit.raw) + atc,
                                       framed=False, exc=issuerExc)
             assert issuerHby.db.exns.get(keys=(secondPrimaryAdmit.said,)) is not None
 
-            # To Start bulk issuance, each primary AID requests
-            # bulk copies by presenting its issued SEDI credential
-
-            # Holder 1A presents their primary SEDI credential as proof
+            # Holder 1 presents its primary SEDI credential for bulk issuance
             firstRequest, atc = ipexGrant(
-                hab=firstA, recp=issuer.pre, message="Request bulk SEDI copies",
-                origin=_proofed(firstCore, firstCoreProof), artifacts=authority,
-                attrs=dict(requestedAids=[firstB.pre]),
+                hab=firstA, recp=issuer.pre, message="Present primary SEDI",
+                origin=_proofed(firstCore, firstCoreHolderProof), artifacts=authority,
                 modifiers=dict(dp=[sediPlan]), ax=[True])
 
             issuerHby.psr.parse(ims=bytearray(firstA.replay()))
-            issuerHby.psr.parseOneBare(ims=bytearray(firstRequest.raw) + atc,
-                                      framed=False, exc=issuerExc)
+            firstHby.psr.parseOneBare(ims=bytearray(firstRequest.raw) + atc, framed=False, exc=firstExc)
+            issuerHby.psr.parseOneBare(ims=bytearray(firstRequest.raw) + atc, framed=False, exc=issuerExc)
 
-            # Assert the credential presented is the PRIMARY SEDI credential
             assert firstRequest.pre == firstCore.iseaid == firstA.pre
-            assert firstRequest.ked["a"]["requestedAids"] == [firstB.pre]
+            assert issuerHby.db.exrs.get(keys=(firstRequest.said, firstCore.said)).state == "issued"
 
-            # Holder 2A also presents their primary SEDI credential
+            # Issuer validates Holder 1's primary SEDI credential
+            firstRequestAdmit, atc = ipexAdmit(
+                hab=issuer, message="Accept primary SEDI presentation",
+                grant=firstRequest)
+
+            firstHby.psr.parse(ims=bytearray(issuer.replay()))
+            firstHby.psr.parseOneBare(ims=bytearray(firstRequestAdmit.raw) + atc, framed=False, exc=firstExc)
+            assert firstHby.db.exns.get(keys=(firstRequestAdmit.said,)) is not None
+
+            # Holder 2 presents its primary SEDI credential for bulk issuance
             secondRequest, atc = ipexGrant(
-                hab=secondA, recp=issuer.pre, message="Request bulk SEDI copies",
-                origin=_proofed(secondCore, secondCoreProof), artifacts=authority,
-                attrs=dict(requestedAids=[secondB.pre]),
+                hab=secondA, recp=issuer.pre, message="Present primary SEDI",
+                origin=_proofed(secondCore, secondCoreHolderProof), artifacts=authority,
                 modifiers=dict(dp=[sediPlan]), ax=[True])
 
             issuerHby.psr.parse(ims=bytearray(secondA.replay()))
-            issuerHby.psr.parseOneBare(ims=bytearray(secondRequest.raw) + atc,
-                                      framed=False, exc=issuerExc)
+            secondHby.psr.parseOneBare(ims=bytearray(secondRequest.raw) + atc, framed=False, exc=secondExc)
+            issuerHby.psr.parseOneBare(ims=bytearray(secondRequest.raw) + atc, framed=False, exc=issuerExc)
 
-            # Assert the credential presented is the PRIMARY SEDI credential
             assert secondRequest.pre == secondCore.iseaid == secondA.pre
-            assert secondRequest.ked["a"]["requestedAids"] == [secondB.pre]
+
+            assert issuerHby.db.exrs.get(keys=(secondRequest.said, secondCore.said)).state == "issued"
+
+            # Issuer validates Holder 2's primary SEDI credential
+            secondRequestAdmit, atc = ipexAdmit(
+                hab=issuer, message="Accept primary SEDI presentation",
+                grant=secondRequest)
+
+            secondHby.psr.parse(ims=bytearray(issuer.replay()))
+            secondHby.psr.parseOneBare(ims=bytearray(secondRequestAdmit.raw) + atc, framed=False, exc=secondExc)
+            assert secondHby.db.exns.get(keys=(secondRequestAdmit.said,)) is not None
 
             # The Issuer creates the master registry and anchor its rip
             master = registrar.makeRegistry("master", issuer.pre)
@@ -4335,31 +4440,10 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             # Create the registry for Holder 1's secondary AID (Holder 1B)
             firstBReg = registrar.makeRegistry("first-secondary", issuer.pre)
             firstBRip = issuerRgy.store.event(firstBReg.regk)
-            firstBCdc = _coreSedi(issuer, firstBReg, firstB, agent, "First", primary=False)
 
             # Create the registry for Holder 2B
             secondBReg = registrar.makeRegistry("second-secondary", issuer.pre)
             secondBRip = issuerRgy.store.event(secondBReg.regk)
-            secondBCdc = _coreSedi(issuer, secondBReg, secondB, agent, "Second", primary=False)
-
-            identityFields = ("givenName", "middleName", "familyName",
-                              "nameSuffix", "birthDate", "facialImageProof",
-                              "legalPresenceStatus", "issuedDate", "expirationDate")
-
-            # Assert that the primary flag matches
-            assert firstCore.sad["a"]["primary"] is True
-            assert secondCore.sad["a"]["primary"] is True
-            assert firstBCdc.sad["a"]["primary"] is False
-            assert secondBCdc.sad["a"]["primary"] is False
-
-            # Check that the copy has the same values as the original
-            assert tuple(firstBCdc.sad["a"][field]["value"]
-                         for field in identityFields) == tuple(
-                firstCore.sad["a"][field]["value"] for field in identityFields)
-
-            assert tuple(secondBCdc.sad["a"][field]["value"]
-                         for field in identityFields) == tuple(
-                secondCore.sad["a"][field]["value"] for field in identityFields)
 
             # Create the SIT tree using the registry inceptions, anchor it in the issuer KEL
             creation = registrar.stageBulk(master, [firstBRip, secondBRip])
@@ -4369,50 +4453,133 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             firstHby.psr.parse(ims=bytearray(issuer.replay()))
             secondHby.psr.parse(ims=bytearray(issuer.replay()))
 
-            # The Issuer sends Holder 1's secondary AID a grant for the bulk issued copy
+            # Holder 1 applies for one copy, naming its secondary AID in the signed Apply
+            firstApply, atc = ipexApply(
+                hab=firstB, recp=issuer.pre, message="Request secondary SEDI",
+                attrs=dict(issuee=firstB.pre), modifiers=dict(dp=[sediPlan]), ax=[True])
+
+            firstHby.psr.parseOneBare(ims=bytearray(firstApply.raw) + atc, framed=False, exc=firstExc)
+            issuerHby.psr.parseOneBare(ims=bytearray(firstApply.raw) + atc, framed=False, exc=issuerExc)
+
+            # Assert the received AID
+            receivedApply = issuerHby.db.exns.get(keys=(firstApply.said,))
+            assert receivedApply is not None
+            firstIssuee = receivedApply.ked["a"]["issuee"]
+            assert firstIssuee == receivedApply.pre == firstB.pre
+
+            # Create Holder 1's bulk issued credential
+            firstBCdc = _coreSedi(issuer, firstBReg, firstIssuee, agent, "First", primary=False)
+
+            # Create the metadata for the bulk issued offer
+            firstMetadata = acdcmap(
+                israid=issuer.pre, uuid="", regid=firstBReg.regk,
+                schema=CoreSchemaSaid, attribute=deepcopy(firstBCdc.sad["a"]),
+                edge=deepcopy(firstBCdc.sad["e"]),
+                rule=deepcopy(firstBCdc.sad["r"]), kind=Kinds.json)
+            
+            # Issuer builds the offer to holder 1's secondary AID
+            firstOffer, atc = ipexOffer(
+                hab=issuer, message="Offer secondary SEDI metadata",
+                origin=firstMetadata, artifacts=[], apply=firstApply,
+                modifiers=dict(dp=[[]]), ax=[True])
+
+            issuerHby.psr.parseOneBare(ims=bytearray(firstOffer.raw) + atc, framed=False, exc=issuerExc)
+            firstHby.psr.parseOneBare(ims=bytearray(firstOffer.raw) + atc, framed=False, exc=firstExc)
+            
+            assert firstHby.db.exns.get(keys=(firstOffer.said,)) is not None
+            
+            # Holder 1's secondary AID sends the Agree
+            firstAgree, atc = ipexAgree(hab=firstB, message="Agree to secondary SEDI", offer=firstOffer)
+            
+            firstHby.psr.parseOneBare(ims=bytearray(firstAgree.raw) + atc, framed=False, exc=firstExc)
+            issuerHby.psr.parse(ims=bytearray(firstB.replay()))
+            issuerHby.psr.parseOneBare(ims=bytearray(firstAgree.raw) + atc, framed=False, exc=issuerExc)
+            
+            assert issuerHby.db.exns.get(keys=(firstAgree.said,)) is not None
+
+            # Holder 2B negotiates an independent copy with its own secondary AID
+            secondApply, atc = ipexApply(
+                hab=secondB, recp=issuer.pre, message="Request secondary SEDI",
+                attrs=dict(issuee=secondB.pre), modifiers=dict(dp=[sediPlan]), ax=[True])
+
+            secondHby.psr.parseOneBare(ims=bytearray(secondApply.raw) + atc, framed=False, exc=secondExc)
+            issuerHby.psr.parseOneBare(ims=bytearray(secondApply.raw) + atc, framed=False, exc=issuerExc)
+           
+            # Assert the received AID
+            receivedApply = issuerHby.db.exns.get(keys=(secondApply.said,))
+            assert receivedApply is not None
+            secondIssuee = receivedApply.ked["a"]["issuee"]
+            assert secondIssuee == receivedApply.pre == secondB.pre
+
+            # Build Holder 2's bulk issued copy
+            secondBCdc = _coreSedi(issuer, secondBReg, secondIssuee, agent, "Second", primary=False)
+
+            # Create the metadata for the bulk issued offer
+            secondMetadata = acdcmap(
+                israid=issuer.pre, uuid="", regid=secondBReg.regk,
+                schema=CoreSchemaSaid, attribute=deepcopy(secondBCdc.sad["a"]),
+                edge=deepcopy(secondBCdc.sad["e"]),
+                rule=deepcopy(secondBCdc.sad["r"]), kind=Kinds.json)
+
+            # Issuer builds the offer to holder 1's secondary AID
+            secondOffer, atc = ipexOffer(
+                hab=issuer, message="Offer secondary SEDI metadata",
+                origin=secondMetadata, artifacts=[], apply=secondApply,
+                modifiers=dict(dp=[[]]), ax=[True])
+            
+            issuerHby.psr.parseOneBare(ims=bytearray(secondOffer.raw) + atc,
+                                      framed=False, exc=issuerExc)
+            secondHby.psr.parseOneBare(ims=bytearray(secondOffer.raw) + atc,
+                                      framed=False, exc=secondExc)
+            
+            assert secondHby.db.exns.get(keys=(secondOffer.said,)) is not None
+            
+            # Holder 2's secondary AID sends the Agree
+            secondAgree, atc = ipexAgree(hab=secondB, message="Agree to secondary SEDI", offer=secondOffer)
+            
+            secondHby.psr.parseOneBare(ims=bytearray(secondAgree.raw) + atc, framed=False, exc=secondExc)
+            issuerHby.psr.parse(ims=bytearray(secondB.replay()))
+            issuerHby.psr.parseOneBare(ims=bytearray(secondAgree.raw) + atc, framed=False, exc=issuerExc)
+            
+            assert issuerHby.db.exns.get(keys=(secondAgree.said,)) is not None
+
+            # Issuer sends the Bulk issued copy to Holder 1
             firstBGrant, atc = ipexGrant(
-                hab=issuer, recp=firstB.pre, message="Bulk issued credential",
-                origin=firstBCdc, artifacts=authority,
+                hab=issuer, recp=firstIssuee, message="Bulk issued credential",
+                origin=firstBCdc, artifacts=authority, agree=firstAgree,
                 modifiers=dict(dp=[sediPlan]), ax=[True])
 
             firstHby.psr.parse(ims=bytearray(issuer.replay()))
-            issuerHby.psr.parseOneBare(ims=bytearray(firstBGrant.raw) + atc,
-                                      framed=False, exc=issuerExc)
-            firstHby.psr.parseOneBare(ims=bytearray(firstBGrant.raw) + atc,
-                                     framed=False, exc=firstExc)
+            issuerHby.psr.parseOneBare(ims=bytearray(firstBGrant.raw) + atc, framed=False, exc=issuerExc)
+            firstHby.psr.parseOneBare(ims=bytearray(firstBGrant.raw) + atc, framed=False, exc=firstExc)
 
             # Assert retention for the Diffie-Hellman Key Exchange
             assert firstBGrant.said in issuerAux.grants
             assert firstBGrant.said in firstAux.grants
 
-            # Issuer does the same thing for Holder B's secondary AID
+            # Issuer sends the Bulk issued copy to Holder 2
             secondBGrant, atc = ipexGrant(
-                hab=issuer, recp=secondB.pre, message="Bulk issued credential",
-                origin=secondBCdc, artifacts=authority,
+                hab=issuer, recp=secondIssuee, message="Bulk issued credential",
+                origin=secondBCdc, artifacts=authority, agree=secondAgree,
                 modifiers=dict(dp=[sediPlan]), ax=[True])
 
             secondHby.psr.parse(ims=bytearray(issuer.replay()))
-            issuerHby.psr.parseOneBare(ims=bytearray(secondBGrant.raw) + atc,
-                                      framed=False, exc=issuerExc)
-            secondHby.psr.parseOneBare(ims=bytearray(secondBGrant.raw) + atc,
-                                      framed=False, exc=secondExc)
+            issuerHby.psr.parseOneBare(ims=bytearray(secondBGrant.raw) + atc, framed=False, exc=issuerExc)
+            secondHby.psr.parseOneBare(ims=bytearray(secondBGrant.raw) + atc, framed=False, exc=secondExc)
 
             # Assert retention for the Diffie-Hellman Key Exchange
             assert secondBGrant.said in issuerAux.grants
             assert secondBGrant.said in secondAux.grants
 
-            # The issuer and Holder 1 agree on the first secondary registry salt.
-            firstIssuerPublic, firstIssuerPrivate = pysodium.crypto_box_seed_keypair(
-                bytes([5]) * 32)
-            firstHolderPublic, firstHolderPrivate = pysodium.crypto_box_seed_keypair(
-                bytes([6]) * 32)
+            # The issuer and Holder 1 agree on the salt.
+            firstIssuerPublic, firstIssuerPrivate = pysodium.crypto_box_seed_keypair(bytes([5]) * 32)
+            firstHolderPublic, firstHolderPrivate = pysodium.crypto_box_seed_keypair(bytes([6]) * 32)
 
             # Issuer sends the DHKE Query with its public key attached
-            request, atc = dhkeQuery(
-                issuer, firstBGrant, {firstBRip.said: Encrypter(raw=firstIssuerPublic)})
+            request, atc = dhkeQuery(issuer, firstBGrant, {firstBRip.said: Encrypter(raw=firstIssuerPublic)})
 
             firstHby.psr.parseOneBare(ims=bytearray(request.raw) + atc, framed=False)
-            firstQuery, _ = firstAux.requests[(firstBGrant.said, "/ipex/dhke")]
+            firstQuery, _ = firstAux.requests[(firstApply.said, "/ipex/dhke")]
 
             # Holder 1 replies with its chose public key
             reply, atc = dhkeReply(
@@ -4420,7 +4587,7 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
                 {firstBRip.said: Encrypter(raw=firstHolderPublic)})
 
             issuerHby.psr.parseOneBare(ims=bytearray(reply.raw) + atc, framed=False)
-            firstReply, _ = issuerAux.replies[(firstBGrant.said, "/ipex/dhke")]
+            firstReply, _ = issuerAux.replies[(firstApply.said, "/ipex/dhke")]
 
             # Create both Salt and assert they are equal
             firstIssuerSalt = Salter(raw=pysodium.crypto_box_beforenm(
@@ -4433,17 +4600,15 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             assert firstIssuerSalt == firstHolderSalt
 
             # Holder 2 does the same
-            secondIssuerPublic, secondIssuerPrivate = pysodium.crypto_box_seed_keypair(
-                bytes([7]) * 32)
-            secondHolderPublic, secondHolderPrivate = pysodium.crypto_box_seed_keypair(
-                bytes([8]) * 32)
+            secondIssuerPublic, secondIssuerPrivate = pysodium.crypto_box_seed_keypair(bytes([7]) * 32)
+            secondHolderPublic, secondHolderPrivate = pysodium.crypto_box_seed_keypair(bytes([8]) * 32)
 
             # Issuer sends the DHKE Query to Holder 2
             request, atc = dhkeQuery(
                 issuer, secondBGrant, {secondBRip.said: Encrypter(raw=secondIssuerPublic)})
 
             secondHby.psr.parseOneBare(ims=bytearray(request.raw) + atc, framed=False)
-            secondQuery, _ = secondAux.requests[(secondBGrant.said, "/ipex/dhke")]
+            secondQuery, _ = secondAux.requests[(secondApply.said, "/ipex/dhke")]
 
             # Holder 2 replies with its public key
             reply, atc = dhkeReply(
@@ -4451,7 +4616,7 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
                 {secondBRip.said: Encrypter(raw=secondHolderPublic)})
 
             issuerHby.psr.parseOneBare(ims=bytearray(reply.raw) + atc, framed=False)
-            secondReply, _ = issuerAux.replies[(secondBGrant.said, "/ipex/dhke")]
+            secondReply, _ = issuerAux.replies[(secondApply.said, "/ipex/dhke")]
 
             # Generate the salts
             secondIssuerSalt = Salter(raw=pysodium.crypto_box_beforenm(
@@ -4465,6 +4630,25 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
 
             # Holder 1 and Holder 2's salts differ
             assert firstIssuerSalt != secondIssuerSalt
+            
+            identityFields = ("givenName", "middleName", "familyName",
+                              "nameSuffix", "birthDate", "facialImageProof",
+                              "legalPresenceStatus", "issuedDate", "expirationDate")
+
+            # Assert that the primary flag matches the credentials
+            assert firstCore.sad["a"]["primary"] is True
+            assert secondCore.sad["a"]["primary"] is True
+            assert firstBCdc.sad["a"]["primary"] is False
+            assert secondBCdc.sad["a"]["primary"] is False
+
+            # Check that the bulk issued copy has the same values as the original
+            assert tuple(firstBCdc.sad["a"][field]["value"]
+                         for field in identityFields) == tuple(
+                firstCore.sad["a"][field]["value"] for field in identityFields)
+                
+            assert tuple(secondBCdc.sad["a"][field]["value"]
+                         for field in identityFields) == tuple(
+                secondCore.sad["a"][field]["value"] for field in identityFields)
 
             # Issue both copies
             firstBBlinder, firstBIssued = registrar.issue(firstBReg, firstBCdc, salt=firstIssuerSalt)
@@ -4583,18 +4767,20 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
 
             # Let's do a vacuous update on Holder 1's copy
             firstBVacBlinder, firstBVacuous = registrar.vacate(firstBReg, salt=firstIssuerSalt)
-            
+
             # Stage the bulk update, anchor it in the issuer KEL and finalize it
             update = registrar.stageBulk(master, [firstBVacuous, secondBRevoked])
             issuer.interact(data=[update.seal])
             registrar.finalizeBulk(update)
 
             # Run a vacuous update on the Holder 1's primary credential, anchor it directly
-            firstCoreVacBlinder, firstCoreVacuous = registrar.vacate(firstCoreReg)
+            firstCoreVacBlinder, firstCoreVacuous = registrar.vacate(
+                firstCoreReg, salt=firstCoreIssuerSalt)
             _anchor(issuer, firstCoreReg, firstCoreVacuous)
 
             # Revoke Holder 2's primary credential, anchor it directly
-            secondCoreRevBlinder, secondCoreRevoked = registrar.issue(secondCoreReg, secondCore, state="revoked")
+            secondCoreRevBlinder, secondCoreRevoked = registrar.issue(
+                secondCoreReg, secondCore, state="revoked", salt=secondCoreIssuerSalt)
             _anchor(issuer, secondCoreReg, secondCoreRevoked)
 
             # Retrieve the published bulk updates
@@ -4606,7 +4792,7 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             firstHby.psr.parse(ims=bytearray(issuer.replay()))
             verifierHby.psr.parse(ims=bytearray(issuer.replay()))
             secondHby.psr.parse(ims=bytearray(issuer.replay()))
-            
+
             firstRgy.ingestSitBatch(publishedUpdate)
             secondRgy.ingestSitBatch(publishedUpdate)
             verifierRgy.ingestSitBatch(publishedUpdate)
@@ -4619,7 +4805,7 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             verifierRgy.store.accept(secondCoreRip.said, 0, secondCoreRip)
             verifierRgy.store.accept(secondCoreRip.said, 1, secondCoreIssued)
             verifierRgy.store.accept(secondCoreRip.said, 2, secondCoreRevoked)
-            
+
             assert verifierRgy.store.headEvent(firstBRip.said).said == firstBVacuous.said
             assert verifierRgy.store.headEvent(secondBRip.said).said == secondBRevoked.said
             assert verifierRgy.store.headEvent(firstCoreRip.said).said == firstCoreVacuous.said
@@ -4632,7 +4818,7 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
                 sn=firstBHolderEvent.sn, acdc=firstBCdc.said, states=["issued", "revoked"])
             assert firstBHolderVac.crew == firstBVacBlinder.crew
             assert (firstBHolderVac.crew.td, firstBHolderVac.crew.ts) == ("", "")
-            
+
             secondBHolderEvent = secondRgy.store.headEvent(secondBRip.said)
             secondBHolderRev = Blinder.unblind(
                 said=secondBHolderEvent.sad["b"], salt=secondHolderSalt,
@@ -4640,16 +4826,30 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
                 states=["issued", "revoked"])
             assert secondBHolderRev.crew == secondBRevBlinder.crew
 
+            # Primary holders derive their update proofs from their own DHKE salts.
+            firstCoreHolderEvent = firstRgy.store.headEvent(firstCoreRip.said)
+            firstCoreHolderVac = Blinder.unblind(
+                said=firstCoreHolderEvent.sad["b"], salt=firstCoreHolderSalt,
+                sn=firstCoreHolderEvent.sn, acdc=firstCore.said,
+                states=["issued", "revoked"])
+            assert firstCoreHolderVac.crew == firstCoreVacBlinder.crew
+            secondCoreHolderEvent = secondRgy.store.headEvent(secondCoreRip.said)
+            secondCoreHolderRev = Blinder.unblind(
+                said=secondCoreHolderEvent.sad["b"], salt=secondCoreHolderSalt,
+                sn=secondCoreHolderEvent.sn, acdc=secondCore.said,
+                states=["issued", "revoked"])
+            assert secondCoreHolderRev.crew == secondCoreRevBlinder.crew
+
             # Holder 1 present its primary credential to the verifier
             firstPrimaryPresentation, atc = ipexGrant(
                 hab=firstA, recp=verifier.pre, message="Present primary SEDI",
-                origin=_proofed(firstCore, firstCoreProof, firstCoreVacBlinder),
+                origin=_proofed(firstCore, firstCoreHolderProof, firstCoreHolderVac),
                 artifacts=authority, modifiers=dict(dp=[sediPlan]))
-            
+
             wire = bytearray(firstPrimaryPresentation.raw) + atc
             Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=verifierExc)
             assert wire == bytearray()
-            
+
             # Retrieve the Grant from the verifier
             firstPrimaryState = verifierHby.db.exrs.get(keys=(firstPrimaryPresentation.said, firstCore.said))
             assert firstPrimaryState.state == "issued"
@@ -4673,13 +4873,13 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             # Holder 2 present its primary credential to the verifier
             secondPrimaryPresentation, atc = ipexGrant(
                 hab=secondA, recp=verifier.pre, message="Present primary SEDI",
-                origin=_proofed(secondCore, secondCoreProof, secondCoreRevBlinder),
+                origin=_proofed(secondCore, secondCoreHolderProof, secondCoreHolderRev),
                 artifacts=authority, modifiers=dict(dp=[sediPlan]))
-            
+
             wire = bytearray(secondPrimaryPresentation.raw) + atc
             Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=verifierExc)
             assert wire == bytearray()
-            
+
             # Retrieve the Grant from the verifier
             secondPrimaryState = verifierHby.db.exrs.get(keys=(secondPrimaryPresentation.said, secondCore.said))
             assert secondPrimaryState.state == "revoked"
@@ -4690,7 +4890,7 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
                 hab=secondB, recp=verifier.pre, message="Present bulk SEDI",
                 origin=_proofed(secondBCdc, secondBHolderBlinder, secondBHolderRev),
                 artifacts=authority, modifiers=dict(dp=[sediPlan]))
-            
+
             wire = bytearray(secondBulkPresentation.raw) + atc
             Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=verifierExc)
             assert wire == bytearray()

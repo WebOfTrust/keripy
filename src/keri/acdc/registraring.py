@@ -986,7 +986,7 @@ class Registrar:
                 path=tuple(path), master=rip, updates=updates,
                 blinder=batch.blinder)
 
-        response = reply(pre=master.hab.pre, route="/sedi/bulk/create",
+        response = reply(pre=master.hab.pre, route="/acdc/bulk/create",
                          data=dict(rd=master.regk, d=batch.event.said,
                                    sn=batch.event.sad["n"], tuid=batch.tuid),
                          version=Vrsn_2_0)

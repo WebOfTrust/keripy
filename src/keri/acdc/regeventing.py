@@ -903,7 +903,7 @@ def ingestSitBatch(batch, *, db, previous=None):
     message = parsed[0]
     response = message.serder
 
-    if (response.sad.get('r') != '/sedi/bulk/create' or response.sad.get('i') != issuer):
+    if (response.sad.get('r') != '/acdc/bulk/create' or response.sad.get('i') != issuer):
         raise ValidationError("SIT batch reply has the wrong issuer or route")
 
     if len(message.tsgs) != 1 or message.cigars:
