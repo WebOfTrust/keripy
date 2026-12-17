@@ -10,7 +10,7 @@ from .....app import (GroupHab, Notifier, MailboxDirector,
                       Poster, multisigRegistryInceptExn)
 from .....app.grouping import loadHandlers
 
-from .....kering import Vrsn_1_0
+from .....kering import Vrsn_1_0, Kinds
 from .....core import SerderKERI, SealEvent
 from .....peer import Exchanger
 from .....vdr import Regery, Registrar
@@ -107,7 +107,7 @@ class RegistryInceptor(doing.DoDoer):
         exc = Exchanger(hby=self.hby, handlers=[])
         loadHandlers(exc, mux)
 
-        mbx = MailboxDirector(hby=self.hby, topics=["/receipt", "/multisig", "/replay"], exc=exc)
+        mbx = MailboxDirector(hby=self.hby, topics=["/receipt", "/multisig", "/replay"], exc=exc, kind=Kinds.json)
         self.registrar = Registrar(hby=self.hby, rgy=self.rgy, counselor=counselor)
         doers = [self.hbyDoer, counselor, self.registrar, self.postman, mbx]
         self.toRemove = list(doers)

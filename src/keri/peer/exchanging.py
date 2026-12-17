@@ -324,7 +324,7 @@ class Exchanger:
 
         kwa["attachments"] = attachments
         if nests and (route.startswith("/multisig") or route.startswith("/ipex")
-                      or route == "/fwd"):
+                      or route == "/fwd" or route == "/delegate/request"):
             kwa["nests"] = nests
         if essrs:
             kwa["essr"] = b''.join([texter.raw for texter in essrs])

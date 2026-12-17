@@ -88,7 +88,7 @@ class ConfirmDoer(doing.DoDoer):
         grouping.loadHandlers(exc=exc, mux=self.mux)
 
         self.eventKwargs = dict(version=self.version, gvrsn=self.version) if self.version is not None else {}
-        kwa = dict(version=self.version, gvrsn=self.version, kind=Kinds.json) if self.version is not None else {}
+        kwa = dict(version=self.version, gvrsn=self.version, kind=Kinds.json) if self.version is not None else dict(kind=Kinds.json)
         self.mbx = MailboxDirector(hby=hby, topics=['/receipt', '/multisig', '/replay', '/delegate'],
                                                exc=exc, **kwa)
         doers = [self.hbyDoer, self.witq, self.postman, self.counselor, self.mbx]
