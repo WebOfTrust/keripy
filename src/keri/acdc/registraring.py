@@ -82,12 +82,12 @@ class _StagedSitStore:
     def __init__(self, base):
         self.base = base
         self.changed = {}
-        self.removed = set()
+        self.removed = {}
 
     def get(self, keys):
-        key = self.base._tokey(keys)
+        key = tuple(part.qb64 for part in keys)
         if key in self.changed:
-            return self.base._des(self.changed[key])
+            return self.changed[key][1]
         return None if key in self.removed else self.base.get(keys)
 
     def put(self, keys, val):
@@ -96,28 +96,30 @@ class _StagedSitStore:
         return self.pin(keys, val)
 
     def pin(self, keys, val):
-        key = self.base._tokey(keys)
-        self.changed[key] = self.base._ser(val)
-        self.removed.discard(key)
+        keys = tuple(keys)
+        key = tuple(part.qb64 for part in keys)
+        self.changed[key] = (keys, val)
+        self.removed.pop(key, None)
         return True
 
     def rem(self, keys):
         if self.get(keys) is None:
             return False
-        key = self.base._tokey(keys)
+        keys = tuple(keys)
+        key = tuple(part.qb64 for part in keys)
         self.changed.pop(key, None)
-        self.removed.add(key)
+        self.removed[key] = keys
         return True
 
     def getTopItemIter(self, keys=b''):
-        prefix = self.base._tokey(keys, topive=True) if keys else b''
+        prefix = tuple(part.qb64 for part in keys) if keys else ()
         for parts, value in self.base.getTopItemIter(keys=keys):
-            key = self.base._tokey(parts)
+            key = tuple(part.qb64 for part in parts)
             if key not in self.removed and key not in self.changed:
                 yield parts, value
-        for key, value in self.changed.items():
-            if key.startswith(prefix):
-                yield self.base._tokeys(key), self.base._des(value)
+        for key, (parts, value) in self.changed.items():
+            if key[:len(prefix)] == prefix:
+                yield parts, value
 
 
 class Regery:

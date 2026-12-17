@@ -93,16 +93,16 @@ class RegistryStore:
 
         # Save all new parts before making their root publicly visible.
         if sitStore is not None:
-            for key, value in sitStore.changed.items():
-                sitStore.base.pin(keys=key, val=sitStore.base._des(value))
+            for keys, value in sitStore.changed.values():
+                sitStore.base.pin(keys=keys, val=value)
         for event in events:
             regk = event.sad.get("rd") or event.said
             self.accept(regk, event.sn, event)
 
         # Keep the previous root usable if accepting a child TEL event fails.
         if sitStore is not None:
-            for key in sitStore.removed:
-                sitStore.base.rem(keys=key)
+            for keys in sitStore.removed.values():
+                sitStore.base.rem(keys=keys)
 
     def cloneTelIter(self, regk, sn=0):
         """Yield accepted TEL event bodies in sequence from sn inclusive.
