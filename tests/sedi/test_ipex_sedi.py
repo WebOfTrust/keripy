@@ -4095,6 +4095,41 @@ def test_gal_and_wyn_bespoke_sedi_dags_through_ipex():
             rgy.close()
 
 
+def _dhke(issuer, issuerAux, holder, holderAux, grant, rip,
+          issuerSeed, holderSeed):
+    """Exchange DHKE messages and derive matching issuer and holder salts."""\
+    
+    # Create the two key pairs for the DHKE
+    issuerPublic, issuerPrivate = pysodium.crypto_box_seed_keypair(issuerSeed)
+    holderPublic, holderPrivate = pysodium.crypto_box_seed_keypair(holderSeed)
+
+    # Issuer sends the Query with its public key pair
+    request, atc = dhkeQuery(
+        issuer, grant, {rip.said: Encrypter(raw=issuerPublic)})
+    holderAux.hby.psr.parseOneBare(ims=bytearray(request.raw) + atc,
+                                   framed=False)
+    xid = grant.ked.get("x") or grant.said
+    query, _ = holderAux.requests[(xid, "/ipex/dhke")]
+
+    # Holder replies with its public key pair
+    response, atc = dhkeReply(
+        holder, grant, query, {rip.said: Encrypter(raw=holderPublic)})
+    issuerAux.hby.psr.parseOneBare(ims=bytearray(response.raw) + atc,
+                                   framed=False)
+    reply, _ = issuerAux.replies[(xid, "/ipex/dhke")]
+            
+    # Create the two salts
+    issuerSalt = Salter(raw=pysodium.crypto_box_beforenm(
+        Encrypter(qb64=reply.ked["a"]["pk"][rip.said]).raw,
+        issuerPrivate)[:16]).qb64
+    holderSalt = Salter(raw=pysodium.crypto_box_beforenm(
+        Encrypter(qb64=query.ked["q"]["pk"][rip.said]).raw,
+        holderPrivate)[:16]).qb64
+
+    assert issuerSalt == holderSalt
+    return issuerSalt, holderSalt
+
+
 def test_ipex_aux_bulk_two_holders_present_updated_credentials():
     """Two holders derive primary and bulk proofs, then present updated SEDI."""
     with (openHby(name="issuer", version=Vrsn_2_0) as issuerHby,
@@ -4249,36 +4284,10 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             assert firstPrimaryGrant.said in issuerAux.grants
             assert firstPrimaryGrant.said in firstAux.grants
 
-            # Create the two key pairs for the DHKE
-            firstCoreIssuerPublic, firstCoreIssuerPrivate = pysodium.crypto_box_seed_keypair(
-                bytes([1]) * 32)
-            firstCoreHolderPublic, firstCoreHolderPrivate = pysodium.crypto_box_seed_keypair(
-                bytes([2]) * 32)
-
-            # Issuer sends the Query with its public key pair
-            request, atc = dhkeQuery(
-                issuer, firstPrimaryGrant,
-                {firstCoreRip.said: Encrypter(raw=firstCoreIssuerPublic)})
-
-            firstHby.psr.parseOneBare(ims=bytearray(request.raw) + atc, framed=False)
-            firstCoreQuery, _ = firstAux.requests[(firstPrimaryGrant.said, "/ipex/dhke")]
-
-            # Holder 1 replies with its public key pair
-            reply, atc = dhkeReply(
-                firstA, firstPrimaryGrant, firstCoreQuery,
-                {firstCoreRip.said: Encrypter(raw=firstCoreHolderPublic)})
-
-            issuerHby.psr.parseOneBare(ims=bytearray(reply.raw) + atc, framed=False)
-            firstCoreReply, _ = issuerAux.replies[(firstPrimaryGrant.said, "/ipex/dhke")]
-
-            # Create the two salts
-            firstCoreIssuerSalt = Salter(raw=pysodium.crypto_box_beforenm(
-                Encrypter(qb64=firstCoreReply.ked["a"]["pk"][firstCoreRip.said]).raw,
-                firstCoreIssuerPrivate)[:16]).qb64
-            firstCoreHolderSalt = Salter(raw=pysodium.crypto_box_beforenm(
-                Encrypter(qb64=firstCoreQuery.ked["q"]["pk"][firstCoreRip.said]).raw,
-                firstCoreHolderPrivate)[:16]).qb64
-            assert firstCoreIssuerSalt == firstCoreHolderSalt
+            # Do the Diffie-Hellman Key Exchange
+            firstCoreIssuerSalt, firstCoreHolderSalt = _dhke(
+                issuer, issuerAux, firstA, firstAux, firstPrimaryGrant,
+                firstCoreRip, bytes([1]) * 32, bytes([2]) * 32)
 
             firstCoreProof, firstCoreIssued = registrar.issue(firstCoreReg, firstCore, salt=firstCoreIssuerSalt)
             _anchor(issuer, firstCoreReg, firstCoreIssued)
@@ -4326,37 +4335,10 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             assert secondPrimaryGrant.said in issuerAux.grants
             assert secondPrimaryGrant.said in secondAux.grants
 
-            # Create the two key pairs for the DHKE
-            secondCoreIssuerPublic, secondCoreIssuerPrivate = pysodium.crypto_box_seed_keypair(
-                bytes([3]) * 32)
-            secondCoreHolderPublic, secondCoreHolderPrivate = pysodium.crypto_box_seed_keypair(
-                bytes([4]) * 32)
-
-            # Issuer sends the Query with its public key pair
-            request, atc = dhkeQuery(
-                issuer, secondPrimaryGrant,
-                {secondCoreRip.said: Encrypter(raw=secondCoreIssuerPublic)})
-
-            secondHby.psr.parseOneBare(ims=bytearray(request.raw) + atc, framed=False)
-            secondCoreQuery, _ = secondAux.requests[(secondPrimaryGrant.said, "/ipex/dhke")]
-
-
-            # Holder 2 replies with its public key pair
-            reply, atc = dhkeReply(
-                secondA, secondPrimaryGrant, secondCoreQuery,
-                {secondCoreRip.said: Encrypter(raw=secondCoreHolderPublic)})
-
-            issuerHby.psr.parseOneBare(ims=bytearray(reply.raw) + atc, framed=False)
-            secondCoreReply, _ = issuerAux.replies[(secondPrimaryGrant.said, "/ipex/dhke")]
-
-            # Create the two salts
-            secondCoreIssuerSalt = Salter(raw=pysodium.crypto_box_beforenm(
-                Encrypter(qb64=secondCoreReply.ked["a"]["pk"][secondCoreRip.said]).raw,
-                secondCoreIssuerPrivate)[:16]).qb64
-            secondCoreHolderSalt = Salter(raw=pysodium.crypto_box_beforenm(
-                Encrypter(qb64=secondCoreQuery.ked["q"]["pk"][secondCoreRip.said]).raw,
-                secondCoreHolderPrivate)[:16]).qb64
-            assert secondCoreIssuerSalt == secondCoreHolderSalt
+            # Do the Diffie-Hellman Key Exchange
+            secondCoreIssuerSalt, secondCoreHolderSalt = _dhke(
+                issuer, issuerAux, secondA, secondAux, secondPrimaryGrant,
+                secondCoreRip, bytes([3]) * 32, bytes([4]) * 32)
 
             secondCoreProof, secondCoreIssued = registrar.issue(secondCoreReg, secondCore, salt=secondCoreIssuerSalt)
             _anchor(issuer, secondCoreReg, secondCoreIssued)
@@ -4571,62 +4553,15 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             assert secondBGrant.said in issuerAux.grants
             assert secondBGrant.said in secondAux.grants
 
-            # The issuer and Holder 1 agree on the salt.
-            firstIssuerPublic, firstIssuerPrivate = pysodium.crypto_box_seed_keypair(bytes([5]) * 32)
-            firstHolderPublic, firstHolderPrivate = pysodium.crypto_box_seed_keypair(bytes([6]) * 32)
+            # Do the Diffie-Hellman Key Exchange
+            firstIssuerSalt, firstHolderSalt = _dhke(
+                issuer, issuerAux, firstB, firstAux, firstBGrant, firstBRip,
+                bytes([5]) * 32, bytes([6]) * 32)
 
-            # Issuer sends the DHKE Query with its public key attached
-            request, atc = dhkeQuery(issuer, firstBGrant, {firstBRip.said: Encrypter(raw=firstIssuerPublic)})
-
-            firstHby.psr.parseOneBare(ims=bytearray(request.raw) + atc, framed=False)
-            firstQuery, _ = firstAux.requests[(firstApply.said, "/ipex/dhke")]
-
-            # Holder 1 replies with its chose public key
-            reply, atc = dhkeReply(
-                firstB, firstBGrant, firstQuery,
-                {firstBRip.said: Encrypter(raw=firstHolderPublic)})
-
-            issuerHby.psr.parseOneBare(ims=bytearray(reply.raw) + atc, framed=False)
-            firstReply, _ = issuerAux.replies[(firstApply.said, "/ipex/dhke")]
-
-            # Create both Salt and assert they are equal
-            firstIssuerSalt = Salter(raw=pysodium.crypto_box_beforenm(
-                Encrypter(qb64=firstReply.ked["a"]["pk"][firstBRip.said]).raw,
-                firstIssuerPrivate)[:16]).qb64
-            firstHolderSalt = Salter(raw=pysodium.crypto_box_beforenm(
-                Encrypter(qb64=firstQuery.ked["q"]["pk"][firstBRip.said]).raw,
-                firstHolderPrivate)[:16]).qb64
-
-            assert firstIssuerSalt == firstHolderSalt
-
-            # Holder 2 does the same
-            secondIssuerPublic, secondIssuerPrivate = pysodium.crypto_box_seed_keypair(bytes([7]) * 32)
-            secondHolderPublic, secondHolderPrivate = pysodium.crypto_box_seed_keypair(bytes([8]) * 32)
-
-            # Issuer sends the DHKE Query to Holder 2
-            request, atc = dhkeQuery(
-                issuer, secondBGrant, {secondBRip.said: Encrypter(raw=secondIssuerPublic)})
-
-            secondHby.psr.parseOneBare(ims=bytearray(request.raw) + atc, framed=False)
-            secondQuery, _ = secondAux.requests[(secondApply.said, "/ipex/dhke")]
-
-            # Holder 2 replies with its public key
-            reply, atc = dhkeReply(
-                secondB, secondBGrant, secondQuery,
-                {secondBRip.said: Encrypter(raw=secondHolderPublic)})
-
-            issuerHby.psr.parseOneBare(ims=bytearray(reply.raw) + atc, framed=False)
-            secondReply, _ = issuerAux.replies[(secondApply.said, "/ipex/dhke")]
-
-            # Generate the salts
-            secondIssuerSalt = Salter(raw=pysodium.crypto_box_beforenm(
-                Encrypter(qb64=secondReply.ked["a"]["pk"][secondBRip.said]).raw,
-                secondIssuerPrivate)[:16]).qb64
-            secondHolderSalt = Salter(raw=pysodium.crypto_box_beforenm(
-                Encrypter(qb64=secondQuery.ked["q"]["pk"][secondBRip.said]).raw,
-                secondHolderPrivate)[:16]).qb64
-
-            assert secondIssuerSalt == secondHolderSalt
+            # Do the Diffie-Hellman Key Exchange
+            secondIssuerSalt, secondHolderSalt = _dhke(
+                issuer, issuerAux, secondB, secondAux, secondBGrant, secondBRip,
+                bytes([7]) * 32, bytes([8]) * 32)
 
             # Holder 1 and Holder 2's salts differ
             assert firstIssuerSalt != secondIssuerSalt
