@@ -2,7 +2,6 @@
 """Worked IPEX presentations for the current SEDI credential design."""
 
 from contextlib import contextmanager
-from copy import deepcopy
 from types import SimpleNamespace
 
 import pysodium
@@ -4451,24 +4450,31 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
 
             # Create Holder 1's bulk issued credential
             firstBCdc = _coreSedi(issuer, firstBReg, firstIssuee, agent, "First", primary=False)
+            identityFields = ("givenName", "middleName", "familyName",
+                              "nameSuffix", "birthDate", "facialImageProof",
+                              "legalPresenceStatus", "issuedDate", "expirationDate")
 
-            # Create the metadata for the bulk issued offer
-            firstMetadata = acdcmap(
-                israid=issuer.pre, uuid="", regid=firstBReg.regk,
-                schema=CoreSchemaSaid, attribute=deepcopy(firstBCdc.sad["a"]),
-                edge=deepcopy(firstBCdc.sad["e"]),
-                rule=deepcopy(firstBCdc.sad["r"]), kind=Kinds.json)
-            
-            # Issuer builds the offer to holder 1's secondary AID
+            # Issuer offers the full copy and authority ACDCs before Holder 1 agrees
             firstOffer, atc = ipexOffer(
-                hab=issuer, message="Offer secondary SEDI metadata",
-                origin=firstMetadata, artifacts=[], apply=firstApply,
+                hab=issuer, message="Offer secondary SEDI",
+                origin=firstBCdc, artifacts=[agent, unit], apply=firstApply,
                 modifiers=dict(dp=[[]]), ax=[True])
 
             issuerHby.psr.parseOneBare(ims=bytearray(firstOffer.raw) + atc, framed=False, exc=issuerExc)
             firstHby.psr.parseOneBare(ims=bytearray(firstOffer.raw) + atc, framed=False, exc=firstExc)
             
             assert firstHby.db.exns.get(keys=(firstOffer.said,)) is not None
+            
+            # Holder can verify the offer and make sure the copy matches
+            firstOffered = loadParsedNestedSubstreams(firstHby, firstOffer.said)
+            assert [nest.serder.said for nest in firstOffered] == [
+                firstBCdc.said, agent.said, unit.said]
+            assert firstOffered[0].serder.iseaid == firstB.pre
+            assert firstCore.sad["a"]["primary"] is True
+            assert firstOffered[0].serder.sad["a"]["primary"] is False
+            assert tuple(firstOffered[0].serder.sad["a"][field]["value"]
+                         for field in identityFields) == tuple(
+                firstCore.sad["a"][field]["value"] for field in identityFields)
             
             # Holder 1's secondary AID sends the Agree
             firstAgree, atc = ipexAgree(hab=firstB, message="Agree to secondary SEDI", offer=firstOffer)
@@ -4496,17 +4502,10 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             # Build Holder 2's bulk issued copy
             secondBCdc = _coreSedi(issuer, secondBReg, secondIssuee, agent, "Second", primary=False)
 
-            # Create the metadata for the bulk issued offer
-            secondMetadata = acdcmap(
-                israid=issuer.pre, uuid="", regid=secondBReg.regk,
-                schema=CoreSchemaSaid, attribute=deepcopy(secondBCdc.sad["a"]),
-                edge=deepcopy(secondBCdc.sad["e"]),
-                rule=deepcopy(secondBCdc.sad["r"]), kind=Kinds.json)
-
-            # Issuer builds the offer to holder 1's secondary AID
+            # Issuer offers the full copy and authority ACDCs before Holder 2 agrees
             secondOffer, atc = ipexOffer(
-                hab=issuer, message="Offer secondary SEDI metadata",
-                origin=secondMetadata, artifacts=[], apply=secondApply,
+                hab=issuer, message="Offer secondary SEDI",
+                origin=secondBCdc, artifacts=[agent, unit], apply=secondApply,
                 modifiers=dict(dp=[[]]), ax=[True])
             
             issuerHby.psr.parseOneBare(ims=bytearray(secondOffer.raw) + atc,
@@ -4515,6 +4514,17 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
                                       framed=False, exc=secondExc)
             
             assert secondHby.db.exns.get(keys=(secondOffer.said,)) is not None
+            
+            # Holder can verify the offer and make sure the copy matches
+            secondOffered = loadParsedNestedSubstreams(secondHby, secondOffer.said)
+            assert [nest.serder.said for nest in secondOffered] == [
+                secondBCdc.said, agent.said, unit.said]
+            assert secondOffered[0].serder.iseaid == secondB.pre
+            assert secondCore.sad["a"]["primary"] is True
+            assert secondOffered[0].serder.sad["a"]["primary"] is False
+            assert tuple(secondOffered[0].serder.sad["a"][field]["value"]
+                         for field in identityFields) == tuple(
+                secondCore.sad["a"][field]["value"] for field in identityFields)
             
             # Holder 2's secondary AID sends the Agree
             secondAgree, atc = ipexAgree(hab=secondB, message="Agree to secondary SEDI", offer=secondOffer)
@@ -4566,25 +4576,6 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             # Holder 1 and Holder 2's salts differ
             assert firstIssuerSalt != secondIssuerSalt
             
-            identityFields = ("givenName", "middleName", "familyName",
-                              "nameSuffix", "birthDate", "facialImageProof",
-                              "legalPresenceStatus", "issuedDate", "expirationDate")
-
-            # Assert that the primary flag matches the credentials
-            assert firstCore.sad["a"]["primary"] is True
-            assert secondCore.sad["a"]["primary"] is True
-            assert firstBCdc.sad["a"]["primary"] is False
-            assert secondBCdc.sad["a"]["primary"] is False
-
-            # Check that the bulk issued copy has the same values as the original
-            assert tuple(firstBCdc.sad["a"][field]["value"]
-                         for field in identityFields) == tuple(
-                firstCore.sad["a"][field]["value"] for field in identityFields)
-                
-            assert tuple(secondBCdc.sad["a"][field]["value"]
-                         for field in identityFields) == tuple(
-                secondCore.sad["a"][field]["value"] for field in identityFields)
-
             # Issue both copies
             firstBBlinder, firstBIssued = registrar.issue(firstBReg, firstBCdc, salt=firstIssuerSalt)
             secondBBlinder, secondBIssued = registrar.issue(secondBReg, secondBCdc, salt=secondIssuerSalt)
