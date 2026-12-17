@@ -9,8 +9,9 @@ import errno
 import os
 import shutil
 import socket
+
+import lmdb
 import multicommand
-import datetime
 
 import pytest
 
@@ -34,6 +35,23 @@ WitnessUrls = {
     "wil:tcp": "tcp://127.0.0.1:5633/",
     "wil:http": "http://127.0.0.1:5643/",
 }
+
+
+@pytest.fixture(scope="session", autouse=True)
+def lmdbNoSync():
+    """
+    Open every test LMDB environment with sync/metasync disabled.
+
+    keripy creates ~150 named sub-databases per Habery + Reger, each in its own
+    write transaction. With sync on, every commit fsyncs (F_FULLFSYNC on macOS,
+    ~5ms each), so opening one temp keystore costs ~0.85s. Test databases are
+    throwaway, so durability is irrelevant here; this drops that to a few ms.
+    """
+    mp = pytest.MonkeyPatch()
+    _open = lmdb.open
+    mp.setattr(lmdb, "open", lambda path, **kwa: _open(path, **{**kwa, "sync": False, "metasync": False}))
+    yield
+    mp.undo()
 
 
 @pytest.fixture()
