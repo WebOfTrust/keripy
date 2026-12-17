@@ -2687,6 +2687,77 @@ def test_hier_siters():
 
     """Done Test"""
 
+def test_fetch_leaf():
+    """Test the siter.fetchLeaf method"""
+    code = DigDex.Blake3_256
+    tuid = '0ACiicCYoKAqao8qDdnlFVrY'
+
+    # make leafers
+    count = 16
+    leafers = [Noncer(num=i << 252, code=code) for i in range(count)]
+
+    leafersqb64 = [leafer.qb64 for leafer in leafers]
+    assert leafersqb64 == \
+    [
+        'EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        'EBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        'ECAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        'EDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        'EEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        'EFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        'EGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        'EHAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        'EIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        'EJAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        'EKAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        'ELAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        'EMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        'ENAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        'EOAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+        'EPAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+    ]
+
+
+    siter = Siter(tuid=tuid, code=code)  # create Siter with known tuid
+    for leafer in leafers:  # leafers create Leafages (non-hier)
+        siter.insert(leaf=leafer)
+
+    assert siter.cntLeaf() == count
+    assert siter.cntNode() == count - 1
+
+    leaf = siter.fetchLeaf(leaf=leafers[0])
+    assert leaf is not None
+    assert isinstance(leaf, Partage)
+    assert isinstance(leaf.part, Leafage)
+    assert leaf.part.limb.num == leafers[0].num
+
+    for leafer in leafers:
+        leaf = siter.fetchLeaf(leafer)
+        assert leaf is not None
+        assert isinstance(leaf.part, Leafage)
+
+    # do hier SIT with empty stems
+    siter = Siter(tuid=tuid, code=code)  # create Siter with known tuid
+    for leafer in leafers:  # leafers create Leafages (non-hier)
+        siter.insert(leaf=leafer, hier=True)  # make emply placeholder stems
+
+    assert siter.cntLeaf() == count
+    assert siter.cntNode() == count - 1
+
+    leaf = siter.fetchLeaf(leaf=leafers[0])
+    assert leaf is not None
+    assert isinstance(leaf, Partage)
+    assert isinstance(leaf.part, HierLeafage)
+    assert leaf.part.limb.num == leafers[0].num
+
+    for leafer in leafers:
+        leaf = siter.fetchLeaf(leafer)
+        assert leaf is not None
+        assert isinstance(leaf.part, HierLeafage)
+
+
+    """Done Test"""
+
 
 if __name__ == "__main__":
     test_siting_siter_class()
@@ -2700,3 +2771,4 @@ if __name__ == "__main__":
     test_struct_suber_store()
     test_tab_struct_suber_store()
     test_hier_siters()
+    test_fetch_leaf()

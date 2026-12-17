@@ -1669,7 +1669,7 @@ class Siter:
             #
             #    return updated node with forked child
             # else: cannot walk down past child node:
-            #     recurse with with child node on side
+            #     recurse with child node on side
             #     update node and return
             child = Partage(childer, nodage)  # make child
             if not self.fitLeafNode(leafer=leaf.part.limb,
@@ -2089,7 +2089,7 @@ class Siter:
             # if cannot  walk down child node on side:
             #      return None  leaf not in tree
             # else: can  walk down past child node
-            #       recurse with with child node on side
+            #       recurse with child node on side
             child = Partage(childer, nodage)  # make child to examine
             if not self.fitLeafNode(leafer=leaf.part.limb,
                                     noder=child.part.limb,
@@ -2105,6 +2105,101 @@ class Siter:
 
             # can walk down child node, so recurse
             return self._prove(leaf=leaf, node=child, proof=proof, full=full)  # recursion
+
+        raise ValueError(f"Should never get here")
+
+
+    def fetchLeaf(self, leaf=None):
+        """Fetches leaf from .store using the leaf's limb to climb down tree to
+        find leaf in tree which provides leaf said with which to index leaf
+        in .store to return it or None if not found.
+
+        Returns::
+            leaf (Partage|None): as stored in .store with its said
+                                 as index. None if not found
+                                 Partage.part is either Leafage or HierLeafage
+                                 instance with Matter instance field values
+
+        Parameters::
+            leaf (Noncer|None): instance encoding of leaf limb. Parameter is
+                        polymorphic where:
+                            Noncer instance whose .num is leaf limb
+                            Leafage instance whose .part.limb.num is leaf limb
+                            str qb64 of Noncer whose .num is leaf limb
+        """
+        # setup for ._fetchLeaf
+
+        if isinstance(leaf, Partage):  # leaf.part.limb is leafer
+            leaf = leaf.part.limb
+        elif isinstance(leaf, str):  # leaf is qb64 of leafer
+            leaf = Noncer(qb64=leaf)
+
+        if not isinstance(leaf, Noncer):
+            return None  # bad leaf
+
+        try:
+            partage = self._fetchLeaf(leaf=leaf, node=self.root)  # recursive descent
+        except ValueError as ex:  # problem fetching
+            return None
+
+        return partage
+
+
+    def _fetchLeaf(self, leaf, node):
+        """Recursive descent of tree from root down to find leaf and
+        fetch it from .store if found
+
+        Returns::
+            partage (Partage|None): as stored in .store with its said
+                                 as index. None if not found
+                                 Partage.part is either Leafage or HierLeafage
+                                 instance with Matter instance field values
+
+        Parameters::
+            leaf (Noncer): instance providing leaf limb to be found
+            node (Partage): instance of (said, part) as part of tree to
+                            begin/resume recursive descent where:
+                            said is node said Noncer instance
+                            part is Nodage of node with Matter instance values
+        """
+        # Walk leaf down appropriate node child branch to find leaf.
+        # When node limb is prefix of leaf limb then leaf fits below node.
+        # Root limb is empty so always prefix of any leaf limb.
+        # Any leaf fits below root one one side or the other.
+        # Figure out which side of node, leaf fits
+        if self.rightAtSpanInt(leaf.num, node.part.span.num + 1):  # go right
+            # get child on right other on left
+            childer = node.part.right   # empty or leaf saider or node saider
+        else:  # go left
+            # get child on left other on right
+            childer = node.part.left  # empty or leaf saider or node saider
+
+        if not childer.nonce:  # child is empty (should only happen at root node)
+            if node.part.span.num != 0:  # not root
+                return None  # bad tree
+            return None  # empty on leaf side so leaf not in tree
+
+        if (leafage := self.getLeaf(childer)) is not None:  # child is a leaf
+            if leafage.limb.num == leaf.num:   # leaf in tree
+                return Partage(said=childer, part=leafage)  # fetched leaf partage
+            return None  # some other leaf  so leaf at lim not in tree
+
+        if (nodage := self.getNode(childer)) is not None:  # child is node
+            #  walkdown means span of limb of node is longer than common span
+            #  between node and leaf
+            # if cannot  walk down child node on side:
+            #      return None  leaf not in tree
+            # else: can  walk down past child node
+            #       recurse with child node on side
+            child = Partage(childer, nodage)  # make child to examine
+            if not self.fitLeafNode(leafer=leaf,
+                                    noder=child.part.limb,
+                                    spanner=child.part.span):  # cannot walk down
+                # leaf cannot recurse down child node path so leaf not in tree
+                return None  # not found
+
+            # can walk down child node, so recurse
+            return self._fetchLeaf(leaf=leaf, node=child)  # recursion
 
         raise ValueError(f"Should never get here")
 
