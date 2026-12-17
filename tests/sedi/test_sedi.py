@@ -9145,17 +9145,44 @@ def test_age_proof_sit():
     #    in turn are for yearday 60 March 1 which in turn are for  age threshold
     #    >=13
 
-    # do proof, three proofs.
-    # For hier trees need a .getLeafAtLimb method of siter which climbs down
-    # tree branch using limb as index, so can fetch a leaf at a known limb without
-    # first knowing the stem stored at the leaf.
-    # Given stem can then do a proof of leaf with stem.
-    # Given proven leaf with stem can now look up subtree using stem as root.
-    # then do a getLeafAtLimb on subtree of given know limb to get its stem,
-    # and then can do proof of leaf whose stem is root of root of bottom tree.
-    # Now can do proof of known limb unblinded. Bottom tree is
-    # is not hierarchical so each of its leaves do not have a stem. So can
-    # get leafer from info directly to do proof
+    # do three proofs.
+    # For hier trees use siter.fetchLeaf method to find leaf in tree using only
+    # its limb not said and then once found use its said to get leafage from .store
+    # this leafage has stem so can use stem to get proof of full leaf in tree
+    # and also use that stem to get root of next tree in hierachy
+    # When a tree is not hierarchical, each leaf does not have stem, so can
+    # compute full leaf from limb for proving.
+
+    age13leaf = agesiter.fetchLeaf(leafer13)
+    age13stem = age13leaf.part.stem
+
+    age13proof, kind= agesiter.prove(leaf=age13leaf, stem=age13stem)
+    assert kind
+
+    assert Siter.verify(age13proof, kind=kind)
+
+    assert age13stem.qb64 == ydsiter.root.said.qb64  # we can find correct ydsiter
+
+    yday60leaf = ydsiter.fetchLeaf(leafer60)
+    yday60stem = yday60leaf.part.stem
+
+    yday60proof, kind= ydsiter.prove(leaf=yday60leaf, stem=yday60stem)
+    assert kind
+
+    assert Siter.verify(yday60proof, kind=kind)
+
+    assert yday60stem.qb64 == datesiter.root.said.qb64  # we can find correct datesiter
+
+    date0proof, kind = datesiter.prove(info=info0)  # date0 leaf includes year,yday,age
+    assert kind
+
+    assert  Siter.verify(date0proof, kind=kind)
+
+    date1proof, kind = datesiter.prove(info=info1, full=False)
+    assert kind
+
+    assert  Siter.verify(date1proof, kind=kind)
+
 
 
     """Done Test"""
