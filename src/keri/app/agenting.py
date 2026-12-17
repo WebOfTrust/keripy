@@ -4,6 +4,7 @@ KERI
 keri.app.agenting module
 
 """
+import itertools
 import json
 import random
 from urllib.parse import urlencode, urlparse, urljoin
@@ -288,7 +289,8 @@ class Receiptor(doing.DoDoer):
 
     def catchup(self, pre, wit, tock=0.0):
         """
-        Yield while replaying the full KEL for `pre` to the witness.
+        Yield while replaying the delegation chain, if any, and the full KEL for `pre`
+        to the witness.
         When adding a new Witness, use this method to catch the witness up to the current state of the KEL
 
         Parameters:
@@ -303,7 +305,10 @@ class Receiptor(doing.DoDoer):
         client, clientDoer = httpClient(hab, wit)
         self.extend([clientDoer])
 
-        for fmsg in hab.db.clonePreIter(pre=pre):
+        # A new witness was not a witness of the earlier events, so like any other verifier
+        # it needs the delegation chain before it can accept a delegated KEL
+        for fmsg in itertools.chain(hab.db.cloneDelegation(hab.kever),
+                                    hab.db.clonePreIter(pre=pre)):
             httping.streamCESRRequests(client=client, dest=wit, ims=bytearray(fmsg))
             while not client.responses:
                 yield tock
@@ -426,12 +431,16 @@ class WitnessReceiptor(doing.DoDoer):
                     witers.append(witer)
                     self.extend([witer])
 
+                # A witness can have receipted a delegated event without its delegator's KEL,
+                # so a forced resubmit sends the delegation chain even with all receipts
+                for witer in witers:
+                    for dmsg in hab.db.cloneDelegation(hab.kever):
+                        witer.msgs.append(bytearray(dmsg))
+                    _ = (yield tock)
+
                 if len(wigs) != len(wits):  # Send only when receipts are incomplete
                     for idx, witer in enumerate(witers):
                         wit = wits[idx]
-
-                        for dmsg in hab.db.cloneDelegation(hab.kever):
-                            witer.msgs.append(bytearray(dmsg))
 
                         if ser.ked['t'] in (coring.Ilks.icp, coring.Ilks.dip) or \
                                 "ba" in ser.ked and wit in ser.ked["ba"]:  # Newly added witness, must catch up
