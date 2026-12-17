@@ -1091,8 +1091,7 @@ def query(pre="",
                    q=query,
                    )
 
-
-    serder = SerderKERI(sad=sad, makify=True)
+    serder = SerderKERI(sad=sad, makify=True, pvrsn=pvrsn)
     return serder
 
 

@@ -97,7 +97,7 @@ class RequestDoer(doing.DoDoer):
             phab = self.hby.habByName(f"{self.alias}-proxy")
 
         exn, atc = delegateRequestExn(hab.mhab, delpre=delpre, evt=bytes(evt), aids=hab.smids,
-                                      version=self.version, kind=Kinds.json)
+                                      version=self.postman.version, kind=Kinds.json)
 
         # delegate AID ICP and exn of delegation request EXN
         srdr = SerderKERI(raw=evt)

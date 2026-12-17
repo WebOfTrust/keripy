@@ -8,13 +8,15 @@ from types import SimpleNamespace
 
 from hio.base import doing, tyming
 
-from keri.kering import Schemes, Version, Vrsn_1_0, Kinds
+import pytest
+
+from keri.kering import Schemes, Version, Vrsn_1_0, Vrsn_2_0, Kinds
 from keri.core import Salter, Kevery, Parser, Seqner, Diger, delcept
 
 from keri.app import (Anchorer, DelegateRequestHandler, Receiptor,
                       Notifier, setupWitness, openHby,
                       openHab, delegateRequestExn)
-from keri.app import delegating
+from keri.peer import Exchanger
 
 
 def test_anchorer_explicit_version_propagates_to_postman():
@@ -158,7 +160,7 @@ def anchorer_test_do(tymth=None, tock=0.0, **opts):
 
 
 def test_delegation_request(mockHelpingNowUTC):
-    # /delegate/request embeds an event via specialExchange (v1-only).
+    # V1 /delegate/request embeds the event via specialExchange.
     with openHab(name="test", temp=True, salt=b'0123456789abcdef', version=Vrsn_1_0, kind=Kinds.json) as (hby, hab):
 
         delpre = "EArzbTSWjccrTdNRsFUUfwaJ2dpYxu9_5jI2PJ-TRri0"
@@ -187,7 +189,7 @@ def test_delegation_request(mockHelpingNowUTC):
 
 
 def test_delegation_request_handler(mockHelpingNowUTC):
-    # Handler path builds the request via specialExchange (v1-only embeds).
+    # V1 handler path reads the event from the `e` embeds.
     with openHab(name="test", temp=True, version=Vrsn_1_0, kind=Kinds.json) as (hby, hab):
 
         serder = delcept(keys=["DUEFuPeaDH2TySI-wX7CY_uW5FF41LRu3a59jxg1_pMs"], delpre=hab.pre,
@@ -205,40 +207,64 @@ def test_delegation_request_handler(mockHelpingNowUTC):
         assert len(notifier.getNotes()) == 1
 
 
-def test_delegate_request_default_framing_uses_default_version_with_legacy_special_exn(mockHelpingNowUTC, monkeypatch):
-    # Same contract as grouping/forwarding: specialExchange body stays v1;
-    # outer endorse framing follows Version (currently v2).
-    with openHab(name="test", temp=True, salt=b'0123456789abcdef', version=Vrsn_1_0, kind=Kinds.json) as (_, hab):
-        delpre = "EArzbTSWjccrTdNRsFUUfwaJ2dpYxu9_5jI2PJ-TRri0"
-        serder = delcept(keys=["DUEFuPeaDH2TySI-wX7CY_uW5FF41LRu3a59jxg1_pMs"], delpre=delpre,
+@pytest.mark.parametrize("version", [None, Vrsn_2_0])
+@pytest.mark.parametrize("childVersion", [Vrsn_1_0, Vrsn_2_0])
+def test_delegation_request_v2(mockHelpingNowUTC, version, childVersion):
+    # V2 (the default) binds the event SAID in `a` and nests the signed event.
+    with openHab(name="test", temp=True, salt=b'0123456789abcdef', version=childVersion,
+                 kind=Kinds.json) as (hby, hab):
+        serder = delcept(keys=["DUEFuPeaDH2TySI-wX7CY_uW5FF41LRu3a59jxg1_pMs"], delpre=hab.pre,
                          ndigs=["DLONLed3zFEWa0p21fvi1Jf5-x-EoyEPqFvOki3YhP1k"],
-                         version=Vrsn_1_0, kind=Kinds.json)
-        evt = hab.endorse(serder=serder, framed=False, gvrsn=Vrsn_1_0)
-        special_calls = {}
-        endorse_calls = {}
-        original_special_exchange = delegating.specialExchange
-        original_endorse = hab.endorse
+                         version=childVersion, kind=Kinds.json)
+        evt = hab.endorse(serder=serder, framed=False, gvrsn=childVersion)
+        original = Parser(version=childVersion).parse(ims=bytearray(evt), processive=False)[0]
 
-        def capture_special_exchange(*, sender, route, modifiers, attributes, embeds, version, kind):
-            special_calls["version"] = version
-            special_calls["kind"] = kind
-            return original_special_exchange(sender=sender,
-                                             route=route,
-                                             modifiers=modifiers,
-                                             attributes=attributes,
-                                             embeds=embeds,
-                                             version=version,
-                                             kind=kind)
+        kwa = dict(version=version) if version is not None else {}
+        exn, atc = delegateRequestExn(hab=hab, delpre=hab.pre, evt=evt, aids=[hab.pre], **kwa)
 
-        def capture_endorse(*args, **kwargs):
-            endorse_calls["gvrsn"] = kwargs.get("gvrsn")
-            return original_endorse(*args, **kwargs)
+        assert exn.pvrsn == Vrsn_2_0
+        assert exn.gvrsn == Vrsn_2_0
+        assert exn.ked["r"] == "/delegate/request"
+        assert "e" not in exn.ked
+        assert exn.ked["a"] == dict(delpre=hab.pre, evt=serder.said, aids=[hab.pre])
 
-        monkeypatch.setattr(delegating, "specialExchange", capture_special_exchange)
-        monkeypatch.setattr(hab, "endorse", capture_endorse)
+        parsed = Parser(version=Vrsn_2_0).parse(ims=bytearray(exn.raw + atc), processive=False)
+        assert len(parsed) == 1
+        assert len(parsed[0].nests) == 1
+        child = parsed[0].nests[0]
+        assert child.serder.raw == serder.raw
+        assert [siger.qb64b for siger in child.tsgs[0][3]] == [
+            siger.qb64b for siger in original.tsgs[0][3]]
 
-        delegateRequestExn(hab=hab, delpre=delpre, evt=evt)
+        # Round trip through the Exchanger to the handler
+        notifier = Notifier(hby=hby)
+        exc = Exchanger(hby=hby, handlers=[DelegateRequestHandler(hby=hby, notifier=notifier)])
+        Parser(exc=exc, version=Vrsn_2_0).parse(ims=bytearray(exn.raw + atc), local=True)
 
-        assert special_calls["version"] == Vrsn_1_0
-        assert special_calls["kind"] == Kinds.json
-        assert endorse_calls["gvrsn"] == Version
+        notes = notifier.getNotes()
+        assert len(notes) == 1
+        attrs = notes[0].attrs
+        assert attrs["r"] == "/delegate/request"
+        assert attrs["delpre"] == hab.pre
+        assert attrs["aids"] == [hab.pre]
+        assert attrs["ked"] == serder.ked
+
+
+def test_delegation_request_handler_v2_rejects_mismatched_nest(mockHelpingNowUTC):
+    with openHab(name="test", temp=True, version=Vrsn_2_0, kind=Kinds.json) as (hby, hab):
+        serder = delcept(keys=["DUEFuPeaDH2TySI-wX7CY_uW5FF41LRu3a59jxg1_pMs"], delpre=hab.pre,
+                         ndigs=["DLONLed3zFEWa0p21fvi1Jf5-x-EoyEPqFvOki3YhP1k"],
+                         version=Vrsn_2_0, kind=Kinds.json)
+        evt = hab.endorse(serder=serder, framed=False, gvrsn=Vrsn_2_0)
+        exn, atc = delegateRequestExn(hab=hab, delpre=hab.pre, evt=evt)
+        notifier = Notifier(hby=hby)
+        handler = DelegateRequestHandler(hby=hby, notifier=notifier)
+
+        handler.handle(serder=exn)  # no nests
+        other = SimpleNamespace(serder=SimpleNamespace(said="Eother", ked={}))
+        handler.handle(serder=exn, nests=[other])  # wrong SAID
+        assert len(notifier.getNotes()) == 0
+
+        nest = SimpleNamespace(serder=serder)
+        handler.handle(serder=exn, nests=[nest])
+        assert len(notifier.getNotes()) == 1

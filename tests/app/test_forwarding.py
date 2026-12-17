@@ -167,6 +167,51 @@ def test_stream_poster_selects_forwarding_protocol_and_framing(monkeypatch, role
             assert len(parsed[0].ptds) == 1
 
 
+@pytest.mark.parametrize("version, gvrsn", [(Vrsn_1_0, None), (Vrsn_2_0, None),
+                                            (Vrsn_2_0, Vrsn_1_0), (Vrsn_2_0, Vrsn_2_0)])
+def test_poster_selects_forwarding_protocol_and_framing(version, gvrsn):
+    with openHby(name="sender", temp=True, version=Vrsn_2_0) as hby, \
+            openHab(name="receiver", temp=True) as (_, recp):
+        hab = hby.makeHab(name="sender", version=Vrsn_1_0, kind=Kinds.json)
+        event = exchange(sender=hab.pre, route="/echo", attributes=dict(msg="test"),
+                         version=Vrsn_1_0, kind=Kinds.json)
+        incoming = gvrsn if gvrsn is not None else version
+        message = hab.endorse(event, last=False, framed=False, gvrsn=incoming)
+        original = Parser(version=incoming).parse(ims=bytearray(message), processive=False)[0]
+        poster = Poster(hby=hby, version=version if version == Vrsn_1_0 else None)
+        assert poster.version == version
+        ims = poster.createForward(hab, recp=recp.pre, serder=event,
+                                   atc=message[event.size:], topic="echo", gvrsn=gvrsn)
+        parsed = Parser(version=version).parse(ims=bytearray(ims), processive=False)
+        assert len(parsed) == 1
+        assert parsed[0].serder.pvrsn == version
+        assert parsed[0].serder.ked["r"] == "/fwd"
+        assert parsed[0].serder.ked["q"] == dict(pre=recp.pre, topic="echo")
+        if version == Vrsn_2_0:
+            assert parsed[0].serder.gvrsn == Vrsn_2_0
+            assert parsed[0].serder.ked["a"] == dict(evt=Diger(ser=event.raw).qb64)
+            child = parsed[0].nests[0]
+            assert child.serder.raw == event.raw
+            assert child.serder.pvrsn == Vrsn_1_0
+            assert len(child.tsgs) == len(original.tsgs) == 1
+            assert [siger.qb64b for siger in child.tsgs[0][3]] == [
+                siger.qb64b for siger in original.tsgs[0][3]]
+        else:
+            assert parsed[0].serder.ked["e"]["evt"] == event.ked
+            assert len(parsed[0].ptds) == 1
+
+
+def test_poster_send_queues_gvrsn():
+    with openHab(name="sender", temp=True, version=Vrsn_1_0) as (hby, hab):
+        poster = Poster(hby=hby, version=Vrsn_2_0)
+        event = exchange(sender=hab.pre, route="/echo", attributes=dict(msg="test"),
+                         version=Vrsn_1_0, kind=Kinds.json)
+        poster.send(dest=hab.pre, topic="echo", serder=event, hab=hab, gvrsn=Vrsn_1_0)
+        assert poster.evts[0]["gvrsn"] == Vrsn_1_0
+        poster.send(dest=hab.pre, topic="echo", serder=event, hab=hab)
+        assert "gvrsn" not in poster.evts[1]
+
+
 @pytest.mark.parametrize("hab_version", [Vrsn_1_0, Vrsn_2_0])
 @pytest.mark.parametrize("version", [None, Vrsn_1_0, Vrsn_2_0])
 def test_essr_wrapper_preserves_explicit_and_default_attachment_version(hab_version, version):
