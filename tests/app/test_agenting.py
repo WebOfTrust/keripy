@@ -528,27 +528,51 @@ def test_witness_inquisitor(mockHelpingNowUTC, seeder):
         palWitq = agenting.WitnessInquisitor(hby=palHby)
         palWitq.query(src=palHab.pre, pre=qinHab.pre, stamp=stamp, wits=qinHab.kever.wits)
 
-        limit = 5.0
-        tock = 0.03125
-        doist = doing.Doist(limit=limit, tock=tock)
-        doers = wanDoers + wilDoers + wesDoers + [palWitDoer, qinWitDoer]
-        doist.do(doers=doers)
-
-        for hab in [palHab, qinHab]:
-            kev = hab.kever
-            ser = kev.serder
+        def fullyReceipted(hab):
+            # Each witness holds all three witness receipts of hab's inception
+            ser = hab.kever.serder
             dgkey = dbing.dgKey(ser.preb, ser.saidb)
+            return all(len(wit.db.getWigs(dgkey)) == 3 for wit in (wanHab, wilHab, wesHab))
 
-            wigs = wanHab.db.getWigs(dgkey)
-            assert len(wigs) == 3
-            wigs = wilHab.db.getWigs(dgkey)
-            assert len(wigs) == 3
-            wigs = wesHab.db.getWigs(dgkey)
-            assert len(wigs) == 3
+        def knowEachOther():
+            return palHab.pre in qinHab.kevers and qinHab.pre in palHab.kevers
 
-        doist = doing.Doist(limit=limit, tock=tock)
-        doers = wanDoers + wilDoers + wesDoers + [qinWitq, palWitq]
-        doist.do(doers=doers)
+        # Run in real time, sleeping each cycle, so the witnesses' TCP round trips can
+        # finish. Doist.do() would run the doers for 5 s of simulated time without
+        # sleeping, which is too few cycles on a slow machine. One Doist runs both
+        # steps, so the witnesses are not stopped and restarted in between.
+        doers = wanDoers + wilDoers + wesDoers + [palWitDoer, qinWitDoer]
+        doist = doing.Doist(limit=10.0, tock=0.03125, doers=doers)
+        try:
+            doist.enter()
+
+            # Run until both AIDs are fully receipted, or time runs out
+            tymer = tyming.Tymer(tymth=doist.tymen(), duration=doist.limit)
+            while not (fullyReceipted(palHab) and fullyReceipted(qinHab)) and not tymer.expired:
+                doist.recur()
+                time.sleep(doist.tock)
+
+            for hab in [palHab, qinHab]:
+                kev = hab.kever
+                ser = kev.serder
+                dgkey = dbing.dgKey(ser.preb, ser.saidb)
+
+                wigs = wanHab.db.getWigs(dgkey)
+                assert len(wigs) == 3
+                wigs = wilHab.db.getWigs(dgkey)
+                assert len(wigs) == 3
+                wigs = wesHab.db.getWigs(dgkey)
+                assert len(wigs) == 3
+
+            # Each AID now queries the witnesses for the other's KEL. Run until both
+            # have it, or time runs out
+            doist.extend([qinWitq, palWitq])
+            tymer = tyming.Tymer(tymth=doist.tymen(), duration=doist.limit)
+            while not knowEachOther() and not tymer.expired:
+                doist.recur()
+                time.sleep(doist.tock)
+        finally:
+            doist.exit()
 
         assert palHab.pre in qinHab.kevers
         assert qinHab.pre in palHab.kevers
