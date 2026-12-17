@@ -531,9 +531,9 @@ def test_receipt_end_refuses_events_not_in_current_kel():
                                   for hby in (ctlHby, dupHby, recHby)]
         for hab in (ctlHab, dupHab, recHab):
             hab.interact()
-        ctlHab.interact()
-        dupHab.interact(data=[dict(dup=True)])
-        recHab.rotate()
+        ctlHab.interact()  # first seen controller
+        dupHab.interact(data=[dict(dup=True)])  # duplicitous at sn=2
+        recHab.rotate()  # superseded recovery at sn=2
 
         app = falcon.App()
         app.add_route("/receipts", indirecting.ReceiptEnd(hab=witHab))
@@ -548,14 +548,14 @@ def test_receipt_end_refuses_events_not_in_current_kel():
 
         for sn in range(3):
             assert post(ctlHab, sn).status_code == 200
-        assert post(dupHab, 2).status_code == 202
+        assert post(dupHab, 2).status_code == 202  # duplicitous, dropped
 
         ctlHab.interact()
         assert post(ctlHab, 3).status_code == 200
-        assert post(recHab, 2).status_code == 200
+        assert post(recHab, 2).status_code == 200  # superseded recovery
         assert witHab.kevers[ctlHab.pre].sn == 2
-        assert post(ctlHab, 2).status_code == 202
-        assert post(ctlHab, 3).status_code == 202
+        assert post(ctlHab, 2).status_code == 202  # old fork, dropped
+        assert post(ctlHab, 3).status_code == 202  # old fork, dropped
 
 
 if __name__ == "__main__":
