@@ -4,6 +4,7 @@ KERI
 keri.app.agenting module
 
 """
+import datetime
 import json
 import random
 from urllib.parse import urlencode, urlparse, urljoin
@@ -17,8 +18,8 @@ from socket import gaierror
 
 from . import httping, forwarding
 from .. import help
+from ..help import helping
 from .. import kering
-from .. import core
 from ..core import eventing, parsing, coring, serdering, indexing
 from ..db import dbing
 from ..kering import Roles
@@ -33,7 +34,9 @@ class Receiptor(doing.DoDoer):
     queries, pushing processed request dicts to `cues`.
     """
 
-    def __init__(self, hby, msgs=None, gets=None, cues=None):
+    TimeoutReceipt = 3  # seconds a witness may stay silent before it is skipped for the rest of the round
+
+    def __init__(self, hby, msgs=None, gets=None, cues=None, timeout=None):
         """Initialize with shared queues and an HTTP client.
 
         Parameters:
@@ -41,12 +44,14 @@ class Receiptor(doing.DoDoer):
             msgs (Deck): receipt requests with `pre`, optional `sn`, optional `auths`.
             gets (Deck): receipt query requests with `pre`, optional `sn`.
             cues (Deck): completed request cues.
+            timeout (float | None): seconds to wait on a silent witness, defaults to TimeoutReceipt.
         """
 
         self.msgs = msgs if msgs is not None else decking.Deck()
         self.gets = gets if gets is not None else decking.Deck()
         self.cues = cues if cues is not None else decking.Deck()
         self.hby = hby
+        self.timeout = timeout if timeout is not None else self.TimeoutReceipt
         self.clienter = httping.Clienter()
 
         doers = [self.clienter,
@@ -56,10 +61,18 @@ class Receiptor(doing.DoDoer):
         super(Receiptor, self).__init__(doers=doers)
 
     def receipt(self, pre, sn=None, auths=None, tock=0.0):
-        """Yield while witnessing an event and returning witness receipt couples.
+        """Yield while getting the event receipted by every witness.
 
-        Sends the event to all witnesses, optionally catches new witnesses up,
-        then propagates the collected non-transferable receipts to each witness.
+        Witnesses can be up and down at different times, so what is still missing is read from the
+        database on every call.
+
+        Only the witnesses of the event that are still witnesses now are contacted: one cut since is
+        no longer worth reaching, and one added since cannot receipt an event it was not a witness of.
+
+        1. Post the event to the witnesses we hold no receipt from and wait for all of them, or the
+           deadline. A 202 means the witness is missing earlier events: it gets the KEL and the event
+           once more.
+        2. Once toad receipts are stored, send the full set to every witness and wait for their acks.
 
         Parameters:
             pre (str): qb64 identifier to receipt for.
@@ -67,7 +80,7 @@ class Receiptor(doing.DoDoer):
             auths (dict | None): optional map of wit AID to 2FA auth header value.
 
         Returns:
-            iterable: witness identifiers that returned receipts.
+            bool: True when every such witness has receipted the event and acknowledged the full set.
         """
         auths = auths if auths is not None else dict()
         if pre not in self.hby.prefixes:
@@ -75,83 +88,133 @@ class Receiptor(doing.DoDoer):
 
         hab = self.hby.habs[pre]
         sn = sn if sn is not None else hab.kever.sner.num
-        wits = hab.kever.wits
-
-        if len(wits) == 0:
-            return
-
         msg = hab.makeOwnEvent(sn=sn)
         ser = serdering.SerderKERI(raw=msg)
 
-        # If we are a rotation event, may need to catch new witnesses up to current key state
-        if ser.ked['t'] in (coring.Ilks.rot, coring.Ilks.drt,):
-            adds = ser.ked["ba"]
-            for wit in adds:
-                yield from self.catchup(ser.pre, wit, tock=tock)
+        witnesses, toad = eventWitnesses(hab, ser)
+        wits = [wit for wit in witnesses if wit in hab.kever.wits]
+        if len(wits) == 0:
+            return True
+
+        headers = {wit: Hict([("Authorization", auth)]) for wit, auth in auths.items()}
 
         clients = dict()
         doers = []
-        for wit in wits:
-            try:
-                client, clientDoer = httpClient(hab, wit)
+        try:
+            for wit in wits:
+                try:
+                    client, clientDoer = httpClient(hab, wit)
+                except (kering.MissingEntryError, gaierror) as e:
+                    logger.error(f"unable to create http client for witness {wit}: {e}")
+                    continue
                 clients[wit] = client
                 doers.append(clientDoer)
-                self.extend([clientDoer])
-            except (kering.MissingEntryError, gaierror) as e:
-                logger.error(f"unable to create http client for witness {wit}: {e}")
+            self.extend(doers)
 
-        rcts = dict()
-        for wit, client in clients.items():
-            headers = dict()
-            if wit in auths:
-                headers["Authorization"] = auths[wit]
+            behind = set()
 
-            httping.streamCESRRequests(client=client, dest=wit, ims=bytearray(msg), path="receipts", headers=headers)
-            while not client.responses:
-                yield tock
+            def onLastAnswer(wit, rep):  # stored as it arrives, so a dead witness does not delay the others
+                if rep.status == 200:
+                    if not parseWhole(hab.psr, rep.body):
+                        logger.error(f"unusable receipt from witness {wit} for {pre} sn={sn}")
+                elif rep.status == 202:
+                    behind.add(wit)
+                else:
+                    logger.error(f"invalid response {rep.status} from witness {wit} for {pre} sn={sn}")
 
-            rep = client.respond()
-            if rep.status == 200:
-                rct = bytearray(rep.body)
-                hab.psr.parseOne(bytearray(rct))
-                rserder = serdering.SerderKERI(raw=rct)
-                del rct[:rserder.size]
+            stored = witnessSigs(hab.db, ser, witnesses)
+            answers = yield from self.exchange(clients, msgs={wit: msg for wit in clients if wit not in stored},
+                                               path="receipts", headers=headers, onLastAnswer=onLastAnswer,
+                                               tock=tock)
+            self.dropSilent(clients, answers, pre, sn)
 
-                # pull off the count code
-                core.Counter(qb64b=rct, strip=True, gvrsn=kering.Vrsn_1_0)
-                rcts[wit] = rct
-            else:
-                print(f"invalid response {rep.status} from witnesses {wit}")
+            if behind:
+                kel = kelMsgs(hab)
+                answers = yield from self.exchange(clients, msgs={wit: kel for wit in behind}, tock=tock)
+                self.dropSilent(clients, answers, pre, sn)
 
-        for wit in rcts:
-            ewits = [w for w in rcts if w != wit]
-            wigs = [sig for w, sig in rcts.items() if w != wit]
+                # a witness answering 202 again is left to the next round
+                answers = yield from self.exchange(clients, msgs={wit: msg for wit in behind if wit in clients},
+                                                   path="receipts", headers=headers, onLastAnswer=onLastAnswer,
+                                                   tock=tock)
+                self.dropSilent(clients, answers, pre, sn)
 
-            msg = bytearray()
-            if ser.ked['t'] in (coring.Ilks.icp, coring.Ilks.dip):  # introduce new witnesses
-                msg.extend(schemes(self.hby.db, eids=ewits))
-            elif ser.ked['t'] in (coring.Ilks.rot, coring.Ilks.drt) and \
-                    ("ba" in ser.ked and wit in ser.ked["ba"]):  # Newly added witness, introduce to all
-                msg.extend(schemes(self.hby.db, eids=ewits))
+            stored = witnessSigs(hab.db, ser, witnesses)
+            if len(stored) < toad:
+                logger.error(f"only {len(stored)} of toad={toad} receipts for {pre} sn={sn}")
+                return False
 
-            rserder = eventing.receipt(pre=hab.pre,
-                                       sn=sn,
-                                       said=ser.said)
-            msg.extend(rserder.raw)
-            msg.extend(core.Counter(core.Codens.NonTransReceiptCouples,
-                                    count=len(wigs), gvrsn=kering.Vrsn_1_0).qb64b)
-            for wig in wigs:
-                msg.extend(wig)
+            acks = yield from self.exchange(clients, msgs={wit: fullSet(hab, ser, stored, wit) for wit in clients},
+                                            tock=tock)
+            # a response the client could not read as HTTP has no status
+            acked = {wit for wit, reps in acks.items()
+                     if reps is not None and all(rep.status is not None and 200 <= rep.status < 300 for rep in reps)}
+            # stored may also hold the receipt of a witness cut since the event
+            return set(wits) <= set(stored) and acked == set(wits)
+        finally:
+            self.remove(doers)
 
-            client = clients[wit]
+    @staticmethod
+    def dropSilent(clients, answers, pre, sn):
+        """Remove from clients the witnesses that stopped answering an exchange.
 
-            sent = httping.streamCESRRequests(client=client, dest=wit, ims=bytearray(msg))
-            while len(client.responses) < sent:
-                yield tock
+        They are not waited on again this round, and what they still owe cannot pass for the answer
+        to a later request on the same connection.
 
-        self.remove(doers)
+        Parameters:
+            clients (dict): witness AID to http client, of the round.
+            answers (dict): witness AID to its responses, as returned by exchange.
+            pre (str): qb64 identifier of the event of the round.
+            sn (int): sequence number of the event of the round.
+        """
+        for wit in [wit for wit, reps in answers.items() if reps is None]:
+            logger.error(f"witness {wit} stopped answering for {pre} sn={sn}")
+            del clients[wit]
 
-        return rcts.keys()
+    def exchange(self, clients, msgs, path=None, headers=None, onLastAnswer=None, tock=0.0):
+        """Yield while streaming each witness its messages at once and waiting for all of them.
+
+        Each witness has its own deadline, pushed back by every response it sends, so a long KEL
+        streamed one event per request does not run out of time while the witness keeps answering.
+
+        Parameters:
+            clients (dict): witness AID to http client, holding at least the witnesses of msgs.
+            msgs (dict): witness AID to the messages to send it, which may be empty.
+            path (str | None): path to post to.
+            headers (dict | None): witness AID to extra headers for its requests.
+            onLastAnswer (callable | None): called with the witness AID and its last response, as soon
+                as it has answered every request.
+
+        Returns:
+            dict: witness AID to its responses, or None when it stopped answering before the end.
+        """
+        headers = headers if headers is not None else dict()
+        expected = dict()
+        for wit, ims in msgs.items():
+            expected[wit] = httping.streamCESRRequests(client=clients[wit], dest=wit, ims=bytearray(ims), path=path,
+                                                       headers=headers.get(wit)) if ims else 0
+
+        answers = {wit: [] for wit in msgs}
+        window = datetime.timedelta(seconds=self.timeout)
+        deadlines = {wit: helping.nowUTC() + window for wit in msgs}
+        while True:
+            now = helping.nowUTC()
+            for wit in msgs:
+                client = clients[wit]
+                # the deadline is only checked below, so that a response which arrived in time is not
+                # discarded because this generator was resumed late
+                if len(answers[wit]) >= expected[wit] or not client.responses:
+                    continue
+                deadlines[wit] = now + window
+                while client.responses and len(answers[wit]) < expected[wit]:
+                    answers[wit].append(client.respond())
+                if onLastAnswer is not None and expected[wit] and len(answers[wit]) >= expected[wit]:
+                    onLastAnswer(wit, answers[wit][-1])
+
+            if all(len(answers[wit]) >= expected[wit] or now >= deadlines[wit] for wit in msgs):
+                return {wit: (reps if len(reps) >= expected[wit] else None) for wit, reps in answers.items()}
+
+            yield tock
 
     def get(self, pre, sn=None, tock=0.0):
         """Yield while querying a witness for receipts of an event identified by pre and sn.
@@ -160,7 +223,7 @@ class Receiptor(doing.DoDoer):
         returned receipts into the local parser.
 
         Returns:
-            bool: True if the witness returned HTTP 200.
+            bool: True if the witness answered in time with receipts that parsed.
         """
         if pre not in self.hby.prefixes:
             raise kering.MissingEntryError(f"{pre} not a valid AID")
@@ -182,16 +245,17 @@ class Receiptor(doing.DoDoer):
 
         headers = Hict([(httping.CESR_DESTINATION_HEADER, wit)])
         client = self.clienter.request("GET", url, headers=headers)
+        deadline = helping.nowUTC() + datetime.timedelta(seconds=self.timeout)
         while not client.responses:
+            if helping.nowUTC() >= deadline:
+                logger.error(f"witness {wit} did not answer for receipts of {pre} sn={sn}")
+                self.clienter.remove(client)
+                return False
             yield tock
 
         rep = client.respond()
-        if rep.status == 200:
-            rct = bytearray(rep.body)
-            hab.psr.parseOne(bytearray(rct))
-
         self.clienter.remove(client)
-        return rep.status == 200
+        return rep.status == 200 and parseWhole(hab.psr, rep.body)
 
     def ksn(self, pre, wit, src, tock=0.0):
         """Yield while querying a witness for the key state of an identifier.
@@ -1122,6 +1186,76 @@ def httpClient(hab, wit):
     clientDoer = http.clienting.ClientDoer(client=client)
 
     return client, clientDoer
+
+
+def eventWitnesses(hab, serder):
+    """ Returns: tuple of the witnesses and the toad in force at hab's own event
+
+    They are those of the last establishment event at or before it. Receipts of the event are indexed
+    into and counted against these, not the current ones, which a later rotation may have changed.
+    """
+    kever = hab.kever
+    if serder.sn >= kever.lastEst.s:
+        return list(kever.wits), kever.toader.num
+
+    for dig in hab.db.getKelBackIter(serder.preb, serder.sn):
+        dgkey = dbing.dgKey(serder.preb, bytes(dig))
+        evt = serdering.SerderKERI(raw=bytes(hab.db.getEvt(dgkey)))
+        if evt.estive:
+            return [prefixer.qb64 for prefixer in hab.db.wits.get(keys=dgkey)], evt.bn
+
+    raise kering.MissingEntryError(f"no establishment event at or before {serder.pre} sn={serder.sn}")
+
+
+def witnessSigs(db, serder, witnesses):
+    """ Returns: dict of witness AID to its stored receipt signature (Siger) of the event
+
+    Parameters:
+        db (Baser): database holding the receipts
+        serder (SerderKERI): the event
+        witnesses (list): witnesses in force at the event, which its receipts are indexed into
+    """
+    dgkey = dbing.dgKey(serder.preb, serder.saidb)
+    sigers = [indexing.Siger(qb64b=bytes(wig)) for wig in db.getWigs(dgkey)]
+    return {witnesses[siger.index]: siger for siger in sigers if siger.index < len(witnesses)}
+
+
+def parseWhole(psr, ims):
+    """ Returns: True when ims held one whole message, which is then parsed
+
+    Parser.parseOne never returns on a body that is empty or not CESR, as it waits for bytes that a
+    finished HTTP response will not bring. A whole message parses without the parser asking for more.
+    """
+    parsator = psr.onceParsator(ims=bytearray(ims))
+    try:
+        next(parsator)
+    except StopIteration:
+        return True
+    parsator.close()
+    return False
+
+
+def kelMsgs(hab):
+    msgs = bytearray()
+    for fmsg in hab.db.clonePreIter(pre=hab.pre):
+        msgs.extend(fmsg)
+    return msgs
+
+
+def fullSet(hab, serder, stored, wit):
+    """ Returns: the receipts of the other witnesses for wit, and their endpoints when wit is new to them """
+    others = [eid for eid in stored if eid != wit]
+    if not others:
+        return bytearray()
+
+    msg = bytearray()
+    if serder.ked['t'] in (coring.Ilks.icp, coring.Ilks.dip) or \
+            (serder.ked['t'] in (coring.Ilks.rot, coring.Ilks.drt) and wit in serder.ked.get("ba", [])):
+        msg.extend(schemes(hab.db, eids=others))
+
+    msg.extend(eventing.messagize(serder=eventing.receipt(pre=serder.pre, sn=serder.sn, said=serder.said),
+                                  wigers=[stored[eid] for eid in others]))
+    return msg
 
 
 def schemes(db, eids):
