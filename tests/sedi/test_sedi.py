@@ -2290,11 +2290,11 @@ IarSchema = \
 }
 
 
-# social auth schema
-BulkIssueAuthSchemaSaid = 'EOFSv6lERsuslXL_ewQZ4zkdhYkZ_Mnm7eDC4wV99Wnh'
+# Bulk Issuance Authorization Schema
+BulkIssueAuthSchemaSaid = 'EAbTMvQPRxl_mUfkAcdBBYEQVopPCwxNVaF2vEtN2LgM'
 BulkIssueAuthSchema = \
 {
-  '$id': 'EOFSv6lERsuslXL_ewQZ4zkdhYkZ_Mnm7eDC4wV99Wnh',
+  '$id': 'EAbTMvQPRxl_mUfkAcdBBYEQVopPCwxNVaF2vEtN2LgM',
   '$schema': 'https://json-schema.org/draft/2020-12/schema',
   'title': 'SEDI Bulk Issuance Authorization Schema',
   'description': 'SEDI Bulk Issuance Citizen to State Authorization JSON Schema for acm ACDC.',
@@ -2367,14 +2367,14 @@ BulkIssueAuthSchema = \
         {
           'description': 'Edge Section Detail',
           'type': 'object',
-          'required': ['d', 'u', 'citizen'],
+          'required': ['d', 'u', 'primary'],
           'properties':
           {
             'd': {'description': 'Edge Section SAID', 'type': 'string'},
             'u': {'description': 'Edge Section UE', 'type': 'string'},
-            'citizen':
+            'primary':
             {
-              'description': 'Citizen Core SEDI Primary AID Edge Block',
+              'description': 'Primary AID with Primary SEDI Edge Block',
               'type': 'object',
               'required': ['n', 's', 'o'],
               'properties':
@@ -4759,14 +4759,14 @@ def test_sedi_schema():
             {
               'description': 'Edge Section Detail',
               'type': 'object',
-              'required': ['d', 'u', 'citizen'],
+              'required': ['d', 'u', 'primary'],
               'properties':
               {
                 'd': {'description': 'Edge Section SAID', 'type': 'string'},
                 'u': {'description': 'Edge Section UE', 'type': 'string'},
-                'citizen':
+                'primary':
                 {
-                  'description': 'Citizen Core SEDI Primary AID Edge Block',
+                  'description': 'Primary AID with Primary SEDI Edge Block',
                   'type': 'object',
                   'required': ['n', 's', 'o'],
                   'properties':
@@ -4810,7 +4810,7 @@ def test_sedi_schema():
     mapper = Mapper(mad=bulkIssueAuthSchemaMad, makify=True, strict=False, saids={"$id": 'E',},
                     saidive=True, kind=kind)
     bulkIssueAuthSaid = mapper.said
-    assert bulkIssueAuthSaid == 'EOFSv6lERsuslXL_ewQZ4zkdhYkZ_Mnm7eDC4wV99Wnh'
+    assert bulkIssueAuthSaid =='EAbTMvQPRxl_mUfkAcdBBYEQVopPCwxNVaF2vEtN2LgM'
     SchemaValidator.check_schema(schema=mapper.mad)  # raises error if invalid format
     assert bulkIssueAuthSaid == BulkIssueAuthSchemaSaid
     assert mapper.mad == BulkIssueAuthSchema
@@ -5272,6 +5272,9 @@ def test_sedi_acdcs():
 
     # Bespoke Schema Validator setup
     bespokeValidator = SchemaValidator(schema=BespokeSchema)
+
+    # BulkIssuanceAuthorization Validator setup
+    bulkIssueAuthValidator = SchemaValidator(schema=BulkIssueAuthSchema)
 
 
     # Setup Utah State Delegation from root roy to unit deb to agent's sue and stu
@@ -8356,6 +8359,113 @@ def test_sedi_acdcs():
         'a': rynReplaceAttMad,
         'e': rynReplaceEdgeMad,
         'r': rynReplaceRuleMad,
+    }
+
+    # Guy bulk issuance authorization to Issuing Agent Sue
+    # Guy bulk issue authz SEDI attribution section
+    guyBulkIssueAuthzAttBareMad = \
+    {
+        "d": "",
+        "u": guyUes[53],
+        "i": sue,
+        "rd": guyPreRids[0],
+        "index": '0',
+        "aids":
+        [
+            'EIf-ENw7PrM52w4H-S7NGU2qVIfraXVIlV9hEAaMHg7W',
+            'EAdHxtdjCQUM-TVO8CgJAKb8ykXsFe4u9epTUQFCL7Yd'
+        ],
+        "issued": '2026-10-24T09:30:00.000000+00:00',
+        "expires": '2026-10-31T22:00:00.000000+00:00',
+    }
+
+    compactor = Compactor(mad=guyBulkIssueAuthzAttBareMad, makify=True, compactify=True,
+                       saidive=True, kind=kind)
+    guyBulkIssueAuthzAttMad = compactor.partials[('',)].mad
+    assert guyBulkIssueAuthzAttMad['i'] == sue
+    guyBulkIssueAuthzAttMadSaid = compactor.said
+    assert guyBulkIssueAuthzAttMadSaid == 'EDmX21Wlc9WufBlIPyqMcorrxvsDAHAwghUdLLmZqgWn'
+
+    assert guyBulkIssueAuthzAttMad == \
+    {
+        "d": guyBulkIssueAuthzAttMadSaid,
+        "u":guyUes[53],
+        "i": sue,
+        "rd": guyPreRids[0],
+        'index': '0',
+        'aids':
+        [
+            'EIf-ENw7PrM52w4H-S7NGU2qVIfraXVIlV9hEAaMHg7W',
+            'EAdHxtdjCQUM-TVO8CgJAKb8ykXsFe4u9epTUQFCL7Yd'
+        ],
+        'issued': '2026-10-24T09:30:00.000000+00:00',
+        'expires': '2026-10-31T22:00:00.000000+00:00'
+    }
+
+    guyBulkIssueAuthzEdgeBareMad = \
+    {
+        "d": "",
+        "u": guyUes[54],
+        "primary":
+        {
+            "d": "",
+            "u": guyUes[55],
+            "n": guyCoreSediSaid,
+            "s": CoreSchemaSaid,
+            "o": "I2I",
+        },
+    }
+    compactor = Compactor(mad=guyBulkIssueAuthzEdgeBareMad, makify=True, compactify=True,
+                       saidive=True, kind=kind)
+    guyBulkIssueAuthzEdgeMad = compactor.partials[('.primary',)].mad
+    assert guyBulkIssueAuthzEdgeMad['primary']['n'] == guyCoreSediSaid
+    assert guyBulkIssueAuthzEdgeMad['primary']['o'] == "I2I"
+
+    guyBulkIssueAuthzRuleBareMad = \
+    {
+        "d": "",
+        "l": "",
+    }
+    compactor = Compactor(mad=guyBulkIssueAuthzRuleBareMad, makify=True, compactify=True,
+                          saidive=True, kind=kind)
+    guyBulkIssueAuthzRuleMad = compactor.partials[('',)].mad
+    assert guyBulkIssueAuthzRuleMad == \
+    {
+        'd': 'EFPxq4WPl29szUqbrQIviOh_Ls_RlrYbp4L-fdQH0XrX',
+        'l': ''
+    }
+
+    guySerderBulkIssueAuthz = acdcmap(israid=guy,
+                                uuid=guyUes[56],
+                                regid=guyRids[1],
+                                schema=BulkIssueAuthSchemaSaid,
+                                attribute=guyBulkIssueAuthzAttMad,
+                                edge=guyBulkIssueAuthzEdgeMad,
+                                rule=guyBulkIssueAuthzRuleMad,
+                                kind=kind)
+
+    bulkIssueAuthValidator.validate(guySerderBulkIssueAuthz.sad)  # raises error if invalid
+
+    guyBulkIssueAuthzSaid = guySerderBulkIssueAuthz.said
+    assert guyBulkIssueAuthzSaid == 'EB_uXfYB8yyG34PtW2IL9NoALnZY9bqRkdK34dMXsXNM'
+    assert guySerderBulkIssueAuthz.verstr == 'ACDCCAACAAJSONAAQC.'
+    assert guySerderBulkIssueAuthz.israid == guy
+    assert guySerderBulkIssueAuthz.regid == guyRids[1]
+    assert guySerderBulkIssueAuthz.iseaid == sue
+    assert guySerderBulkIssueAuthz.sad['a'] == guyBulkIssueAuthzAttMad
+
+    assert guySerderBulkIssueAuthz.sad == \
+    {
+        'v': guySerderBulkIssueAuthz.verstr ,
+        't': 'acm',
+        'd': guyBulkIssueAuthzSaid,
+        'u': guyUes[56],
+        'i': guy,
+        'rd': guyRids[1],
+        's': BulkIssueAuthSchemaSaid,
+        'a': guyBulkIssueAuthzAttMad,
+        'e': guyBulkIssueAuthzEdgeMad,
+        'r': guyBulkIssueAuthzRuleMad,
     }
 
     """Done Test"""
