@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# Run with the Pyodide cross-build environment active.
+# Build the four compiled wheels with the Pyodide cross-build environment active.
 set -euo pipefail
 recipes=$(cd "$(dirname "$0")" && pwd)
-root=$(cd "$recipes/../.." && pwd)
-if [[ -e "$root/wheels/dependencies" ]]; then
-    echo "$root/wheels/dependencies already exists." >&2
+output=$(python -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "${1:?Usage: bash build-dependencies.sh OUTPUT_DIR}")
+if [[ -e "$output" || -L "$output" ]]; then
+    echo "$output already exists." >&2
     exit 1
 fi
-work=$(mktemp -d)
+mkdir -p "$(dirname "$output")"
+# Maturin records the build path in the wheel metadata.
+work="$output.build"
+mkdir "$work"
 trap 'rm -rf "$work"' EXIT
 cd "$work"
 out="$work/dependencies"
@@ -19,9 +22,6 @@ fetch() {
     printf '%s  %s\n' "$checksum" "$file" | shasum -a 256 --check -
     tar -xzf "$file"
 }
-
-MSGPACK_PUREPYTHON=1 PYYAML_FORCE_LIBYAML=0 python -m pip wheel --no-deps --no-build-isolation --require-hashes \
-    --only-binary=:all: --no-binary=hio,msgpack,pyyaml -r "$recipes/requirements.txt" -w "$out"
 
 fetch https://files.pythonhosted.org/packages/source/b/blake3/blake3-1.0.12.tar.gz \
     6eca83e10558cd387d895bcad7b3202c84c92f03fa6d19d0dc63e98a9e8d0915
@@ -78,5 +78,4 @@ fetch https://files.pythonhosted.org/packages/source/p/pysodium/pysodium-0.7.19.
         -C--build-option=--plat-name=pyemscripten_2026_0_wasm32
 )
 
-mkdir -p "$root/wheels"
-mv "$out" "$root/wheels/"
+mv "$out" "$output"
