@@ -11,6 +11,8 @@ permissions:
 
 env:
   PYODIDE_VERSION: '314.0.5'
+  EMSCRIPTEN_VERSION: '5.0.3'
+  RUSTUP_TOOLCHAIN: '1.97.1'
 
 jobs:
   build-wheels:
@@ -28,25 +30,35 @@ jobs:
         id: deps
         uses: actions/cache@v6
         with:
-          path: wheels/dependencies
+          path: wheels/dependencies/*_wasm32.whl
           key: wasm-deps-${{ runner.os }}-${{ runner.arch }}-${{ steps.python.outputs.python-version }}-${{
-            hashFiles('.github/workflows/wasm-ci.yml', 'tests/wasm/*.sh', 'tests/wasm/*.txt', 'tests/wasm/*.patch') }}
+            env.PYODIDE_VERSION }}-${{ env.EMSCRIPTEN_VERSION }}-${{ env.RUSTUP_TOOLCHAIN }}-${{
+            hashFiles('tests/wasm/build-dependencies.sh', 'tests/wasm/build-requirements.txt', 'tests/wasm/pysodium-emscripten.patch') }}
       - name: Build WASM dependencies
         if: steps.deps.outputs.cache-hit != 'true'
         env:
           PYODIDE_XBUILDENV_PATH: ${{ runner.temp }}/pyodide-xbuildenv
-          RUSTUP_TOOLCHAIN: 1.97.1
         run: |
           python -m pip install -r tests/wasm/build-requirements.txt
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-emscripten
           pyodide xbuildenv install "$PYODIDE_VERSION"
-          pyodide xbuildenv install-emscripten --version 5.0.3
+          pyodide xbuildenv install-emscripten --version "$EMSCRIPTEN_VERSION"
           source "$PYODIDE_XBUILDENV_PATH/$PYODIDE_VERSION/emsdk/emsdk_env.sh"
           export RUST_TOOLCHAIN="$RUSTUP_TOOLCHAIN"
-          bash tests/wasm/build-dependencies.sh
+          bash tests/wasm/build-dependencies.sh wheels/dependencies
+      - name: Cache pure Python dependencies
+        id: pure
+        uses: actions/cache@v6
+        with:
+          path: wheels/dependencies/*-any.whl
+          key: python-deps-${{ runner.os }}-${{ runner.arch }}-${{ steps.python.outputs.python-version }}-${{
+            hashFiles('tests/wasm/build-python-wheels.sh', 'tests/wasm/requirements.txt', 'tests/wasm/build-requirements.txt') }}
+      - run: python -m pip install -c tests/wasm/build-requirements.txt build setuptools wheel
+      - name: Build pure Python dependencies
+        if: steps.pure.outputs.cache-hit != 'true'
+        run: bash tests/wasm/build-python-wheels.sh wheels/dependencies
       - name: Build Keripy from this checkout
         run: |
-          python -m pip install -c tests/wasm/build-requirements.txt build setuptools wheel
           python -m build --wheel --no-isolation --outdir wheels/current
       - uses: actions/upload-artifact@v7
         with:
