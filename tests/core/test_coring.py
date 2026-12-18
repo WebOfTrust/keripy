@@ -4078,31 +4078,31 @@ def test_dater():
     dater = Dater(code=MtrDex.LegalDate)  # default is today
     assert dater.ld == datetime.date.today().isoformat()
 
-    date0 = "2026-12-01"
-    dater = Dater(ld=date0)
-    assert dater.ld == date0
-    assert dater.ldb == date0.encode()
+    ld0 = "2026-12-01"
+    dater = Dater(ld=ld0)
+    assert dater.ld == ld0
+    assert dater.ldb == ld0.encode()
     assert dater.date == datetime.date(2026, 12, 1)
     assert dater.qb64 == '0T2026-12-01'
     assert dater.qb2 == b'\xd1=\xb4\xdb\xaf\xb5\xdb\xed5'
     assert dater.dts == '2026-12-01T00:00:00.000000+00:00'
     assert dater.datetime == datetime.datetime(2026, 12, 1, 0, 0, tzinfo=datetime.timezone.utc)
 
-    date1 = "__20261201"
-    dateical1 = "20261201"
+    ld1 = "__20261201"
+    ldical1 = "20261201"
 
-    dater = Dater(ld=date1)
-    assert dater.ld == dateical1
-    assert dater.ldb == dateical1.encode()
+    dater = Dater(ld=ld1)
+    assert dater.ld == ldical1
+    assert dater.ldb == ldical1.encode()
     assert dater.date == datetime.date(2026, 12, 1)
     assert dater.qb64 == '0T__20261201'
     assert dater.qb2 == b'\xd1?\xff\xdbM\xba\xd7m5'
     assert dater.dts == '2026-12-01T00:00:00.000000+00:00'
     assert dater.datetime == datetime.datetime(2026, 12, 1, 0, 0, tzinfo=datetime.timezone.utc)
 
-    dater = Dater(ld=dateical1)
-    assert dater.ld == dateical1
-    assert dater.ldb == dateical1.encode()
+    dater = Dater(ld=ldical1)
+    assert dater.ld == ldical1
+    assert dater.ldb == ldical1.encode()
     assert dater.date == datetime.date(2026, 12, 1)
     assert dater.qb64 == '0T__20261201'
     assert dater.qb2 == b'\xd1?\xff\xdbM\xba\xd7m5'
@@ -4117,7 +4117,7 @@ def test_dater():
     assert dater.dts == dtsld
     assert dater.datetime == datetime.datetime(2026, 12, 1, 0, 0, tzinfo=datetime.timezone.utc)
     assert dater.qb64 == '1AAG2026-12-01T00c00c00d000000p00c00'
-    assert dater.ld == date0
+    assert dater.ld == ld0
     assert dater.date == datetime.date(2026, 12, 1)
 
     dater = Dater(dts=dts1)  # non zero time datetime

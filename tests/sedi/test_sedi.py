@@ -54,6 +54,12 @@ import json
 from collections import deque
 from base64 import urlsafe_b64encode as encodeB64
 from base64 import urlsafe_b64decode as decodeB64
+import datetime
+from datetime import date
+import calendar
+import dateutil
+from dateutil.relativedelta import relativedelta
+
 
 import pytest
 
@@ -64,11 +70,13 @@ from jsonschema.exceptions import ValidationError as SchemaValidationError
 import keri
 from keri import Vrsn_2_0, Versionage, Kinds, Protocols, Ilks
 from keri.core import (MtrDex, NonceDex, Noncer, Salter, Diger, Mapper, Compactor,
-                       Tagger, Structor, Aggor, incept, interact, reply, messagize,
+                       Tagger, Dater, Number, Structor, Aggor,
+                       incept, interact, reply, messagize,
                        SealKinds, SealEvent, SealDigest, SealNonce, SealSource,
                        Tabs, FullNode, FullLeaf, PartNode, PartLeaf,
-                       Proofage, Treeage, Infoage, Nodage, Leafage,
-                       Blinder, BTStates, BlindState, BoundState)
+                       Proofage, Treeage, Infoage, Nodage, Leafage, HierLeafage,
+                       Blinder, BTStates, BlindState, BoundState,
+                       Blager, BlindAge)
 from keri.acdc import regcept, blindate, update, acdcmap,  acdcagg
 from keri.sit import (Siter, Partage)
 
@@ -2274,6 +2282,132 @@ IarSchema = \
             'l': {'description': 'Legal Language', 'type': 'string'}
           },
           'additionalProperties': False
+        }
+      ]
+    }
+  },
+  'additionalProperties': False
+}
+
+
+# Bulk Issuance Authorization Schema
+BulkIssueAuthSchemaSaid = 'EAbTMvQPRxl_mUfkAcdBBYEQVopPCwxNVaF2vEtN2LgM'
+BulkIssueAuthSchema = \
+{
+  '$id': 'EAbTMvQPRxl_mUfkAcdBBYEQVopPCwxNVaF2vEtN2LgM',
+  '$schema': 'https://json-schema.org/draft/2020-12/schema',
+  'title': 'SEDI Bulk Issuance Authorization Schema',
+  'description': 'SEDI Bulk Issuance Citizen to State Authorization JSON Schema for acm ACDC.',
+  'credentialType': 'SEDI_Bulk_Issue_ACDC_acm_message',
+  'version': '0.1.0',
+  'type': 'object',
+  'required': ['v', 'd', 'i', 'rd', 's', 'a', 'e', 'r'],
+  'properties':
+  {
+    'v': {'description': 'ACDC version string', 'type': 'string'},
+    't': {'description': 'Message type', 'type': 'string'},
+    'd': {'description': 'Message SAID', 'type': 'string'},
+    'u': {'description': 'Message UE', 'type': 'string'},
+    'i': {'description': 'Issuer AID', 'type': 'string'},
+    'rd': {'description': 'Registry SAID', 'type': 'string'},
+    's':
+    {
+      'description': 'Schema Section',
+      'oneOf':
+      [
+        {'description': 'Schema Section SAID', 'type': 'string'},
+        {'description': 'Schema Section Detail','type': 'object'}
+      ]
+    },
+    'a':
+    {
+      'description': 'Attribute Section',
+      'oneOf':
+      [
+        {'description': 'Attribute Section SAID','type': 'string'},
+        {
+          'description': 'Attribute Section Detail',
+          'type': 'object',
+          'required':
+          [
+            'd',
+            'u',
+            'i',
+            'index',
+            'aids',
+            'issued',
+            'expires',
+          ],
+          'properties':
+          {
+            'd': {'description': 'Attribute Section SAID', 'type': 'string'},
+            'u': {'description': 'Attribute Section UE', 'type': 'string'},
+            'i': {'description': 'Issuee AID', 'type': 'string'},
+            'rd': {'description': 'Issuee Presentation Registry SAID', 'type': 'string'},
+            'index': {'description': 'Starting Index for Bulk Issuance Set as hex', 'type': 'string'},
+            'aids':
+            {
+                'description': 'List of Bulk Issuee AIDs as qb64',
+                'type': 'array',
+                'items': {'type': 'string'}
+            },
+            'issued':{'description': 'Issued Datetime Value as RFC-3339/ISO-8601', 'type': 'string'},
+            'expires': { 'description': 'Expiration Datetime Value as RFC-3339/ISO-8601', 'type': 'string'},
+          },
+          'additionalProperties': False
+        }
+      ]
+    },
+    'e':
+    {
+      'description': 'Edge Section',
+      'oneOf':
+      [
+        {'description': 'Edge Section SAID', 'type': 'string'},
+        {
+          'description': 'Edge Section Detail',
+          'type': 'object',
+          'required': ['d', 'u', 'primary'],
+          'properties':
+          {
+            'd': {'description': 'Edge Section SAID', 'type': 'string'},
+            'u': {'description': 'Edge Section UE', 'type': 'string'},
+            'primary':
+            {
+              'description': 'Primary AID with Primary SEDI Edge Block',
+              'type': 'object',
+              'required': ['n', 's', 'o'],
+              'properties':
+              {
+                'd': {'description': 'Edge SAID', 'type': 'string'},
+                'u': {'description': 'Edge UE', 'type': 'string'},
+                'n': {'description': 'Far Node SAID', 'type': 'string'},
+                's': {'description': 'Far Node Schema SAID', 'type': 'string'},
+                'o': {'description': 'Edge Unary Operator', 'type': 'string'}
+              },
+              'additionalProperties': False
+            },
+          },
+          'additionalProperties': False
+        }
+      ]
+    },
+    'r':
+    {
+      'description': 'Rule Section',
+      'oneOf':
+      [
+        {'description': 'Rule Section SAID', 'type': 'string'},
+        {
+          'description': 'Rule Section Detail',
+          'type': 'object',
+          'required': ['d', 'l'],
+          'properties':
+          {
+            'd': {'description': 'Rule Section SAID', 'type': 'string'},
+            'l': {'description': 'Legal Language', 'type': 'string'}
+          },
+        'additionalProperties': False
         }
       ]
     }
@@ -4548,6 +4682,140 @@ def test_sedi_schema():
     assert bespokeSchemaSaid == BespokeSchemaSaid
     assert mapper.mad == BespokeSchema
 
+
+    # Bulk Issuance Authorization Schema
+    bulkIssueAuthSchemaMad = \
+    {
+      '$id': '',
+      '$schema': 'https://json-schema.org/draft/2020-12/schema',
+      'title': 'SEDI Bulk Issuance Authorization Schema',
+      'description': 'SEDI Bulk Issuance Citizen to State Authorization JSON Schema for acm ACDC.',
+      'credentialType': 'SEDI_Bulk_Issue_ACDC_acm_message',
+      'version': '0.1.0',
+      'type': 'object',
+      'required': ['v', 'd', 'i', 'rd', 's', 'a', 'e', 'r'],
+      'properties':
+      {
+        'v': {'description': 'ACDC version string', 'type': 'string'},
+        't': {'description': 'Message type', 'type': 'string'},
+        'd': {'description': 'Message SAID', 'type': 'string'},
+        'u': {'description': 'Message UE', 'type': 'string'},
+        'i': {'description': 'Issuer AID', 'type': 'string'},
+        'rd': {'description': 'Registry SAID', 'type': 'string'},
+        's':
+        {
+          'description': 'Schema Section',
+          'oneOf':
+          [
+            {'description': 'Schema Section SAID', 'type': 'string'},
+            {'description': 'Schema Section Detail','type': 'object'}
+          ]
+        },
+        'a':
+        {
+          'description': 'Attribute Section',
+          'oneOf':
+          [
+            {'description': 'Attribute Section SAID','type': 'string'},
+            {
+              'description': 'Attribute Section Detail',
+              'type': 'object',
+              'required':
+              [
+                'd',
+                'u',
+                'i',
+                'index',
+                'aids',
+                'issued',
+                'expires',
+              ],
+              'properties':
+              {
+                'd': {'description': 'Attribute Section SAID', 'type': 'string'},
+                'u': {'description': 'Attribute Section UE', 'type': 'string'},
+                'i': {'description': 'Issuee AID', 'type': 'string'},
+                'rd': {'description': 'Issuee Presentation Registry SAID', 'type': 'string'},
+                'index': {'description': 'Starting Index for Bulk Issuance Set as hex', 'type': 'string'},
+                'aids':
+                {
+                    'description': 'List of Bulk Issuee AIDs as qb64',
+                    'type': 'array',
+                    'items': {'type': 'string'}
+                },
+                'issued':{'description': 'Issued Datetime Value as RFC-3339/ISO-8601', 'type': 'string'},
+                'expires': { 'description': 'Expiration Datetime Value as RFC-3339/ISO-8601', 'type': 'string'},
+              },
+              'additionalProperties': False
+            }
+          ]
+        },
+        'e':
+        {
+          'description': 'Edge Section',
+          'oneOf':
+          [
+            {'description': 'Edge Section SAID', 'type': 'string'},
+            {
+              'description': 'Edge Section Detail',
+              'type': 'object',
+              'required': ['d', 'u', 'primary'],
+              'properties':
+              {
+                'd': {'description': 'Edge Section SAID', 'type': 'string'},
+                'u': {'description': 'Edge Section UE', 'type': 'string'},
+                'primary':
+                {
+                  'description': 'Primary AID with Primary SEDI Edge Block',
+                  'type': 'object',
+                  'required': ['n', 's', 'o'],
+                  'properties':
+                  {
+                    'd': {'description': 'Edge SAID', 'type': 'string'},
+                    'u': {'description': 'Edge UE', 'type': 'string'},
+                    'n': {'description': 'Far Node SAID', 'type': 'string'},
+                    's': {'description': 'Far Node Schema SAID', 'type': 'string'},
+                    'o': {'description': 'Edge Unary Operator', 'type': 'string'}
+                  },
+                  'additionalProperties': False
+                },
+              },
+              'additionalProperties': False
+            }
+          ]
+        },
+        'r':
+        {
+          'description': 'Rule Section',
+          'oneOf':
+          [
+            {'description': 'Rule Section SAID', 'type': 'string'},
+            {
+              'description': 'Rule Section Detail',
+              'type': 'object',
+              'required': ['d', 'l'],
+              'properties':
+              {
+                'd': {'description': 'Rule Section SAID', 'type': 'string'},
+                'l': {'description': 'Legal Language', 'type': 'string'}
+              },
+            'additionalProperties': False
+            }
+          ]
+        }
+      },
+      'additionalProperties': False
+    }
+
+    mapper = Mapper(mad=bulkIssueAuthSchemaMad, makify=True, strict=False, saids={"$id": 'E',},
+                    saidive=True, kind=kind)
+    bulkIssueAuthSaid = mapper.said
+    assert bulkIssueAuthSaid =='EAbTMvQPRxl_mUfkAcdBBYEQVopPCwxNVaF2vEtN2LgM'
+    SchemaValidator.check_schema(schema=mapper.mad)  # raises error if invalid format
+    assert bulkIssueAuthSaid == BulkIssueAuthSchemaSaid
+    assert mapper.mad == BulkIssueAuthSchema
+
+
     """done test"""
 
 
@@ -5004,6 +5272,9 @@ def test_sedi_acdcs():
 
     # Bespoke Schema Validator setup
     bespokeValidator = SchemaValidator(schema=BespokeSchema)
+
+    # BulkIssuanceAuthorization Validator setup
+    bulkIssueAuthValidator = SchemaValidator(schema=BulkIssueAuthSchema)
 
 
     # Setup Utah State Delegation from root roy to unit deb to agent's sue and stu
@@ -8090,6 +8361,113 @@ def test_sedi_acdcs():
         'r': rynReplaceRuleMad,
     }
 
+    # Guy bulk issuance authorization to Issuing Agent Sue
+    # Guy bulk issue authz SEDI attribution section
+    guyBulkIssueAuthzAttBareMad = \
+    {
+        "d": "",
+        "u": guyUes[53],
+        "i": sue,
+        "rd": guyPreRids[0],
+        "index": '0',
+        "aids":
+        [
+            'EIf-ENw7PrM52w4H-S7NGU2qVIfraXVIlV9hEAaMHg7W',
+            'EAdHxtdjCQUM-TVO8CgJAKb8ykXsFe4u9epTUQFCL7Yd'
+        ],
+        "issued": '2026-10-24T09:30:00.000000+00:00',
+        "expires": '2026-10-31T22:00:00.000000+00:00',
+    }
+
+    compactor = Compactor(mad=guyBulkIssueAuthzAttBareMad, makify=True, compactify=True,
+                       saidive=True, kind=kind)
+    guyBulkIssueAuthzAttMad = compactor.partials[('',)].mad
+    assert guyBulkIssueAuthzAttMad['i'] == sue
+    guyBulkIssueAuthzAttMadSaid = compactor.said
+    assert guyBulkIssueAuthzAttMadSaid == 'EDmX21Wlc9WufBlIPyqMcorrxvsDAHAwghUdLLmZqgWn'
+
+    assert guyBulkIssueAuthzAttMad == \
+    {
+        "d": guyBulkIssueAuthzAttMadSaid,
+        "u":guyUes[53],
+        "i": sue,
+        "rd": guyPreRids[0],
+        'index': '0',
+        'aids':
+        [
+            'EIf-ENw7PrM52w4H-S7NGU2qVIfraXVIlV9hEAaMHg7W',
+            'EAdHxtdjCQUM-TVO8CgJAKb8ykXsFe4u9epTUQFCL7Yd'
+        ],
+        'issued': '2026-10-24T09:30:00.000000+00:00',
+        'expires': '2026-10-31T22:00:00.000000+00:00'
+    }
+
+    guyBulkIssueAuthzEdgeBareMad = \
+    {
+        "d": "",
+        "u": guyUes[54],
+        "primary":
+        {
+            "d": "",
+            "u": guyUes[55],
+            "n": guyCoreSediSaid,
+            "s": CoreSchemaSaid,
+            "o": "I2I",
+        },
+    }
+    compactor = Compactor(mad=guyBulkIssueAuthzEdgeBareMad, makify=True, compactify=True,
+                       saidive=True, kind=kind)
+    guyBulkIssueAuthzEdgeMad = compactor.partials[('.primary',)].mad
+    assert guyBulkIssueAuthzEdgeMad['primary']['n'] == guyCoreSediSaid
+    assert guyBulkIssueAuthzEdgeMad['primary']['o'] == "I2I"
+
+    guyBulkIssueAuthzRuleBareMad = \
+    {
+        "d": "",
+        "l": "",
+    }
+    compactor = Compactor(mad=guyBulkIssueAuthzRuleBareMad, makify=True, compactify=True,
+                          saidive=True, kind=kind)
+    guyBulkIssueAuthzRuleMad = compactor.partials[('',)].mad
+    assert guyBulkIssueAuthzRuleMad == \
+    {
+        'd': 'EFPxq4WPl29szUqbrQIviOh_Ls_RlrYbp4L-fdQH0XrX',
+        'l': ''
+    }
+
+    guySerderBulkIssueAuthz = acdcmap(israid=guy,
+                                uuid=guyUes[56],
+                                regid=guyRids[1],
+                                schema=BulkIssueAuthSchemaSaid,
+                                attribute=guyBulkIssueAuthzAttMad,
+                                edge=guyBulkIssueAuthzEdgeMad,
+                                rule=guyBulkIssueAuthzRuleMad,
+                                kind=kind)
+
+    bulkIssueAuthValidator.validate(guySerderBulkIssueAuthz.sad)  # raises error if invalid
+
+    guyBulkIssueAuthzSaid = guySerderBulkIssueAuthz.said
+    assert guyBulkIssueAuthzSaid == 'EB_uXfYB8yyG34PtW2IL9NoALnZY9bqRkdK34dMXsXNM'
+    assert guySerderBulkIssueAuthz.verstr == 'ACDCCAACAAJSONAAQC.'
+    assert guySerderBulkIssueAuthz.israid == guy
+    assert guySerderBulkIssueAuthz.regid == guyRids[1]
+    assert guySerderBulkIssueAuthz.iseaid == sue
+    assert guySerderBulkIssueAuthz.sad['a'] == guyBulkIssueAuthzAttMad
+
+    assert guySerderBulkIssueAuthz.sad == \
+    {
+        'v': guySerderBulkIssueAuthz.verstr ,
+        't': 'acm',
+        'd': guyBulkIssueAuthzSaid,
+        'u': guyUes[56],
+        'i': guy,
+        'rd': guyRids[1],
+        's': BulkIssueAuthSchemaSaid,
+        'a': guyBulkIssueAuthzAttMad,
+        'e': guyBulkIssueAuthzEdgeMad,
+        'r': guyBulkIssueAuthzRuleMad,
+    }
+
     """Done Test"""
 
 def test_bulk_anchor_update():
@@ -8701,6 +9079,480 @@ def test_bulk_anchor_update():
 
     # Query Registrar API for registries belonging to registry saids in bulk update
 
+    """Done Test"""
+
+def test_age_proof_sit():
+    """Demonstrate to build an age proof from a set of hierrachical SITS
+
+    Scenario:  Ann born 2012-06-21 on 2027-01-01 needs to prove she is over 13
+
+    Age Proof SIT structure:
+
+    Top layer SIT age thresholds with 128 leaves representing
+    128 thresholds from >=0 to >=127.
+    For binary tree, 128 is a convenient upper bound on age thresholds. A power
+    of two makes for a full balanced tree. The oldest modern human reached an
+    age of 122 years so 128 is the lowest upper bound that satisfies this
+    convenience. Since age is not fixed maybe someone lives longer than 122.
+
+    Mid layer Sit is day of year (yearday) SIT with 365 leaves, one for each
+    day of the year. Leap days map to march 1 always, but the date tree attached
+    to march 1 in the yearday tree has an extra leaf so a proof request on a
+    leap day of a leap year will resolve.
+    This yearday tree is a partially filled binary tree whose upper bound is
+    512 leaves. The number of leaves in a yearday tree is always 365 so 512
+    is a hard max.
+
+    The bottom layer SIT is content addressable so that a correlator can't infer
+    birth age in years from its tree limbs. One leaf for each current year into
+    the future up to the max >age threshold of >=127 given the birthdate of the
+    person. Given the 128 thresholds are >=0  through >=127 there are a minimum
+    of 128 leaves in the date tree for a given yearday. Any request for a threshold
+    more that an year into the past is disallowed. And a request for >=0  >=1 etc
+    when the person is near 1 may be not responded to as a disallowed request.
+    When the issuance date is later than one year past the birth date
+    Then the date tree will have vacuous placeholder leaves.
+
+    Backyear considerations.  Because many threshold conditions measure age
+    threshold up to a year in the past, the tree alsways encodes thresholds
+    for at least one year in the past relative to the issuance date. For newborns
+    thier threshold starts >0 threshold. For those older than 1 year at issuance
+    their threshold starts at > age corresponding to issuance year -1.
+    Any request for proof for date more distance that one year in the past of
+    the date of request is an unallowed query.  Any threshold for age in past
+    of younger or other ages is resovable by subtracting or adding the delta
+    to the current age.
+    For example asking if someone was 12 three years ago on a given month day
+    is the same as asking if someone was 14, 1 year ago and 15 this year on
+    that  given month day. The use has to decide if answering that request is
+    an allowed request.
+
+    Leap Day and Leap Year considerations.
+    Someone born on February 29 in a leap year is generally considered 1 year
+    old on March 1 the next year. In the U.S. and many other places, turning
+    another year older on March 1 in non-leap years is
+    the standard rule for things like driving, voting, or age milestones.
+    (Though specific laws can vary by country or state.)
+
+    This complicates the yearday tree. There relativedelta has a parameter for
+    'nlyearday' that we can use to map back to date that will always map leap
+    days to march 1. So we always create an extra leaf in the request date tree
+    using nlyearday that maps a leap day on a leap year request to the march 1
+    leaf of the yearday tree for that request date. Obviously a proof request
+    for >=0 on the exact date of birth (i.e. not birthday)
+    actual of someone born on leap day (Feb 29) should not be responded to.
+
+    Rule for round tripping year day from tm_yday to relativedelta(nlyearday).
+    Always subtract 1 from tm_yday on days > leap day in leap year and use
+    use nlyearday to roundtrip to date.
+    For days before leap day nlyearday == yearday == tm_yday. For leap day
+    use tm_yday and nlyearday to resolve to Mar 1
+
+    In other words we map a proof request on a valid leap day (feb 29) on a leap year
+    to the march 1  leaf of the yearday tree. The yearday tree has no feb29 leaf.
+    Otherwise asking for a proof of a leap day (feb 29) on a non leap year is
+    an invalid proof request. Therefore the yearday tree only has 365 leaves
+    but the date tree attached to the mar 1 yearday leaf of the yearday tree
+    always has an extra leaf for each leap year in its 128 year span.  It could
+    have up to 33 leap days in its 128 year span. A minimum of 32  but one more
+    if the issuance date is march 1 the year after a leap year. So its span is
+    bookended by leap days. So we always had 33 leaves to that date tree attached
+    to the march 1 yearday of the yearday tree.
+
+    Spanning a leap year simply gives you a 366-day calendar
+    year instead of 365. You still turn a year older on your normal birthday date.
+    Even if you're born on Leap Day (Feb 29), you legally and practically age
+    one full year every calendar year—not once every four years.
+    In non-leap years, official records and birthdays generally roll over March 1
+    but it may be Feb 28, depending on local rules.
+
+
+
+    datetime.date object  d.timetuple().tm_yday  returns day of year
+
+    dateutil.relativedelta  yearday absolute allows roundtripping from
+    (year,month,day) to/from (year, yearday) date representations
+
+
+
+    """
+    today = date.today()  # datetime.date object
+    assert isinstance(today, datetime.date)
+    todaylds = today.isoformat() # legal date string
+    assert isinstance(todaylds, str)
+
+
+    assert calendar.isleap(2020)
+    assert calendar.isleap(2024)
+    assert not calendar.isleap(2026)
+    assert calendar.isleap(2028)
+
+
+    lds = "2026-12-01"
+
+    d = datetime.date.fromisoformat(lds)
+    assert d == datetime.date(2026, 12, 1)
+    assert d.isoformat() == lds
+    assert d.year == 2026
+    assert d.month == 12
+    assert d.day == 1
+    assert d.timetuple().tm_yday == 335
+
+    d = datetime.datetime.strptime("20261201", "%Y%m%d").date()
+    assert d == datetime.date(2026, 12, 1)
+    assert d.isoformat() == lds
+
+
+    dob = datetime.date(2012, 6, 21)  # date of birth
+    doblds = dob.isoformat()
+    assert doblds == "2012-06-21"
+
+    doi = datetime.date(2027, 1, 1)   # date of interest
+    doilds = doi.isoformat()
+    assert doilds == "2027-01-01"
+
+    assert doi > dob
+    assert dob < doi
+
+
+    deltaib = relativedelta(doi, dob)   # dateutil.relativedelta.relativedelta
+    assert deltaib.years == 14
+    assert deltaib.months == 6
+    assert deltaib.days == 11
+
+    deltabi = relativedelta(dob, doi)   # dateutil.relativedelta.relativedelta
+    assert deltabi.years == -14
+    assert deltabi.months == -6
+    assert deltabi.days == -10
+
+    assert dob == doi + deltabi
+    assert doi == dob + deltaib
+
+    delta = relativedelta(years=14, months=6, days=11)
+    assert doi == dob + delta
+
+    doi0 = dob + relativedelta(years=+13)
+    assert doi0 == date(2025, 6, 21)
+
+    dbegin = date(2026, 12, 31)  # if delta days then start day before
+    assert dbegin + relativedelta(days=335) == date(2027, 12, 1)
+
+    dbegin = date(2027, 1, 1)
+    assert dbegin + relativedelta(days=335) == date(2027, 12, 2)  # off by 1
+
+    # use yearday with first day of year to get date at day of year day
+    assert dbegin + relativedelta(yearday=335) == date(2027, 12, 1)  # yes!!
+
+    # yearday works for any date in the given year
+    dbegin = date(2027, 5, 31)
+    assert dbegin + relativedelta(yearday=335) == date(2027, 12, 1)
+
+    dbegin = date(2027, 12, 31)
+    assert dbegin + relativedelta(yearday=335) == date(2027, 12, 1)
+
+    dbegin = date(2027, 12, 1)
+    assert dbegin + relativedelta(yearday=335) == date(2027, 12, 1)
+
+    # now have to roundtrip yearday on date in leap years
+    d = date(2024, 2, 29)  # leap day
+    dyd = d.timetuple().tm_yday
+    assert dyd == 60
+    rdyd = relativedelta(yearday=dyd)
+    rdnlyd = relativedelta(nlyearday=dyd)
+
+    assert d + rdyd == d  # round trips to leap day
+    assert d + rdnlyd == date(2024, 3, 1) != d  # round trips to next day
+
+    d0 = date(2024, 3, 1)  # what about days on leap year past leap day
+    dyd0 = d0.timetuple().tm_yday
+    assert dyd0 == 61
+    rdyd0 = relativedelta(yearday=dyd0)
+    rdnlyd0 = relativedelta(nlyearday=dyd0)
+
+    #  leap day relativedelta applied to next day
+    assert d0 + rdyd == d  # round trips to leap day date
+    assert d0 + rdnlyd == date(2024, 3, 1) != d  # round trips day after leap day
+
+    assert d0 + rdyd0 == d0  # round trips to same day past leap day
+    assert d0 + rdnlyd0 == date(2024, 3, 2) != d0  # round trips to next day
+
+    # so adjust all days on leap past leap day to yd = yearday -1
+    if calendar.isleap(d0.year) and d0 > date(d0.year, 2, 29):
+        dyd0 = d0.timetuple().tm_yday - 1  # subtract 1 from year day
+    else:
+        dyd0 = d0.timetuple().tm_yday
+
+    assert dyd0 == 60
+    rdyd0 = relativedelta(yearday=dyd0)
+    rdnlyd0 = relativedelta(nlyearday=dyd0)
+
+    assert d0 + rdyd0 == d  # round trips to leap day day before day
+    assert d0 + rdnlyd0 == d0  # round trips to day
+
+    # so for leap days always use nlyearday to translate to mar 1. For days
+    # in leap year > leap day use tm_yda-1 assigned to nlyearday to get same date
+    # basically subtract one from
+
+    d1 = date(2024, 1, 1)  # date in leap year before leap day
+    dyd1 = d1.timetuple().tm_yday
+    assert dyd1 == 1
+    rdyd1 = relativedelta(yearday=dyd1)
+    rdnlyd1 = relativedelta(nlyearday=dyd1)
+
+    assert d1 + rdyd1 == d1  # round trips same day
+    assert d1 + rdnlyd1 == d1  # round trips to same day
+
+    # so can always use nlyearday for days <= leap day
+
+    assert d1 + rdyd == d  # round trips to leap day date
+    assert d1 + rdnlyd == date(2024, 3, 1) != d  # round trips to day after leap day
+
+    d2 = date(2025, 1, 1)  # date in non leap year before leap day
+    assert d2 + rdyd == date(2025, 3, 1)   # round trips to march 1 non leap year
+    assert d2 + rdnlyd == date(2025, 3, 1)  # round trips  march 1 non leap year
+
+    d3 = date(2025, 3, 1)  # date in non leap year after leap day
+    assert d3 + rdyd == date(2025, 3, 1)  # round trips to march 1 non leap year
+    assert d3 + rdnlyd == date(2025, 3, 1) # round trips to march 1 non leap year
+
+    #Rule for round tripping year day from tm_yday to relativedelta(nlyearday).
+    #Always subtract 1 from tm_yday on days > leap day in leap year and use
+    #use nlyearday to roundtrip to date.
+    #For days before leap day nlyearday == yearday == tm_yday. For leap day
+    #use tm_yday and nlyearday to resolve to Mar 1
+
+    # Create some leaves in date tree given dob is date(2012, 6, 21)
+    # first create dates and then BlindAges and then leaves
+    # threshold age 13: above 13 at threshold  date of record, proof request
+    # do it for worst case which is Mar 1  which is yearday==60 leaf of yearday
+    # tree and include extra leaves in proof request date tree for leaf 60 in
+    # yearday tree.
+
+    # threshold age 13: below 13 at threshold date of record, proof request
+    dor0 = date(2025, 3, 1)
+    assert relativedelta(dor0, dob).years < 13  # does not meets threshold
+
+
+    dor0 = date(2026, 3, 1)  # not leap year
+    assert relativedelta(dor0, dob).years >= 13  # does meets threshold
+    leapit = -1 if calendar.isleap(dor0.year) and dor0 > date(dor0.year, 2, 29) else 0
+    doryd0 = dor0.timetuple().tm_yday + leapit
+    assert doryd0 == 60
+    rydor0 = relativedelta(nlyearday=doryd0)
+    assert date(dor0.year, 1, 1) + rydor0 == dor0
+    dater0 = Dater(ld=dor0.isoformat())
+    assert dater0.date == dor0
+    assert dater0.ld == "2026-03-01"
+
+    # threshold age 13: below 13 at threshold date of record, proof request
+    dor1 = date(2025, 3, 1)  # not leap year
+    assert relativedelta(dor1, dob).years < 13  # does not meets threshold
+    leapit = -1 if calendar.isleap(dor1.year) and dor1 > date(dor1.year, 2, 29) else 0
+    doryd1 = dor1.timetuple().tm_yday + leapit
+    assert doryd1 == 60
+    rydor1 = relativedelta(nlyearday=doryd1)
+    assert date(dor1.year, 1, 1) + rydor1 == dor1
+    dater1 = Dater(ld=dor1.isoformat())
+    assert dater1.date == dor1
+    assert dater1.ld == "2025-03-01"
+
+    # threshold age 13: empty placehold at threshold date of record, proof request
+    dor2 = date(2010, 3, 1)  # not leap year
+    assert relativedelta(dor2, dob).years < 13  # does not meets threshold
+    leapit = -1 if calendar.isleap(dor0.year) and dor2 > date(dor2.year, 2, 29) else 0
+    doryd2 = dor2.timetuple().tm_yday + leapit
+    assert doryd2 == 60
+    rydor2 = relativedelta(nlyearday=doryd2)
+    assert date(dor2.year, 1, 1) + rydor2 == dor2
+    dater2 = Dater(ld=dor2.isoformat())
+    assert dater2.date == dor2
+    assert dater2.ld == "2010-03-01"
+
+    dor3 = date(2028, 3, 1)  # leap year Mar 1
+    assert relativedelta(dor3, dob).years >= 13  # does meets threshold
+    leapit = -1 if calendar.isleap(dor3.year) and dor3 > date(dor3.year, 2, 29) else 0
+    doryd3 = dor3.timetuple().tm_yday + leapit
+    assert doryd3 == 60
+    rydor3 = relativedelta(nlyearday=doryd3)
+    assert date(dor3.year, 1, 1) + rydor3 == dor3
+    dater3 = Dater(ld=dor3.isoformat())
+    assert dater3.date == dor3
+    assert dater3.ld == "2028-03-01"
+
+    dor4 = date(2028, 2, 29)  # leap year leap day Feb 29
+    assert relativedelta(dor4, dob).years >= 13  # does meets threshold
+    leapit = -1 if calendar.isleap(dor4.year) and dor4 > date(dor4.year, 2, 29) else 0
+    doryd4 = dor4.timetuple().tm_yday + leapit
+    assert doryd4 == 60
+    rydor4 = relativedelta(nlyearday=doryd4)
+    assert date(dor4.year, 1, 1) + rydor4 == date(2028, 3, 1)  # resolves to Mar 1
+    assert date(dor4.year, 1, 1) + relativedelta(yearday=doryd4) == dor4  # resolves to leap day
+    dater4 = Dater(ld=dor4.isoformat())
+    assert dater4.date == dor4
+    assert dater4.ld == "2028-02-29"
+
+
+    salt = '0ABhZ2Vyc2hhcmVkc2VjcmV0'  # shared secret blinding factor generator
+    ager = Number(num=13)
+
+    blager0 = Blager.blind(salt=salt, date=dater0.ld, age=ager.numh, met=BTStates.yea)
+    assert blager0.crew == BlindAge(tab='age',
+                                    blid='EIHYGeAl5fP48SBgVT6gXSfaxvw4IoJMLtY3rRh5KGou',
+                                    ue='aFLrZfl8jeaIQ_bNqzoQiIQVZbenNBgG1SwefSQbLyp0',
+                                    date='2026-03-01',
+                                    age='d',
+                                    met='yea')
+
+    info0 = blager0.said
+    assert info0 == 'EIHYGeAl5fP48SBgVT6gXSfaxvw4IoJMLtY3rRh5KGou'
+
+
+    blager1 = Blager.blind(salt=salt, date=dater1.ld, age=ager.numh, met=BTStates.nay)
+    assert blager1.crew == BlindAge(tab='age',
+                                    blid='EGcaYww02vbzE_K0vV5lPoof1v6_2qxRsrooZHl48xCg',
+                                    ue='aPis77DkWuXw2m-s_EYcOI2m5Ghv66GFMJVseIdmILxx',
+                                    date='2025-03-01', age='d', met='nay')
+    info1 = blager1.said
+    assert info1 == 'EGcaYww02vbzE_K0vV5lPoof1v6_2qxRsrooZHl48xCg'
+
+
+    blager2 = Blager.blind(salt=salt, date=dater2.ld, age=ager.numh, met=BTStates.empty)
+    assert blager2.crew == BlindAge(tab='age',
+                                    blid='EPmVKzOkA2JnTywyHKJOEIDkmhQ1uh_LdCOFkK1wsgvU',
+                                    ue='aMYVb__Mbo3Hnoc1GCJwJ5yINxL3yRwt-dls1K_H5mrA',
+                                    date='2010-03-01',
+                                    age='d',
+                                    met='')
+
+    info2 = blager2.said
+    assert info2 == 'EPmVKzOkA2JnTywyHKJOEIDkmhQ1uh_LdCOFkK1wsgvU'
+
+    blager3 = Blager.blind(salt=salt, date=dater3.ld, age=ager.numh, met=BTStates.yea)
+    assert blager3.crew == BlindAge(tab='age',
+                                    blid='EAfiF_Tq9Hp6FK-ahHU0QYk-KBZuBCs_hWPWc4_7UQxf',
+                                    ue='aNe3no8FsFbNrUwrPHK34tRO7KRwFHRXBt1vI3hbA8Ti',
+                                    date='2028-03-01',
+                                    age='d',
+                                    met='yea')
+
+
+    info3 = blager3.said
+    assert info3 == 'EAfiF_Tq9Hp6FK-ahHU0QYk-KBZuBCs_hWPWc4_7UQxf'
+
+
+    blager4 = Blager.blind(salt=salt, date=dater4.ld, age=ager.numh, met=BTStates.yea)
+    assert blager4.crew == BlindAge(tab='age',
+                                    blid='EAhczGAKv6jsi8-TX7oRQn51-1cRdhb6dZ6xwk_u-2y1',
+                                    ue='aFgGw7AnBWgwee8jLL0jpaiuxmUpGj3kpTIJMF-7jcIO',
+                                    date='2028-02-29',
+                                    age='d',
+                                    met='yea')
+
+
+    info4 = blager4.said
+    assert info4 == 'EAhczGAKv6jsi8-TX7oRQn51-1cRdhb6dZ6xwk_u-2y1'
+
+
+    datetuid = '0AD721sRJDzWRqOu2KRVYlpV'  # date tree tuid
+    datesiter = Siter(tuid=datetuid)  # content addressable non-hier tree
+
+    datesiter.insert(info=info0)  # makes content addressable leaf from info
+    datesiter.insert(info=info1)  # makes content addressable leaf from info
+    datesiter.insert(info=info2)  # makes content addressable leaf from info
+    datesiter.insert(info=info3)  # makes content addressable leaf from info
+    datesiter.insert(info=info4)  # makes content addressable leaf from info
+    assert datesiter.cntLeaf() == 5
+    assert datesiter.root.said.qb64 == 'EOInRt7NCMw1RsOjbGN4-fvWTZ3xMoSzGnICPNGehpXO'
+
+    datestem = datesiter.root.said.qb64
+    yeardaytuid = '0AAWrf1yuYl74kcl6WAuoiyL'  # yearday tree tuid
+    ydsiter = Siter(tuid=yeardaytuid)  # non-content addressable hier tree
+
+    # Each limb of leaf in yearday Tree is structured to be an int in range
+    # 1 to 365 of corresponding date of request
+    # in this is yearday=60 for March 1,  512 max means 9 MSbit in limb
+    #show = f"{limb:09b}"   255-9 = 246  to use the 9 MSBs
+
+    leafer60 = Noncer(num=60 << 246, code=MtrDex.Blake3_256)  # yearday 60 == March 1
+    assert leafer60.numh == 'f00000000000000000000000000000000000000000000000000000000000000'
+    assert leafer60.qb64 == 'EA8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+    assert f"{leafer60.num>>246:09b}" == '000111100'  # This is the structured limb
+
+    leaf = ydsiter.insert(leaf=leafer60, stem=datestem)
+    assert ydsiter.cntLeaf() == 1
+    assert isinstance(leaf.part, HierLeafage)
+    assert leaf.part.limb.qb64 == leafer60.qb64
+    assert leaf.part.stem.qb64 == datestem
+    ydstem = ydsiter.root.said.qb64
+    assert ydstem == 'EFlIVEnTSS9AIMg9paxoZTNeL9SyLasgnsw9GCBKFDLn'
+
+    agetuid = '0ADwgF-5GhxTBQUv9cIIhl89'  # age threshold tree tuid
+    agesiter = Siter(tuid=agetuid)  # non-content addressable hier tree
+
+    # Each limb of leaf in age threshold Tree is structured to be an int in range
+    # 0 to 127  corresponding to thresholds from >=0 to >=127. This takes 7 bits
+    #show = f"{limb:07b}"   255-7 = 248  to use the 7 MSBs
+
+    leafer13 = Noncer(num=13<<248, code=MtrDex.Blake3_256)  # threshold >=13 == 13
+    assert leafer13.numh == 'd00000000000000000000000000000000000000000000000000000000000000'
+    assert leafer13.qb64 == 'EA0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+    assert f"{leafer13.num>>248:07b}" == '0001101'  # This is the structured limb
+
+    leaf = agesiter.insert(leaf=leafer13, stem=ydstem)
+    assert agesiter.cntLeaf() == 1
+    assert isinstance(leaf.part, HierLeafage)
+    assert leaf.part.limb.qb64 == leafer13.qb64
+    assert leaf.part.stem.qb64 == ydstem
+    # anchor this in Issuers KEL to as proof of authentic age hier tree set
+    assert agesiter.root.said.qb64 == 'EN1qkM9ZW2Sth-iVmvozhmKXfVaRPY3WTzgGatwdupR1'
+
+    # hier tree set.
+    # Top is agetree with 128 leaves (shown is one for age>=13 threshold)
+    # Mid is yearday ydtree with 365 leaves (shows is one for yearday 60 March 1)
+    #    for aget threshold >=13
+    # Bottom is date proof tree which is content addressable. Shown has 5 leaves
+    #    for March 1 on 4 years (two for leap year 2028 for leap day Feb 29) which
+    #    in turn are for yearday 60 March 1 which in turn are for  age threshold
+    #    >=13
+
+    # do three proofs.
+    # For hier trees use siter.fetchLeaf method to find leaf in tree using only
+    # its limb not said and then once found use its said to get leafage from .store
+    # this leafage has stem so can use stem to get proof of full leaf in tree
+    # and also use that stem to get root of next tree in hierachy
+    # When a tree is not hierarchical, each leaf does not have stem, so can
+    # compute full leaf from limb for proving.
+
+    age13leaf = agesiter.fetchLeaf(leafer13)
+    age13stem = age13leaf.part.stem
+
+    age13proof, kind= agesiter.prove(leaf=age13leaf, stem=age13stem)
+    assert kind
+
+    assert Siter.verify(age13proof, kind=kind)
+
+    assert age13stem.qb64 == ydsiter.root.said.qb64  # we can find correct ydsiter
+
+    yday60leaf = ydsiter.fetchLeaf(leafer60)
+    yday60stem = yday60leaf.part.stem
+
+    yday60proof, kind= ydsiter.prove(leaf=yday60leaf, stem=yday60stem)
+    assert kind
+
+    assert Siter.verify(yday60proof, kind=kind)
+
+    assert yday60stem.qb64 == datesiter.root.said.qb64  # we can find correct datesiter
+
+    date0proof, kind = datesiter.prove(info=info0)  # date0 leaf includes year,yday,age
+    assert kind
+
+    assert  Siter.verify(date0proof, kind=kind)
+
+    date1proof, kind = datesiter.prove(info=info1, full=False)
+    assert kind
+
+    assert  Siter.verify(date1proof, kind=kind)
+
 
 
     """Done Test"""
@@ -8710,3 +9562,5 @@ if __name__ == "__main__":
     test_sedi_schema()
     test_sedi_acdcs()
     test_bulk_anchor_update()
+    test_age_proof_sit()
+

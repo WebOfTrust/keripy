@@ -471,6 +471,7 @@ def test_delegate_request_passes_explicit_version_to_counselor_delegate_request_
         def __init__(self, hby, version=None, kind=None):
             captured["poster_version"] = version
             captured["poster_kind"] = kind
+            self.version = version
             self.cues = deque()
 
         def send(self, **kwa):

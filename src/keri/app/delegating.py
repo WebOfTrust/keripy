@@ -14,8 +14,9 @@ from .forwarding import Poster
 from .habbing import GroupHab
 
 from ..kering import ValidationError, Version, Vrsn_1_0, Kinds, MissingEntryError, SerializeError
-from ..core import Number, Diger, Seqner, SerderKERI, NumDex, exchange
+from ..core import Number, Diger, Seqner, Serder, SerderKERI, NumDex, Parser, exchange
 from ..peer import specialExchange
+from ..peer.exchanging import serializeParsedSubstream
 
 logger = ogler.getLogger()
 
@@ -207,7 +208,7 @@ class Anchorer(doing.DoDoer):
 
                 srdr = SerderKERI(raw=evt)
                 exn, atc = delegateRequestExn(phab, delpre=delpre, evt=bytes(evt), aids=smids,
-                                              version=self.version, kind=self.kind)
+                                              version=self.postman.version, kind=self.kind)
 
                 logger.info(
                     "Sending delegation request exn for %s from %s to delegator %s", srdr.ilk, phab.pre, delpre)
@@ -289,29 +290,43 @@ class DelegateRequestHandler:
         self.hby = hby
         self.notifier = notifier
 
-    def handle(self, serder, attachments=None):
+    def handle(self, serder, attachments=None, nests=None):
         """  Do route specific processsing of delegation request messages
 
         Parameters:
             serder (Serder): Serder of the exn delegation request message
             attachments (list): list of tuples of pather, CESR SAD path attachments to the exn event
+            nests (list | None): parsed V2 nested substreams carrying the delegated event
 
         """
 
         src = serder.pre
         pay = serder.ked['a']
-        embeds = serder.ked['e']
 
         delpre = pay["delpre"]
         if delpre not in self.hby.habs:
             logger.error(f"invalid delegate request message, no local delpre for evt=: {pay}")
             return
 
+        if serder.pvrsn.major == Vrsn_1_0.major:
+            ked = serder.ked['e']["evt"]
+        else:
+            if not nests or len(nests) != 1:
+                logger.error("invalid delegate request message, expected one nested "
+                             "substream, got %s", len(nests) if nests else 0)
+                return
+            nserder = nests[0]["serder"] if isinstance(nests[0], dict) else nests[0].serder
+            if nserder.said != pay.get("evt"):
+                logger.error("invalid delegate request message, nested event said=%s "
+                             "does not match evt=%s", nserder.said, pay.get("evt"))
+                return
+            ked = nserder.ked
+
         data = dict(
             src=src,
             r='/delegate/request',
             delpre=delpre,
-            ked=embeds["evt"]
+            ked=ked
         )
         if "aids" in pay:
             data["aids"] = pay["aids"]
@@ -319,14 +334,21 @@ class DelegateRequestHandler:
         self.notifier.add(attrs=data)
 
 
-def delegateRequestExn(hab, delpre, evt, aids=None, version=None, kind=None):
+def delegateRequestExn(hab, delpre, evt, aids=None, version=None, gvrsn=None, kind=None):
     """
+    Create a /delegate/request exn. A V1 exn embeds the event in the `e` field.
+    A V2 (default) exn carries the event's SAID at `a.evt` and the signed event
+    as one nested attachment substream.
 
     Parameters:
         hab (Hab): database environment of sender
         delpre (str): qb64 AID of delegator
         evt (bytes): serialized and signed event requiring delegation approval
-        aids (list): list of multisig AIDs participating
+        aids (list | None): list of multisig AIDs participating
+        version (Versionage | None): exn protocol and framing version, defaults to Version (2.0)
+        gvrsn (Versionage | None): attachment genus version of evt, defaults to
+            the event's own genus or protocol version
+        kind (str | None): serialization kind, defaults to JSON
 
     Returns:
         tuple: ``(exn, ims)`` where ``exn`` is the delegation request exchange
@@ -343,17 +365,45 @@ def delegateRequestExn(hab, delpre, evt, aids=None, version=None, kind=None):
     if aids is not None:
         data["aids"] = aids
 
-    gvrsn = version if version is not None else Version
+    version = version if version is not None else Version
     kind = kind if kind is not None else Kinds.json
 
-    exn, _ = specialExchange(sender=hab.pre,
-                             route=DelegateRequestHandler.resource,
-                             modifiers=dict(),
-                             attributes=data,
-                             embeds=embeds,
-                             version=Vrsn_1_0,
-                             kind=kind)
-    ims = hab.endorse(serder=exn, last=False, framed=True, gvrsn=gvrsn)
-    del ims[:exn.size]
+    if version.major == Vrsn_1_0.major:
+        exn, _ = specialExchange(sender=hab.pre,
+                                 route=DelegateRequestHandler.resource,
+                                 modifiers=dict(),
+                                 attributes=data,
+                                 embeds=embeds,
+                                 version=Vrsn_1_0,
+                                 kind=kind)
+        ims = hab.endorse(serder=exn, last=False, framed=True, gvrsn=version)
+        del ims[:exn.size]
 
-    return exn, ims
+        return exn, ims
+
+    child = Serder(raw=evt)
+    childGvrsn = (gvrsn if gvrsn is not None
+                  else child.gvrsn if child.gvrsn else child.pvrsn)
+
+    # Bind the delegated event by SAID in the signed outer payload
+    data["evt"] = child.said
+
+    # Parse the signed event without processing to recover body and attachments
+    parsed = Parser(version=childGvrsn).parse(ims=bytearray(evt), framed=True,
+                                              processive=False)
+    if not parsed or len(parsed) != 1:
+        raise ValueError("Expected one delegate request payload stream")
+    nest = serializeParsedSubstream(parsed[0], gvrsn=childGvrsn)
+
+    exn = exchange(sender=hab.pre,
+                   route=DelegateRequestHandler.resource,
+                   modifiers=dict(),
+                   attributes=data,
+                   version=version,
+                   gvrsn=version,
+                   kind=kind)
+    ims = hab.endorse(serder=exn, last=False, framed=False, gvrsn=version,
+                      nests=[nest])
+    exn = SerderKERI(raw=ims)
+
+    return exn, bytearray(ims[exn.size:])

@@ -31,7 +31,7 @@ from os.path import splitext
 from setuptools import find_packages, setup
 setup(
     name='keri',
-    version='2.1.0-dev2',  # also change in src/keri/__init__.py
+    version='2.1.0-dev4',  # also change in src/keri/__init__.py
     license='Apache Software License 2.0',
     description='Key Event Receipt Infrastructure',
     long_description="KERI Decentralized Key Management Infrastructure",
@@ -70,14 +70,14 @@ setup(
     ],
     python_requires='~=3.14.0',
     install_requires=[
-                        'lmdb==2.3.0',
+                        'lmdb==3.0.0',
                         'pysodium==0.7.19',
                         'blake3==1.0.12',
                         'msgpack==1.2.4',
                         'cbor2==6.3.0',
                         'multidict==7.2.1',
                         'ordered-set==4.1.0',
-                        'hio==0.7.23',
+                        'hio==0.7.24',
                         'multicommand==1.0.0',
                         'jsonschema==4.26.0',
                         'falcon==4.4.0',
@@ -93,6 +93,7 @@ setup(
                         'sortedcontainers==2.4.0',
                         'setuptools==84.2.1',
                         'wheel==0.48.0',
+                        'python-dateutil==4.0.0',
     ],
     extras_require={
         'test': [

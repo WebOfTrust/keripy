@@ -3318,13 +3318,14 @@ class Blager(Structor):
                               used to derive ue
             salt (str|None): qb64 of 128 bit random crypto material as salt
                              used to derive ue when raw not provided
-            date (str): threshold date as legal date Dater.ls string 'YYYY-MM-DD'
-            age (str): threshold age as Number.snh which is hex str
-                        no leading zeros
-            met (str): threshold met state as 'yea' or 'nay' for True or False
-                        respectively. When empty '' then blinded ager serves
-                        as placeholder whose presenceis mean to defeat correlation
-                        based on absence or precense of a leaf at a given date age
+            date (str): threshold date as legal date, Dater.ls string 'YYYY-MM-DD'
+            age (str): threshold age as Number.snh, hex str no leading zeros
+            met (str): threshold met state as 'yea' or 'nay' or '' for True or False
+                        or empty respectively.
+                        BTStates.yea or BTStates.nay or BTStates.empty.
+                        When empty then blinded ager serves as placeholder
+                        whose presence is meant to defeat correlation
+                        based on absence or presense of a leaf at a given date.
             tier (str|None): used to generate uuid
             slow (bool): True means use Argon2 slow hash derivation at tier
                          False means use Blake3 KDF mode
