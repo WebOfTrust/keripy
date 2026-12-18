@@ -2291,10 +2291,10 @@ IarSchema = \
 
 
 # Bulk Issuance Authorization Schema
-BulkIssueAuthSchemaSaid = 'EAbTMvQPRxl_mUfkAcdBBYEQVopPCwxNVaF2vEtN2LgM'
+BulkIssueAuthSchemaSaid = 'EFcC48RyJKClqRrjRaIX3kiBTcmQOM0e2JiFoxv2EuJ2'
 BulkIssueAuthSchema = \
 {
-  '$id': 'EAbTMvQPRxl_mUfkAcdBBYEQVopPCwxNVaF2vEtN2LgM',
+  '$id': 'EFcC48RyJKClqRrjRaIX3kiBTcmQOM0e2JiFoxv2EuJ2',
   '$schema': 'https://json-schema.org/draft/2020-12/schema',
   'title': 'SEDI Bulk Issuance Authorization Schema',
   'description': 'SEDI Bulk Issuance Citizen to State Authorization JSON Schema for acm ACDC.',
@@ -2348,6 +2348,12 @@ BulkIssueAuthSchema = \
             'aids':
             {
                 'description': 'List of Bulk Issuee AIDs as qb64',
+                'type': 'array',
+                'items': {'type': 'string'}
+            },
+            'prds':
+            {
+                'description': 'List of Bulk Issuee Presentation Registry IDs as qb64',
                 'type': 'array',
                 'items': {'type': 'string'}
             },
@@ -4743,6 +4749,12 @@ def test_sedi_schema():
                     'type': 'array',
                     'items': {'type': 'string'}
                 },
+                'prds':
+                {
+                    'description': 'List of Bulk Issuee Presentation Registry IDs as qb64',
+                    'type': 'array',
+                    'items': {'type': 'string'}
+                },
                 'issued':{'description': 'Issued Datetime Value as RFC-3339/ISO-8601', 'type': 'string'},
                 'expires': { 'description': 'Expiration Datetime Value as RFC-3339/ISO-8601', 'type': 'string'},
               },
@@ -4810,7 +4822,7 @@ def test_sedi_schema():
     mapper = Mapper(mad=bulkIssueAuthSchemaMad, makify=True, strict=False, saids={"$id": 'E',},
                     saidive=True, kind=kind)
     bulkIssueAuthSaid = mapper.said
-    assert bulkIssueAuthSaid =='EAbTMvQPRxl_mUfkAcdBBYEQVopPCwxNVaF2vEtN2LgM'
+    assert bulkIssueAuthSaid == 'EFcC48RyJKClqRrjRaIX3kiBTcmQOM0e2JiFoxv2EuJ2'
     SchemaValidator.check_schema(schema=mapper.mad)  # raises error if invalid format
     assert bulkIssueAuthSaid == BulkIssueAuthSchemaSaid
     assert mapper.mad == BulkIssueAuthSchema
@@ -5362,6 +5374,17 @@ def test_sedi_acdcs():
     assert salter.qb64 =='0ABzdWVhZ2VudHNlZGlzYWx0'  # CESR encoded
     sueUes = [ Noncer(raw=salter.stretch(size=16, path=f'{i:x}', temp=True)).qb64
                                                              for i in range(16)]
+
+    #create presentation registries for Guy
+    salt = b'suepresntregsalt'  # base salt for presentation registries
+    salter = Salter(raw=salt)
+    suePreRegUes = [ Noncer(raw=salter.stretch(size=16, path=f'{i:x}', temp=True)).qb64
+                                                             for i in range(2)]
+    suePreRegSerders= [regcept(israid=sue, uuid=ue, stamp=stamp) for ue in suePreRegUes]
+    suePreRids = [rss.said for rss in suePreRegSerders]
+    assert suePreRids == ['EO-IrCJvN9ItfxfScdTRZ-4WSkWRJsrfkG-L0XcCFzix',
+                          'EOXQCw0gTFlWbHlNRyn_TywyUBAIMr6bIMewQlk3ZCJo']
+
     # Sues agent SEDI attribution section
     sueAgentAttBareMad = \
     {
@@ -8368,12 +8391,17 @@ def test_sedi_acdcs():
         "d": "",
         "u": guyUes[53],
         "i": sue,
-        "rd": guyPreRids[0],
+        "rd": suePreRids[0],
         "index": '0',
         "aids":
         [
             'EIf-ENw7PrM52w4H-S7NGU2qVIfraXVIlV9hEAaMHg7W',
             'EAdHxtdjCQUM-TVO8CgJAKb8ykXsFe4u9epTUQFCL7Yd'
+        ],
+        "prds":
+        [
+            guyPreRids[0],
+            guyPreRids[1]
         ],
         "issued": '2026-10-24T09:30:00.000000+00:00',
         "expires": '2026-10-31T22:00:00.000000+00:00',
@@ -8384,19 +8412,24 @@ def test_sedi_acdcs():
     guyBulkIssueAuthzAttMad = compactor.partials[('',)].mad
     assert guyBulkIssueAuthzAttMad['i'] == sue
     guyBulkIssueAuthzAttMadSaid = compactor.said
-    assert guyBulkIssueAuthzAttMadSaid == 'EDmX21Wlc9WufBlIPyqMcorrxvsDAHAwghUdLLmZqgWn'
+    assert guyBulkIssueAuthzAttMadSaid == 'EG06TzUdrIfOtf1vWD8f-eelqN4q78SctljQMh_wPtaU'
 
     assert guyBulkIssueAuthzAttMad == \
     {
         "d": guyBulkIssueAuthzAttMadSaid,
         "u":guyUes[53],
         "i": sue,
-        "rd": guyPreRids[0],
+        "rd": suePreRids[0],
         'index': '0',
         'aids':
         [
             'EIf-ENw7PrM52w4H-S7NGU2qVIfraXVIlV9hEAaMHg7W',
             'EAdHxtdjCQUM-TVO8CgJAKb8ykXsFe4u9epTUQFCL7Yd'
+        ],
+        "prds":
+        [
+            guyPreRids[0],
+            guyPreRids[1]
         ],
         'issued': '2026-10-24T09:30:00.000000+00:00',
         'expires': '2026-10-31T22:00:00.000000+00:00'
@@ -8447,8 +8480,8 @@ def test_sedi_acdcs():
     bulkIssueAuthValidator.validate(guySerderBulkIssueAuthz.sad)  # raises error if invalid
 
     guyBulkIssueAuthzSaid = guySerderBulkIssueAuthz.said
-    assert guyBulkIssueAuthzSaid == 'EB_uXfYB8yyG34PtW2IL9NoALnZY9bqRkdK34dMXsXNM'
-    assert guySerderBulkIssueAuthz.verstr == 'ACDCCAACAAJSONAAQC.'
+    assert guyBulkIssueAuthzSaid == 'EI2XO-tbxXe-Mn_3T_RzQ3NSRaQEQT02_Fx9U2t2XbK5'
+    assert guySerderBulkIssueAuthz.verstr == 'ACDCCAACAAJSONAARp.'
     assert guySerderBulkIssueAuthz.israid == guy
     assert guySerderBulkIssueAuthz.regid == guyRids[1]
     assert guySerderBulkIssueAuthz.iseaid == sue
