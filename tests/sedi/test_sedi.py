@@ -8700,7 +8700,7 @@ def test_bulk_anchor_update():
     # Privacy preserving reply msg. The SIT root is only disclosed in attached BAB
     data = dict(rd=regid, d=masterBup1.said, sn=masterBup1.snh, tuid=tuid)
     masterCreate = reply(pre=sue,
-                        route="/sedi/bulk/create",
+                        route="/acdc/bulk/create",
                         data=data,
                         stamp=stamp1,
                         kind=Kinds.json)
@@ -8708,10 +8708,10 @@ def test_bulk_anchor_update():
     {
         'v': 'KERICAACAAJSONAAFj.',
         't': 'rpy',
-        'd': 'EJaoxMCI5uKIivAxW6aHKD9FysTP48zIFLnSfvIh-QGl',
+        'd': 'EDo21byDF4CJbwuz4tYSwuyh5wUf9ESVH4RmbTDowj67',
         'i': 'EKBCU6u_xObNhFc9uuz1VdntNt99xmB2fA5qz7Li-Sl-',
         'dt': '2026-09-01T09:00:00.000000+00:00',
-        'r': '/sedi/bulk/create',
+        'r': '/acdc/bulk/create',
         'a':
         {
             'rd': 'EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZflTn',
@@ -8725,9 +8725,9 @@ def test_bulk_anchor_update():
     tabs = [structor.crew for structor in structors]
 
     msg = messagize(masterCreate, bonds=bonds, tabs=tabs)  # need signatures
-    assert msg == (b'{"v":"KERICAACAAJSONAAFj.","t":"rpy","d":"EJaoxMCI5uKIivAxW6aHKD'
-          b'9FysTP48zIFLnSfvIh-QGl","i":"EKBCU6u_xObNhFc9uuz1VdntNt99xmB2fA5'
-          b'qz7Li-Sl-","dt":"2026-09-01T09:00:00.000000+00:00","r":"/sedi/bu'
+    assert msg == (b'{"v":"KERICAACAAJSONAAFj.","t":"rpy","d":"EDo21byDF4CJbwuz4tYSwu'
+          b'yh5wUf9ESVH4RmbTDowj67","i":"EKBCU6u_xObNhFc9uuz1VdntNt99xmB2fA5'
+          b'qz7Li-Sl-","dt":"2026-09-01T09:00:00.000000+00:00","r":"/acdc/bu'
           b'lk/create","a":{"rd":"EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZfl'
           b'Tn","d":"EIbQmLkK_n7aWSQn4rGsVNebjO50VOROzOokU-9AEcAs","sn":"1",'
           b'"tuid":"0AAdJ2yhwLRbvuCM9pp4cbd7"}}-CHE-SAMMAABEIbQmLkK_n7aWSQn4'
@@ -9023,7 +9023,7 @@ def test_bulk_anchor_update():
                 tuid=tuid)
 
     masterUpdate = reply(pre=sue,
-                         route="/sedi/bulk/create",
+                         route="/acdc/bulk/create",
                          data=data,
                          stamp=stamp3,
                          kind=Kinds.json)
@@ -9031,10 +9031,10 @@ def test_bulk_anchor_update():
     {
         'v': 'KERICAACAAJSONAAFj.',
         't': 'rpy',
-        'd': 'EMXl2-4EW8E4eF6IAuKvP9HqrOKvzRlPFM2iW4OlbLzY',
+        'd': 'EPpDp9qKZnZd4Mcaaa4gnlApOiROhYhCKbFRYj9FIP2f',
         'i': 'EKBCU6u_xObNhFc9uuz1VdntNt99xmB2fA5qz7Li-Sl-',
         'dt': '2026-09-02T10:00:00.000000+00:00',
-        'r': '/sedi/bulk/create',
+        'r': '/acdc/bulk/create',
         'a':
         {
             'rd': 'EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZflTn',
@@ -9049,9 +9049,9 @@ def test_bulk_anchor_update():
     tabs = [structor.crew for structor in structors]
 
     msg = messagize(masterUpdate, bonds=bonds, tabs=tabs)  # need signatures
-    assert msg == (b'{"v":"KERICAACAAJSONAAFj.","t":"rpy","d":"EMXl2-4EW8E4eF6IAuKvP9'
-          b'HqrOKvzRlPFM2iW4OlbLzY","i":"EKBCU6u_xObNhFc9uuz1VdntNt99xmB2fA5'
-          b'qz7Li-Sl-","dt":"2026-09-02T10:00:00.000000+00:00","r":"/sedi/bu'
+    assert msg == (b'{"v":"KERICAACAAJSONAAFj.","t":"rpy","d":"EPpDp9qKZnZd4Mcaaa4gnl'
+          b'ApOiROhYhCKbFRYj9FIP2f","i":"EKBCU6u_xObNhFc9uuz1VdntNt99xmB2fA5'
+          b'qz7Li-Sl-","dt":"2026-09-02T10:00:00.000000+00:00","r":"/acdc/bu'
           b'lk/create","a":{"rd":"EDOfxmEeOsWdi5ZQyuy98W4s15vmV1RWVFuqm4GZfl'
           b'Tn","d":"EGZy-UDOV-PGU-Qn3XqZ1Y6d8BKkwV6NUIU8-1HObG1m","sn":"2",'
           b'"tuid":"0AAdJ2yhwLRbvuCM9pp4cbd7"}}-CHQ-SAMMAACEGZy-UDOV-PGU-Qn3'

@@ -1,15 +1,20 @@
 # -*- encoding: utf-8 -*-
 """tests.acdc.test_registraring module"""
 
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
 from keri import Vrsn_2_0
-from keri.acdc import Registry, Regery, Registrar, acdcmap, blindate as regbup, regcept
+from keri.acdc import (Registry, Regery, Registrar, acdcmap,
+                       blindate as regbup, regcept, regeventing)
+from keri.acdc.regbasing import RegBaser
 from keri.app import openHby
-from keri.core import Blinder, Diger, Number, SerderACDC
-from keri.kering import ConfigurationError, ValidationError
+from keri.core import Blinder, BoundState, Diger, Noncer, Number, Parser, SerderACDC
+from keri.kering import (ConfigurationError, MissingAnchorError,
+                         MisregistryError, ValidationError)
+from keri.sit import Siter
 
 
 def _anchor(hab, registry, serder):
@@ -26,6 +31,461 @@ def _anchor(hab, registry, serder):
 
     # Return the original registry event for test setup
     return serder
+
+
+def test_bulk_issues_independent_credentials_one_at_a_time():
+    """Each issued copy gets its own master SIT update and verifier check."""
+    with (openHby(name="bulk-sequential-issuer", version=Vrsn_2_0) as issuerHby,
+          openHby(name="bulk-sequential-holder", version=Vrsn_2_0) as holderHby,
+          openHby(name="bulk-sequential-verifier", version=Vrsn_2_0) as verifierHby):
+
+        # 1 Issuer, 3 holder AIDs, 1 verifier
+        issuer = issuerHby.makeHab(name="issuer")
+        holderAids = (holderHby.makeHab(name="holder-a"),
+                      holderHby.makeHab(name="holder-b"),
+                      holderHby.makeHab(name="holder-c"))
+        issuerRgy = Regery(hby=issuerHby, name=issuerHby.name, temp=True)
+        verifierRgy = Regery(hby=verifierHby, name=verifierHby.name, temp=True)
+        try:
+
+            # Create the Issuer's master registry
+            registrar = Registrar(issuerRgy)
+            master = registrar.makeRegistry("master", issuer.pre)
+            _anchor(issuer, master, issuerRgy.store.event(master.regk))
+
+            # Create 3 independent registries, and acdc for each holder
+            copies = []
+            for index, holder in enumerate(holderAids):
+                child = registrar.makeRegistry(f"copy-{index}", issuer.pre)
+                rip = issuerRgy.store.event(child.regk)
+                acdc = acdcmap(israid=issuer.pre, regid=rip.said,
+                               attribute=dict(d="", role=f"copy-{index}"),
+                               iseaid=holder.pre)
+                copies.append((child, rip, acdc))
+
+            # Set up the SIT tree with those registries
+            creation = registrar.stageBulk(master, [rip for _, rip, _ in copies])
+            issuer.interact(data=[creation.seal])
+            registrar.finalizeBulk(creation)
+
+            # Verifier ingests the issuer KEL and the first bulk batch.
+            verifierHby.psr.parse(ims=bytearray(issuer.replay()))
+            verifierRgy.ingestSitBatch(registrar.publishedBatches(master)[0])
+
+            # Assert 3 registries were created
+            assert [verifierRgy.store.headEvent(rip.said).sn for _, rip, _ in copies] == [
+                0, 0, 0]
+
+            firstReg, firstRip, firstAcdc = copies[0]
+            secondReg, secondRip, secondAcdc = copies[1]
+            thirdReg, thirdRip, thirdAcdc = copies[2]
+
+            # Issue the first copy in its own master batch.
+            firstBlinder, firstEvent = registrar.issue(firstReg, firstAcdc)
+            firstBatch = registrar.stageBulk(master, [firstEvent])
+            issuer.interact(data=[firstBatch.seal])
+            registrar.finalizeBulk(firstBatch)
+
+            # Verifier ingests issuer KEL
+            verifierHby.psr.parse(ims=bytearray(issuer.replay()))
+
+            # Retrieved the published batch
+            published = registrar.publishedBatches(master)
+            assert published[1].children == (firstEvent,)
+            assert published[1].event.sn == 2   # Rip -> First event
+
+            # Verifier ingest the bulk update
+            verifierRgy.ingestSitBatch(published[1])
+
+            # Run validation
+            record = regeventing.vetBinds(
+                firstRip, [firstEvent], db=verifierHby.db,
+                blinders=[firstBlinder], target=firstAcdc.said,
+                controller=issuer.pre, acdc=firstAcdc,
+                sitProofs=verifierRgy.sitProofs)
+
+            assert record.state == "issued"
+            assert record.acdc == firstAcdc.said
+            assert record.sn == 1
+            assert (verifierRgy.store.headEvent(firstRip.said).sn,
+                    verifierRgy.store.headEvent(secondRip.said).sn,
+                    verifierRgy.store.headEvent(thirdRip.said).sn) == (1, 0, 0)
+
+            # Issue the second copy
+            secondBlinder, secondEvent = registrar.issue(secondReg, secondAcdc)
+            secondBatch = registrar.stageBulk(master, [secondEvent])
+            issuer.interact(data=[secondBatch.seal])
+            registrar.finalizeBulk(secondBatch)
+
+            verifierHby.psr.parse(ims=bytearray(issuer.replay()))
+            published = registrar.publishedBatches(master)
+            assert published[2].children == (secondEvent,)
+            assert published[2].event.sn == 3
+
+            verifierRgy.ingestSitBatch(published[2])
+
+            record = regeventing.vetBinds(
+                secondRip, [secondEvent], db=verifierHby.db,
+                blinders=[secondBlinder], target=secondAcdc.said,
+                controller=issuer.pre, acdc=secondAcdc,
+                sitProofs=verifierRgy.sitProofs)
+            assert record.state == "issued"
+            assert record.acdc == secondAcdc.said
+            assert record.sn == 1
+            assert (verifierRgy.store.headEvent(firstRip.said).sn,
+                    verifierRgy.store.headEvent(secondRip.said).sn,
+                    verifierRgy.store.headEvent(thirdRip.said).sn) == (1, 1, 0)
+
+            # Issue the last copy
+            thirdBlinder, thirdEvent = registrar.issue(thirdReg, thirdAcdc)
+            thirdBatch = registrar.stageBulk(master, [thirdEvent])
+            issuer.interact(data=[thirdBatch.seal])
+            registrar.finalizeBulk(thirdBatch)
+
+            verifierHby.psr.parse(ims=bytearray(issuer.replay()))
+            published = registrar.publishedBatches(master)
+            assert published[3].children == (thirdEvent,)
+            assert published[3].event.sn == 4
+
+            verifierRgy.ingestSitBatch(published[3])
+
+            record = regeventing.vetBinds(
+                thirdRip, [thirdEvent], db=verifierHby.db,
+                blinders=[thirdBlinder], target=thirdAcdc.said,
+                controller=issuer.pre, acdc=thirdAcdc,
+                sitProofs=verifierRgy.sitProofs)
+            assert record.state == "issued"
+            assert record.acdc == thirdAcdc.said
+            assert record.sn == 1
+            assert (verifierRgy.store.headEvent(firstRip.said).sn,
+                    verifierRgy.store.headEvent(secondRip.said).sn,
+                    verifierRgy.store.headEvent(thirdRip.said).sn) == (1, 1, 1)
+        finally:
+            verifierRgy.close()
+            issuerRgy.close()
+
+
+def test_bulk_registrar_publishes_only_finalized_events():
+    """Published reads hide staged TELs until the master batch is final."""
+    with openHby(name="bulk-registrar-publication", version=Vrsn_2_0) as hby:
+        hab = hby.makeHab(name="issuer")
+        rgy = Regery(hby=hby, name=hby.name, temp=True)
+        try:
+            registrar = Registrar(rgy)
+
+            # Anchor the master registry
+            masterReg = registrar.makeRegistry("master", hab.pre)
+            master = rgy.store.event(masterReg.regk)
+            _anchor(hab, masterReg, master)
+
+            # makeRegistry ingests each child rip, but leaves it unpublished.
+            firstReg = registrar.makeRegistry("first", hab.pre)
+            secondReg = registrar.makeRegistry("second", hab.pre)
+            first, firstPublished = registrar.privateHead(masterReg, firstReg)
+            second, secondPublished = registrar.privateHead(masterReg, secondReg)
+
+            assert first.said == firstReg.regk and firstPublished is False
+            assert second.said == secondReg.regk and secondPublished is False
+            assert registrar.publishedTel(masterReg, firstReg) == ()
+            assert registrar.publishedTel(masterReg, secondReg) == ()
+
+            # Reject duplicate leaves, then stage both child inceptions.
+            with pytest.raises(ValidationError, match="inception is already accepted"):
+                registrar.stageBulk(masterReg, [first, first])
+            batch = registrar.stageBulk(
+                masterReg, [first, second], tuid=Noncer(raw=b"bulk-registrar-1"))
+
+            # No TEL heads are published until the master batch is finished
+            assert registrar.publishedBulk(masterReg, batch.event.said) is None
+            assert registrar.publishedBatches(masterReg) == ()
+            assert registrar.bulkStatus(masterReg, batch.event.said).phase == "awaiting-anchor"
+            with pytest.raises(ConfigurationError, match="pending batch"):
+                registrar.stageBulk(masterReg, [first, second])
+            with pytest.raises(MissingAnchorError):
+                registrar.finalizeBulk(batch)
+            assert registrar.publishedTel(masterReg, masterReg) == ()
+
+            # The KEL seal commit the master before the batch is public.
+            hab.interact(data=[batch.seal])
+            masterReg.processEscrows()
+            assert registrar.bulkStatus(masterReg, batch.event.said).phase == "anchored"
+            assert rgy.store.headEvent(master.said).said == batch.event.said
+            assert registrar.publishedTel(masterReg, firstReg) == ()
+            assert registrar.publishedTel(masterReg, masterReg) == ()
+
+            # Finalization releases the signed batch and both child TELs.
+            response, stream = registrar.finalizeBulk(batch)
+            parsed = Parser(version=Vrsn_2_0).parse(
+                ims=bytearray(stream), framed=False, processive=False)[0]
+            assert parsed.serder.said == response.said
+            assert len(parsed.tabs) == 1
+            assert [tab.info.qb64 for tab in parsed.tabs[0][1:]] == [first.said, second.said]
+            assert registrar.publishedBulk(masterReg, batch.event.said) == bytes(stream)
+            assert registrar.bulkStatus(masterReg, batch.event.said).phase == "published"
+            assert registrar.publishedBatches(masterReg)[0].children == (first, second)
+            assert [event.said for event in registrar.publishedTel(masterReg, masterReg)] == [
+                master.said, batch.event.said]
+            assert [event.said for event in registrar.publishedTel(masterReg, firstReg)] == [first.said]
+            assert [event.said for event in registrar.publishedTel(masterReg, secondReg)] == [second.said]
+            assert rgy.store.anchor(first.said) is None
+            assert rgy.store.anchor(second.said) is None
+            private, published = registrar.privateHead(masterReg, firstReg)
+            assert private.said == first.said and published is True
+
+            # Create two issuance events for the next batch.
+            firstAcdc = acdcmap(israid=hab.pre, regid=first.said,
+                                attribute=dict(d="", role="first"), iseaid=hab.pre)
+            secondAcdc = acdcmap(israid=hab.pre, regid=second.said,
+                                 attribute=dict(d="", role="second"), iseaid=hab.pre)
+            _, firstIssue = registrar.issue(firstReg, firstAcdc)
+            _, secondIssue = registrar.issue(secondReg, secondAcdc)
+            oldRoot = rgy._bulkStates[master.said].tree.root.said.qb64
+
+            # Staging advances only the pending SIT; the committed root stays put.
+            update = registrar.stageBulk(masterReg, [firstIssue, secondIssue])
+            assert update.mainRoot != batch.mainRoot
+            assert rgy._bulkStates[master.said].tree.root.said.qb64 == oldRoot
+            assert rgy._bulkPending[master.said][1].root.said.qb64 == update.mainRoot
+            assert rgy._bulkPending[master.said][1].cntLeaf() == 4
+            assert rgy._bulkStates[master.said].tree.getNode(
+                Diger(qb64=update.mainRoot)) is None
+            assert rgy._bulkStates[master.said].head == batch.event.said
+            assert registrar.publishedBulk(masterReg, batch.event.said) == bytes(stream)
+            assert registrar.publishedBulk(masterReg, update.event.said) is None
+            assert [item.event.said for item in registrar.publishedBatches(masterReg)] == [
+                batch.event.said]
+
+            # Issuer can still read the private head of the first child TEL
+            private, published = registrar.privateHead(masterReg, firstReg)
+            assert private.said == firstIssue.said and published is False
+
+            # publishedTel still returns only the first child TEL not the issued updates
+            assert [event.said for event in registrar.publishedTel(masterReg, firstReg)] == [first.said]
+
+            # The second batch becomes public only after finalization.
+            hab.interact(data=[update.seal])
+            masterReg.processEscrows()
+            assert [event.said for event in registrar.publishedTel(masterReg, masterReg)] == [
+                master.said, batch.event.said]
+            registrar.finalizeBulk(update)
+            publishedBatches = registrar.publishedBatches(masterReg)
+            assert [item.event.said for item in publishedBatches] == [
+                batch.event.said, update.event.said]
+            assert registrar.publishedBatches(masterReg, afterMasterSn=1) == (publishedBatches[1],)
+            assert registrar.publishedBatches(masterReg, afterMasterSn=2) == ()
+            assert [event.said for event in registrar.publishedTel(masterReg, firstReg)] == [
+                first.said, firstIssue.said]
+            assert [event.said for event in registrar.publishedTel(masterReg, secondReg, sn=1)] == [
+                secondIssue.said]
+            assert rgy.store.anchor(firstIssue.said) is None
+            assert rgy.store.anchor(secondIssue.said) is None
+
+            # Issuer can still read the private head of the first child TEL
+            private, published = registrar.privateHead(masterReg, firstReg)
+            assert private.said == firstIssue.said and published is True
+
+            # The master proof binds the cumulative SIT root.
+            assert update.blinder.clan is BoundState
+            assert update.blinder.bd == update.mainRoot
+            assert rgy._bulkStates[master.said].tree.root.said.qb64 == update.mainRoot
+
+            # An independent observer verifies both batches from published data.
+            with openHby(name="bulk-registrar-observer", version=Vrsn_2_0) as observer:
+                observer.makeHab(name="observer")
+                with pytest.raises(MissingAnchorError):
+                    regeventing.ingestSitBatch(publishedBatches[0], db=observer.db)
+                observer.psr.parse(ims=bytearray(hab.replay()))
+                initial = regeventing.ingestSitBatch(publishedBatches[0], db=observer.db)
+                assert initial.mainRoot == batch.mainRoot
+                oldProof, kind = initial.tree.prove(
+                    info=Noncer(nonce=first.said), full=False)
+                assert kind is True
+                with pytest.raises(ValidationError, match="previous SIT frontier"):
+                    regeventing.ingestSitBatch(
+                        publishedBatches[1], db=observer.db,
+                        previous=replace(initial, mainRoot=first.said))
+                assert initial.tree.root.said.qb64 == batch.mainRoot
+                current = regeventing.ingestSitBatch(
+                    publishedBatches[1], db=observer.db, previous=initial)
+                assert current is initial
+                assert current.mainRoot == update.mainRoot
+                assert {regid: head.said for regid, (_, head) in current.registries.items()} == {
+                    first.said: firstIssue.said, second.said: secondIssue.said}
+
+                # A verifier checks one inclusion branch using its own KEL.
+                with openHby(name="bulk-sit-proof-verifier", version=Vrsn_2_0) as verifier:
+                    verifier.makeHab(name="verifier")
+                    proof, kind = current.tree.prove(
+                        info=Noncer(nonce=firstIssue.said), full=False)
+                    assert kind is True
+                    with pytest.raises(MissingAnchorError):
+                        regeventing.vetSitProof(
+                            firstIssue, proof, master=master,
+                            updates=(batch.event, update.event),
+                            blinder=update.blinder, db=verifier.db)
+                    verifier.psr.parse(ims=bytearray(hab.replay()))
+                    with pytest.raises(MissingAnchorError):
+                        regeventing.vetAnchor(firstIssue, db=verifier.db,
+                                              issuer=hab.pre)
+                    assert regeventing.vetSitProof(
+                        firstIssue, proof, master=master,
+                        updates=(batch.event, update.event),
+                        blinder=update.blinder, db=verifier.db) is True
+                    assert regeventing.vetSitProof(
+                        first, oldProof, master=master,
+                        updates=(batch.event,),
+                        blinder=batch.blinder, db=verifier.db) is True
+                    with pytest.raises(ValidationError, match="authenticated root"):
+                        regeventing.vetSitProof(
+                            first, oldProof, master=master,
+                            updates=(batch.event, update.event),
+                            blinder=update.blinder, db=verifier.db)
+                    with pytest.raises(ValidationError, match="child event"):
+                        regeventing.vetSitProof(
+                            secondIssue, proof, master=master,
+                            updates=(batch.event, update.event),
+                            blinder=update.blinder, db=verifier.db)
+                with pytest.raises(ValidationError, match="SIT leaves"):
+                    regeventing.ingestSitBatch(
+                        replace(publishedBatches[0], children=(second, first)),
+                        db=observer.db)
+                with pytest.raises(ValidationError, match="first SIT batch"):
+                    regeventing.ingestSitBatch(publishedBatches[1], db=observer.db)
+        finally:
+            rgy.close()
+
+
+def test_bulk_child_updates_stay_with_their_inception_master():
+    """A child TEL can only advance through the master that published its rip."""
+    with (openHby(name="bulk-master-owner-issuer", version=Vrsn_2_0) as issuerHby,
+          openHby(name="bulk-master-owner-observer", version=Vrsn_2_0) as observerHby):
+        issuer = issuerHby.makeHab(name="issuer")
+        observerHby.makeHab(name="observer")
+        issuerRgy = Regery(hby=issuerHby, name=issuerHby.name, temp=True)
+        observerRgy = Regery(hby=observerHby, name=observerHby.name, temp=True)
+        try:
+            registrar = Registrar(issuerRgy)
+            firstMaster = registrar.makeRegistry("first-master", issuer.pre)
+            secondMaster = registrar.makeRegistry("second-master", issuer.pre)
+            _anchor(issuer, firstMaster, issuerRgy.store.event(firstMaster.regk))
+            _anchor(issuer, secondMaster, issuerRgy.store.event(secondMaster.regk))
+
+            child = registrar.makeRegistry("child", issuer.pre)
+            childRip = issuerRgy.store.event(child.regk)
+            creation = registrar.stageBulk(firstMaster, [childRip])
+
+            # A pending child inception cannot be staged under another master.
+            with pytest.raises(ValidationError, match="pending under another master"):
+                registrar.stageBulk(secondMaster, [childRip])
+
+            issuer.interact(data=[creation.seal])
+            registrar.finalizeBulk(creation)
+
+            # A second master cannot reuse the committed tree's storage keys.
+            otherChild = registrar.makeRegistry("other-child", issuer.pre)
+            otherRip = issuerRgy.store.event(otherChild.regk)
+            with pytest.raises(ConfigurationError, match="share a SIT tree identifier"):
+                registrar.stageBulk(secondMaster, [otherRip], tuid=creation.tuid)
+
+            acdc = acdcmap(israid=issuer.pre, regid=childRip.said,
+                           attribute=dict(d="", role="holder"), iseaid=issuer.pre)
+            _, issued = registrar.issue(child, acdc)
+
+            # The other master cannot publish an update to this child TEL.
+            with pytest.raises(ValidationError, match="no inception in this master SIT"):
+                registrar.stageBulk(secondMaster, [issued])
+            assert registrar.publishedBatches(secondMaster) == ()
+
+            # The original master can publish it, and an observer can ingest it.
+            update = registrar.stageBulk(firstMaster, [issued])
+            issuer.interact(data=[update.seal])
+            registrar.finalizeBulk(update)
+            observerHby.psr.parse(ims=bytearray(issuer.replay()))
+            observerRgy.ingestSitBatch(registrar.publishedBatches(firstMaster)[0])
+            observerRgy.ingestSitBatch(registrar.publishedBatches(firstMaster)[1])
+            assert observerRgy.store.headEvent(child.regk).said == issued.said
+
+            # A directly anchored child update cannot become a hidden predecessor
+            # of the SIT tree
+            _, direct = registrar.issue(child, acdc, state="revoked")
+            _anchor(issuer, child, direct)
+            _, later = registrar.vacate(child)
+            mainRoot = issuerRgy._bulkStates[firstMaster.regk].tree.root.said.qb64
+            with pytest.raises(ConfigurationError, match="outside its master SIT"):
+                registrar.stageBulk(firstMaster, [later])
+            assert issuerRgy._bulkStates[firstMaster.regk].tree.root.said.qb64 == mainRoot
+            assert firstMaster.regk not in issuerRgy._bulkPending
+        finally:
+            observerRgy.close()
+            issuerRgy.close()
+
+
+def test_sit_proof_rejects_created_master_update_after_inception():
+    """A child proof cannot treat a later master update as tree creation."""
+    with openHby(name="bulk-invalid-master-state", version=Vrsn_2_0) as hby:
+        issuer = hby.makeHab(name="issuer")
+        rgy = Regery(hby=hby, name=hby.name, temp=True)
+        try:
+            registrar = Registrar(rgy)
+            master = registrar.makeRegistry("master", issuer.pre)
+            masterRip = rgy.store.event(master.regk)
+            _anchor(issuer, master, masterRip)
+            child = registrar.makeRegistry("child", issuer.pre)
+            childRip = rgy.store.event(child.regk)
+            creation = registrar.stageBulk(master, [childRip])
+            issuer.interact(data=[creation.seal])
+            registrar.finalizeBulk(creation)
+
+            acdc = acdcmap(israid=issuer.pre, regid=child.regk,
+                           attribute=dict(d="", role="holder"), iseaid=issuer.pre)
+            _, issued = registrar.issue(child, acdc)
+            tree = Siter(tuid=creation.tuid)
+            tree.insert(info=Noncer(nonce=issued.said))
+            path, included = tree.prove(info=Noncer(nonce=issued.said), full=False)
+            assert included is True
+
+            # The second master event is KEL anchored, but repeats "created".
+            blinder, invalid = master._eventer._blind(
+                target=tree.root.said.qb64, state="created")
+            issuer.interact(data=[dict(i=master.regk, s=invalid.sad["n"],
+                                       d=invalid.said)])
+            with pytest.raises(ValidationError, match="master disclosure is not a SIT root update"):
+                regeventing.vetSitProof(
+                    issued, path, master=masterRip,
+                    updates=(creation.event, invalid), blinder=blinder, db=hby.db)
+        finally:
+            rgy.close()
+
+
+def test_bulk_finality_waits_for_master_witnesses(monkeypatch):
+    """No child TEL may commit before the master KEL seal is final."""
+    with openHby(name="bulk-witness-finality", version=Vrsn_2_0) as hby:
+        hab = hby.makeHab(name="issuer")
+        rgy = Regery(hby=hby, name=hby.name, temp=True)
+        try:
+            registrar = Registrar(rgy)
+            masterReg = registrar.makeRegistry("master", hab.pre)
+            master = rgy.store.event(masterReg.regk)
+            _anchor(hab, masterReg, master)
+            childReg = registrar.makeRegistry("child", hab.pre)
+            child = rgy.store.event(childReg.regk)
+            batch = registrar.stageBulk(masterReg, [child])
+            hab.interact(data=[batch.seal])
+
+            witnessed = hby.db.fullyWitnessed
+            monkeypatch.setattr(hby.db, "fullyWitnessed", lambda event: False)
+            with pytest.raises(ValidationError, match="invalid anchor"):
+                registrar.finalizeBulk(batch)
+            assert rgy.store.headEvent(master.said).said == master.said
+            assert rgy.store.headEvent(child.said) is None
+            assert rgy._bulkPending[master.said][1].root.said.qb64 == batch.mainRoot
+            assert registrar.publishedTel(masterReg, childReg) == ()
+
+            monkeypatch.setattr(hby.db, "fullyWitnessed", witnessed)
+            registrar.finalizeBulk(batch)
+            assert rgy.store.headEvent(child.said).said == child.said
+        finally:
+            rgy.close()
 
 
 def test_registrar_blindable_registry_state_updates():

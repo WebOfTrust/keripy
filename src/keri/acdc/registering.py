@@ -31,7 +31,7 @@ def openRegistry(*, web=False, reopen=True, **kwa):
 
 
 class RegistryStore:
-    """Small convenience wrapper around RegBaser/WebRegBaser."""
+    """Registry storage facade for TEL events and committed SIT parts."""
 
     def __init__(self, baser):
         if isinstance(baser, WebRegBaser):
@@ -81,7 +81,28 @@ class RegistryStore:
         saider = Saider(qb64=serder.said)
         self.putEvent(serder)
         self.baser.tels.put(keys=regk, on=sn, val=saider)
-        self.baser.heads.pin(keys=regk, val=saider)
+        head = self.headEvent(regk)
+        if head is None or head.sn <= sn:
+            self.baser.heads.pin(keys=regk, val=saider)
+
+    def acceptBatch(self, events, published=None, sitStore=None):
+        """Store a verified SIT batch and accept its child TEL events."""
+        if published is not None:
+            self.putEvent(published.rip)
+            self.putEvent(published.event)
+
+        # Save all new parts before making their root publicly visible.
+        if sitStore is not None:
+            for keys, value in sitStore.changed.values():
+                sitStore.base.pin(keys=keys, val=value)
+        for event in events:
+            regk = event.sad.get("rd") or event.said
+            self.accept(regk, event.sn, event)
+
+        # Keep the previous root usable if accepting a child TEL event fails.
+        if sitStore is not None:
+            for keys in sitStore.removed.values():
+                sitStore.base.rem(keys=keys)
 
     def cloneTelIter(self, regk, sn=0):
         """Yield accepted TEL event bodies in sequence from sn inclusive.

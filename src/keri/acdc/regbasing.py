@@ -10,7 +10,7 @@ import os
 
 from ..core import Diger, Number, Saider, SerderACDC
 from ..db import (LMDBer, B64OnIoSetSuber, CatCesrSuber, CesrOnSuber,
-                  CesrSuber, SerderSuber)
+                  CesrSuber, SerderSuber, StructSuber)
 
 
 class RegBaser(LMDBer):
@@ -69,6 +69,9 @@ class RegBaser(LMDBer):
             More than one value per effective DB key is allowed in insertion
             order without dupsort.
 
+        .sits holds committed SIT nodes and leaves. Siter keys each part by
+            TUID, tag, and SAID.
+
     """
 
     TailDirPath = os.path.join("keri", "acdc", "reg")
@@ -110,5 +113,6 @@ class RegBaser(LMDBer):
         self.heads = CesrSuber(db=self, subkey='heds.', klas=Saider)
         self.maes = B64OnIoSetSuber(db=self, subkey='maes.')
         self.ooes = B64OnIoSetSuber(db=self, subkey='ooes.')
+        self.sits = StructSuber(db=self, subkey='sits.')
 
         return self.opened
