@@ -1058,7 +1058,7 @@ def test_mldsa_44():
         result = False
     assert not result
 
-    badsig = b'f' + sig[1:]
+    badsig = bytes([sig[0] ^ 1]) + sig[1:]
     assert len(badsig) == 2420
     result = True
     try:
@@ -1129,7 +1129,7 @@ def test_mldsa_65():
         result = False
     assert not result
 
-    badsig = b'f' + sig[1:]
+    badsig = bytes([sig[0] ^ 1]) + sig[1:]
     assert len(badsig) == 3309
     result = True
     try:
@@ -1200,7 +1200,7 @@ def test_mldsa_87():
         result = False
     assert not result
 
-    badsig = b'f' + sig[1:]
+    badsig = bytes([sig[0] ^ 1]) + sig[1:]
     assert len(badsig) == 4627
     result = True
     try:

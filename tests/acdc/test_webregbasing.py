@@ -112,6 +112,11 @@ def test_webregbaser_store_contract_and_persistence():
         for name in ("evts", "ancs", "tels", "heads", "maes", "ooes"):
             assert not hasattr(baser, name)
 
+        temporary = webregbasing.WebRegBaser(name="observer", temp=True)
+        await temporary.reopen(storageOpener=backend.open)
+        assert temporary.evts.get(keys=serder.said) is None
+        await temporary.aclose()
+
         reopened = webregbasing.WebRegBaser(name="observer")
         await reopened.reopen(storageOpener=backend.open)
         assert reopened.evts.get(keys=serder.said).raw == serder.raw

@@ -6,7 +6,6 @@ Browser-safe keeper backed by WebDBer storage.
 """
 
 import asyncio
-from uuid import uuid4
 
 from ..core import Cipher, Prefixer, Number
 from ..db import (WebDBer, Suber, CryptSignerSuber, CesrSuber,
@@ -57,7 +56,6 @@ class WebKeeper(WebDBer):
             raise RuntimeError("WebKeeper uses async open; use await reopen().")
 
         self.name = name
-        self._storageName = f"__keripy_temp__:{name}:{uuid4().hex}" if temp else name
         self.temp = temp
         self.env = None
         self.opened = False
@@ -83,7 +81,7 @@ class WebKeeper(WebDBer):
 
         try:
             db = await WebDBer.open(
-                name=self._storageName if self.temp else self.name,
+                name=self._storageName,
                 stores=[
                     'gbls.',
                     'pris.',
