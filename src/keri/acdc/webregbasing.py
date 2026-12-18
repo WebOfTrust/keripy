@@ -117,9 +117,8 @@ class WebRegBaser(WebDBer):
             self._storageOpener = storageOpener
         opener = getattr(self, "_storageOpener", None)
 
-        adapterName = f"{self.StoragePrefix}:{self.name}"
         self.db = await WebDBer.open(
-            name=adapterName,
+            name=f"{self.StoragePrefix}:{self._storageName}",
             stores=self.SubDbNames,
             clear=clear or self.temp,
             storageOpener=opener,

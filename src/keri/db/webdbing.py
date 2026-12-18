@@ -12,6 +12,7 @@ import json
 from collections.abc import Awaitable, Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Any, Union
+from uuid import uuid4
 
 try:
     from pyscript import storage
@@ -229,6 +230,9 @@ class WebDBer:
         stores: Declared store names exposed for inspection and tests.
     """
 
+    temp = False
+    _tempName = None
+
     def __init__(self, *, name: str, stores: dict[str, SubDb]):
         self.name = name
         self.env = WebEnv(self)
@@ -236,6 +240,15 @@ class WebDBer:
         self.stores = list(stores)
         self._version = None
         self._flushLock = asyncio.Lock()
+
+    @property
+    def _storageName(self) -> str:
+        """Keep each temporary store isolated across reopens of the same instance."""
+        if not self.temp:
+            return self.name
+        if self._tempName is None:
+            self._tempName = f"__keripy_temp__:{self.name}:{uuid4().hex}"
+        return self._tempName
 
     @classmethod
     async def open(
