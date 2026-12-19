@@ -16,14 +16,14 @@ from hio.base import doing
 from hio.help import ogler
 
 from keri import __version__
-from .dbing import LMDBer, dgKey, openLMDB
+from .dbing import LMDBer, dgKey, openLMDB, fetchTsgs
 from ..kering import (MissingEntryError, DatabaseError, SerializeError,
                       ConfigurationError, ValidationError, Version,
                       Vrsn_1_0, Vrsn_2_0)
 from ..recording import (KeyStateRecord, EventSourceRecord,
                          HabitatRecord, TopicsRecord,
                          OobiRecord, EndpointRecord,
-                         LocationRecord, ObservedRecord,
+                         DeclRecord, LocationRecord, ObservedRecord,
                          CacheTypeRecord, TxnMsgCacheRecord,
                          MsgCacheRecord, WellKnownAuthN,
                          ExchangeRegistryStateRecord)
@@ -502,6 +502,21 @@ class Baser(LMDBer):
             location details. Data extracted from reply /loc/scheme.
             subkey 'locs.'
             Key: eid.scheme.
+
+        .dans is named subDB instance of CesrSuber (klas=Diger) for
+            self-declaration authorizations. Maps eid.kind to SAID of the reply
+            SAD that authN by declarer eid declares its own tags or attribs.
+            kind is one of kering.Decls. Routes /decl/tags and /decl/attribs;
+            an empty tags list or attribs map nullifies.
+            subkey 'dans.'
+            Key: eid.kind.
+            Only one value per DB key is allowed.
+
+        .decls is named subDB instance of Komer (schema=DeclRecord) mapping
+            declarer prefix eid and declaration kind to what eid declares about
+            itself. Data extracted from reply /decl/tags or /decl/attribs.
+            subkey 'decls.'
+            Key: eid.kind.
 
         .obvs is named subDB instance of Komer (schema=ObservedRecord) for
             observed OIDs by watcher. Maps (cid, aid, oid) to ObservedRecord.
@@ -1102,6 +1117,16 @@ class Baser(LMDBer):
         self.locs = koming.Komer(db=self,
                                  subkey='locs.',
                                  klas=LocationRecord, )
+
+        # auth AuthN by declarer at eid of its own declaration of a given kind
+        # maps key=eid.kind to val=diger of decl reply
+        self.dans = subing.CesrSuber(db=self, subkey='dans.', klas=coring.Diger)
+
+        # self-declarations keyed by eid.kind where kind is one of kering.Decls
+        # data extracted from reply /decl/tags or /decl/attribs
+        self.decls = koming.Komer(db=self,
+                                  subkey='decls.',
+                                  klas=DeclRecord, )
         # observed oids by watcher by cid.aid.oid  (endpoint identifier)
         # data extracted from reply loc
         self.obvs = koming.Komer(db=self,
@@ -1648,21 +1673,34 @@ class Baser(LMDBer):
                     raise ValueError("Error while cleaning, no orig at {}."
                                      "".format(self.path))
                 from ..core.eventing import Kevery
-                kvy = Kevery(db=copy)  # promiscuous mode
+                from ..core.routing import Router, Revery
+                rtr = Router()
+                rvy = Revery(db=copy, rtr=rtr)  # promiscuous mode
+                kvy = Kevery(db=copy, rvy=rvy)  # promiscuous mode
+                kvy.registerReplyRoutes(router=rtr)
 
                 # Revise in future to NOT parse msgs but to extract the processed
                 # objects so can pass directly to kvy.processEvent()
                 # need new method cloneObjAllPreIter()
                 # process event doesn't capture exceptions so we can more easily
                 # detect in the cloning that some events did not make it through
-                psr = parsing.Parser(kvy=kvy, version=gvrsn)
+                psr = parsing.Parser(kvy=kvy, rvy=rvy, version=gvrsn)
                 for msg in self.cloneAllPreIter(gvrsn=gvrsn):  # clone into copy
                     psr.parseOne(ims=msg)
+
+                # Re-verify self-declarations by replaying each stored signed /decl reply into
+                # the copy, after the KELs so a transferable declarer's key state is there.
+                # BADA then rebuilds .dans, .decls and the reply's own signature records, and a
+                # declaration that no longer verifies is dropped rather than carried over.
+                for _, said in self.dans.getTopItemIter():
+                    msg = self.cloneReplyMsg(said=said, gvrsn=gvrsn)
+                    if msg:
+                        psr.parseOne(ims=msg)
 
                 # This is the list of non-set based databases that are not created as part of event processing.
                 # for now we are just copying them from self to copy without worrying about being able to
                 # reprocess them.  We need a more secure method in the future
-                unsecured = ["hbys", "schema", "states", "rpys", "eans", "tops", "cgms", "exns", "erpy",
+                unsecured = ["hbys", "schema", "states", "rpys", "tops", "cgms", "exns", "erpy",
                              "kdts", "ksns", "knas", "oobis", "roobi", "woobi", "moobi", "mfa", "rmfa",
                              "cfld", "cons", "ccigs", "cdel", "migs",
                              "ifld", "sids", "icigs",
@@ -1709,16 +1747,26 @@ class Baser(LMDBer):
                         if val.mid:  # a group hab
                             copy.groups.add(val.hid)
 
-                # clone .ends and .locs databases
-                for (cid, role, eid), val in self.ends.getTopItemIter():
-                    exists = False  # only copy if entries in both .ends and .locs
-                    for scheme in ("https", "http", "tcp"):  # all supported schemes
-                        lval = self.locs.get(keys=(eid, scheme))
-                        if lval:
-                            exists = True  # loc with matching cid and rol
-                            copy.locs.put(keys=(eid, scheme), val=lval)
-                    if exists:  # only copy end if has at least one matching loc
-                        copy.ends.put(keys=(cid, role, eid), val=val)
+                # Re-verify end roles and locations by replaying their stored signed
+                # /end/role and /loc/scheme replies, so .eans, .ends, .lans and .locs are rebuilt
+                # together with the reply signatures that loadEndRole and loadLocScheme replay.
+                # Only end roles whose endpoint has a location in a supported scheme are kept,
+                # with those locations.
+                replayed = set()
+                for (cid, role, eid), said in self.eans.getTopItemIter():
+                    lsaids = [lsaid for lsaid in
+                              (self.lans.get(keys=(eid, scheme))
+                               for scheme in ("https", "http", "tcp"))  # all supported schemes
+                              if lsaid]
+                    if not lsaids:  # only keep end if has at least one matching loc
+                        continue
+                    for rsaid in (*lsaids, said):
+                        if rsaid.qb64 in replayed:
+                            continue
+                        replayed.add(rsaid.qb64)
+                        msg = self.cloneReplyMsg(said=rsaid, gvrsn=gvrsn)
+                        if msg:
+                            psr.parseOne(ims=msg)
 
                 # replace own kevers with copy kevers by clear and copy
                 # future do this by loading kever from .stts  key state subdb
@@ -1813,6 +1861,38 @@ class Baser(LMDBer):
                 continue  # skip this event
             yield msg
 
+
+
+    def cloneReplyMsg(self, said, gvrsn=Version):
+        """Return the stored reply whose SAID is ``said`` with its original signatures attached.
+
+        Nothing is re-signed, so the result verifies exactly as the reply did when it was first
+        accepted. That is what lets :meth:`clean` re-verify replies into its copy instead of
+        copying the records derived from them.
+
+        Parameters:
+            said (Diger): SAID of the reply SAD, as stored in an authorization sub-db
+                such as .dans.
+            gvrsn (Versionage): CESR genus version for the attachment group codes.
+
+        Returns:
+            bytearray: the messagized reply, or empty if the reply or all of its
+                signatures are missing from the db."""
+        from ..core import eventing
+
+        serder = self.rpys.get(keys=(said.qb64,))
+        if serder is None:
+            return bytearray()
+
+        cigars = []
+        for verfer, cigar in self.scgs.get(keys=(said.qb64,)):
+            cigar.verfer = verfer
+            cigars.append(cigar)
+        tsgs = fetchTsgs(db=self.tsgs, diger=said)
+        if not (cigars or tsgs):  # unsigned, so there is nothing to re-verify
+            return bytearray()
+
+        return eventing.messagize(serder=serder, cigars=cigars, tsgs=tsgs, gvrsn=gvrsn)
 
 
     def cloneEvtMsg(self, pre, fn, dig, gvrsn=Version, *, version=None):
