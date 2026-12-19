@@ -7,6 +7,7 @@ import pytest
 
 import os
 import uuid
+from dataclasses import asdict
 
 from hio.base import doing
 
@@ -17,7 +18,7 @@ from keri.help import helping
 
 from keri.core import (Kramer, Kevery, Salter, Seqner, Number,
                        Diger, Dater, Parser, SerderKERI,
-                       Tiers, MtrDex, NumDex)
+                       Tiers, MtrDex, NumDex, Signer)
 
 from keri.app import (Configer, ConfigerDoer, Habery,
                       Hab, HaberyDoer, Keeper, KeeperDoer,
@@ -1489,25 +1490,112 @@ def test_explicit_ncode_on_rotate_changes_the_next_commitment():
 
 
 def test_seed_code_mapping_covers_every_algorithm_signer_supports():
-    """The inverse map is kept complete by a test rather than by memory.
-
-    Signer derives a verfer code from a seed code; rotation needs the inverse. A new algorithm
-    added to Signer without a matching entry here would silently fall back to Ed25519, which is
-    the exact failure this whole change exists to remove.
+    """
+    Test SeedCodeByVerferCode maps back every verfer code Signer makes, which is
+    how rotation keeps an identifier on its algorithm
     """
     from keri.core.signing import SeedCodeByVerferCode
     from keri.core import Signer
 
-    seed_codes = [MtrDex.Ed25519_Seed, MtrDex.ECDSA_256r1_Seed, MtrDex.ECDSA_256k1_Seed]
-    for seed_code in seed_codes:
+    # Every signing seed code in MtrDex, taken from the code table so that a new
+    # one is covered here without editing this test. X448_Seed and
+    # X25519_Cipher_Seed are encryption codes, not signing ones.
+    seedcodes = [code for name, code in asdict(MtrDex).items()
+                 if name.endswith("_Seed")
+                 and name not in ("X448_Seed", "X25519_Cipher_Seed")]
+    assert MtrDex.ECDSA_521r1_Seed in seedcodes
+    assert MtrDex.MLDSA_87_Seed in seedcodes
+
+    for seedcode in seedcodes:
         for transferable in (True, False):
-            signer = Signer(code=seed_code, transferable=transferable)
-            verfer_code = signer.verfer.code
-            assert verfer_code in SeedCodeByVerferCode, (
-                f"Signer produces verfer code {verfer_code} from seed code {seed_code}, "
-                f"but the inverse map has no entry for it"
-            )
-            assert SeedCodeByVerferCode[verfer_code] == seed_code
+            signer = Signer(code=seedcode, transferable=transferable)
+            # a KeyError here names a verfer code missing from the mapping
+            assert SeedCodeByVerferCode[signer.verfer.code] == seedcode
+
+
+def test_newer_curves_rotate_on_their_own_curve_in_any_key_store():
+    """
+    Test Ed448, P-384 and P-521 identifiers stay on their curve across rotations,
+    in a plain key store and an encrypted one
+    """
+    salt = Salter(raw=b'0123456789abcdef').qb64
+    for seedcode, verfercode in ((MtrDex.Ed448_Seed, MtrDex.Ed448),
+                                 (MtrDex.ECDSA_384r1_Seed, MtrDex.ECDSA_384r1),
+                                 (MtrDex.ECDSA_521r1_Seed, MtrDex.ECDSA_521r1)):
+        # a bran (passcode) makes the key store encrypted, which refused these
+        # seeds at inception
+        for bran in (None, "0123456789abcdefghijk"):
+            with openHby(name="newcurve", temp=True, salt=salt, bran=bran) as hby:
+                hab = hby.makeHab(name="newcurve", icode=seedcode, wits=[], toad=0)
+                assert hab.kever.verfers[0].code == verfercode
+
+                hab.rotate()  # promotes the next keys made at inception
+                assert hab.kever.sn == 1
+                assert hab.kever.verfers[0].code == verfercode
+
+                hab.rotate()  # promotes the first keys made by a rotation, were Ed25519
+                assert hab.kever.sn == 2
+                assert hab.kever.verfers[0].code == verfercode
+
+                hab.rotate()
+                assert hab.kever.sn == 3
+                assert hab.kever.verfers[0].code == verfercode
+
+                ser = b'abc'
+                siger = hab.sign(ser=ser, indexed=True)[0]
+                assert hab.kever.verfers[0].verify(siger.raw, ser)
+
+
+def test_ingested_identifier_carries_its_algorithm_into_the_next_keys():
+    """
+    Test a Hab made from ingested P-384 secrets stays on P-384 once its rotations
+    run past the ingested keys
+    """
+    salt = Salter(raw=b'0123456789abcdef').qb64
+    # two key sets, one key each: the first for inception, the second for the
+    # first rotation
+    secrecies = [[Signer(code=MtrDex.ECDSA_384r1_Seed, transferable=True).qb64],
+                 [Signer(code=MtrDex.ECDSA_384r1_Seed, transferable=True).qb64]]
+    with openHby(name="ingest384", temp=True, salt=salt) as hby:
+        hab = hby.makeHab(name="ingest384", secrecies=secrecies, wits=[], toad=0)
+        assert hab.kever.verfers[0].code == MtrDex.ECDSA_384r1
+
+        hab.rotate()  # promotes the second ingested key set
+        assert hab.kever.sn == 1
+        assert hab.kever.verfers[0].code == MtrDex.ECDSA_384r1
+
+        # promotes the keys ingest made after the ingested ones, which were
+        # Ed25519 when Hab.make passed no ncode to ingest
+        hab.rotate()
+        assert hab.kever.sn == 2
+        assert hab.kever.verfers[0].code == MtrDex.ECDSA_384r1
+
+        hab.rotate()
+        assert hab.kever.sn == 3
+        assert hab.kever.verfers[0].code == MtrDex.ECDSA_384r1
+
+
+def test_rotation_refuses_an_algorithm_it_cannot_carry_forward(monkeypatch):
+    """
+    Test Hab.rotate with no ncode raises, rather than moving to Ed25519, when the
+    current key's code has no seed mapping
+    """
+    from keri.app import habbing
+
+    salt = Salter(raw=b'0123456789abcdef').qb64
+    with openHby(name="unmapped", temp=True, salt=salt) as hby:
+        hab = hby.makeHab(name="unmapped", icode=MtrDex.ECDSA_256r1_Seed, wits=[], toad=0)
+
+        # pretend P-256 is a new algorithm nobody added to the mapping
+        monkeypatch.delitem(habbing.SeedCodeByVerferCode, MtrDex.ECDSA_256r1)
+        with pytest.raises(ValueError, match="No seed code for verfer code"):
+            hab.rotate()
+        assert hab.kever.sn == 0  # nothing was rotated
+
+        hab.rotate(ncode=MtrDex.ECDSA_256r1_Seed)  # naming the next algorithm still works
+        assert hab.kever.sn == 1
+        assert hab.kever.verfers[0].code == MtrDex.ECDSA_256r1
+
 
 if __name__ == "__main__":
     test_habery()

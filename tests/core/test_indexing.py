@@ -15,7 +15,7 @@ from keri.kering import (EmptyMaterialError, RawMaterialError, ShortageError,
                          InvalidVarIndexError)
 from keri.help import intToB64, codeB64ToB2
 from keri.core import (IdrDex, IdxSigDex, IdxCrtSigDex, IdxBthSigDex,
-                       Xizage, Indexer, Siger, Verfer)
+                       Xizage, Indexer, Siger, Verfer, Signer, MtrDex)
 
 
 def test_indexer_class():
@@ -900,7 +900,58 @@ def test_siger():
     """ Done Test """
 
 
+def test_indexer_lead_bytes():
+    """
+    Test Indexer codes with a lead byte round trip through qb64, qb2 and a stream
+    """
+    # 1z and 4z are the test codes with one lead byte. The four ML-DSA-44 codes
+    # are the first real ones, because a 2420 byte signature is 2 mod 3.
+    for code in (IdrDex.TBD1, IdrDex.TBD4,
+                 IdrDex.MLDSA_44_Sig, IdrDex.MLDSA_44_Crt_Sig,
+                 IdrDex.MLDSA_44_Big_Sig, IdrDex.MLDSA_44_Big_Crt_Sig):
+        assert Indexer.Sizes[code].ls == 1  # one lead byte
+        raw = b'\x5a' * Indexer._rawSize(code)  # filler, only its size matters
+        ondex = None if code in IdxCrtSigDex else 2  # current only codes have no ondex
+        indexer = Indexer(raw=raw, code=code, index=2, ondex=ondex)
+        assert len(indexer.qb64) == Indexer.Sizes[code].fs
+
+        # qb64 raised ConversionError when _exfil counted the lead byte as raw
+        texter = Indexer(qb64=indexer.qb64)
+        assert texter.code == code
+        assert texter.index == 2
+        assert texter.ondex == ondex
+        assert texter.raw == raw
+
+        binner = Indexer(qb2=indexer.qb2)
+        assert binner.code == code
+        assert binner.index == 2
+        assert binner.ondex == ondex
+        assert binner.raw == raw
+
+        stream = bytearray(indexer.qb64b + b'trailing')
+        assert Indexer(qb64b=stream, strip=True).raw == raw
+        assert stream == bytearray(b'trailing')  # strip took exactly one primitive
+
+
+def test_siger_mldsa_44_qb64():
+    """
+    Test an ML-DSA-44 signature made by Signer parses back from its own qb64
+    """
+    seed = b'0123456789abcdef0123456789abcdef'  # ML-DSA seeds are 32 bytes
+    signer = Signer(raw=seed, code=MtrDex.MLDSA_44_Seed)
+    ser = b'abc'
+    siger = signer.sign(ser, index=0)
+    assert siger.code == IdrDex.MLDSA_44_Sig
+
+    texter = Siger(qb64=siger.qb64)
+    assert texter.raw == siger.raw
+    assert signer.verfer.verify(texter.raw, ser)
+    assert not signer.verfer.verify(texter.raw, ser + b'1234')
+
+
 if __name__ == "__main__":
     test_indexer_class()
     test_indexer()
     test_siger()
+    test_indexer_lead_bytes()
+    test_siger_mldsa_44_qb64()
