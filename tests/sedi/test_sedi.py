@@ -8391,7 +8391,6 @@ def test_sedi_acdcs():
         "d": "",
         "u": guyUes[53],
         "i": sue,
-        "rd": suePreRids[0],
         "index": '0',
         "aids":
         [
@@ -8412,14 +8411,13 @@ def test_sedi_acdcs():
     guyBulkIssueAuthzAttMad = compactor.partials[('',)].mad
     assert guyBulkIssueAuthzAttMad['i'] == sue
     guyBulkIssueAuthzAttMadSaid = compactor.said
-    assert guyBulkIssueAuthzAttMadSaid == 'EG06TzUdrIfOtf1vWD8f-eelqN4q78SctljQMh_wPtaU'
+    assert guyBulkIssueAuthzAttMadSaid == 'ECawi2iZYGlWUv6dAjR4dYEp-gwzYIaA1P4Q87D8CIha'
 
     assert guyBulkIssueAuthzAttMad == \
     {
         "d": guyBulkIssueAuthzAttMadSaid,
         "u":guyUes[53],
         "i": sue,
-        "rd": suePreRids[0],
         'index': '0',
         'aids':
         [
@@ -8480,8 +8478,8 @@ def test_sedi_acdcs():
     bulkIssueAuthValidator.validate(guySerderBulkIssueAuthz.sad)  # raises error if invalid
 
     guyBulkIssueAuthzSaid = guySerderBulkIssueAuthz.said
-    assert guyBulkIssueAuthzSaid == 'EI2XO-tbxXe-Mn_3T_RzQ3NSRaQEQT02_Fx9U2t2XbK5'
-    assert guySerderBulkIssueAuthz.verstr == 'ACDCCAACAAJSONAARp.'
+    assert guyBulkIssueAuthzSaid == 'EFO3Ffa2JzeL6b2zJjSu0lXZuf_h5xFQdnzgibl8Pstd'
+    assert guySerderBulkIssueAuthz.verstr == 'ACDCCAACAAJSONAAQ1.'
     assert guySerderBulkIssueAuthz.israid == guy
     assert guySerderBulkIssueAuthz.regid == guyRids[1]
     assert guySerderBulkIssueAuthz.iseaid == sue
