@@ -202,6 +202,26 @@ def extractValues(ked, labels):
     return values
 
 
+def tobytey(x: str|memoryview|bytes|bytearray):
+    """Converts x to bytey (bytes or bytearray) and returns. Enables a single
+    function to ensure a value is bytey
+
+    Returns::
+        xb (bytes|bytearray): convert x to bytes if not bytey and return
+
+    Parameters::
+        x (str|memoryview|bytes|bytearray): to be converted
+    """
+    if isinstance(x, memoryview):
+        return bytes(x)
+    if hasattr(x, "encode"):
+        return x.encode()
+    if isinstance(x, (bytes, bytearray)):
+        return x
+    raise TypeError(f"Incompatible type={type(x)} with bytey")
+
+
+
 DTS_BASE_0 = "2021-01-01T00:00:00.000000+00:00"
 DTS_BASE_1 = "2021-01-01T00:00:01.000000+00:00"
 DTS_BASE_2 = "2021-01-01T00:01:00.000000+00:00"
