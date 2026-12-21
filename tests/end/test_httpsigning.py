@@ -3903,3 +3903,81 @@ def test_response_vector_key_states(data, key):
     """Each key state in responses.json resolves to the effective key the
     vectors name."""
     assertVectorKeyState(data, key)
+
+
+# Layer 9: routing for servers, before anything is verified.
+
+def test_peek_mode_canonical():
+    """peekMode reports a canonical Signature."""
+    # str headers
+    assert hs.peekMode(signed()["headers"]) == "canonical"
+    # bytes headers
+    assert hs.peekMode({b"Signature": b"sig=:AAAA:"}) == "canonical"
+
+
+def test_peek_mode_legacy():
+    """peekMode reports KERIA's legacy Signature."""
+    assert hs.peekMode(keriaHeaders()) == "legacy"
+
+
+def test_peek_mode_none():
+    """peekMode is None, never an exception, without a Signature or with
+    one in neither form."""
+    # no Signature
+    assert hs.peekMode({}) is None
+    # a None value, which is absent
+    assert hs.peekMode({"Signature": None}) is None
+    # neither form
+    assert hs.peekMode({"Signature": "!!"}) is None
+    # kind RAW, which carries no signature
+    assert hs.peekMode({**keriaHeaders(),
+                        "Signature": RAW_KIND_SIGNATURE}) is None
+
+
+@pytest.mark.parametrize("data,case", vectorCases("legacy.json"))
+def test_peek_mode_routes_legacy_vectors(data, case):
+    """peekMode routes every legacy.json case to legacy mode."""
+    assert hs.peekMode(case["headers"]) == "legacy"
+
+
+def test_signature_keyid_canonical():
+    """signatureKeyid is the keyid parameter of a canonical request."""
+    # str headers
+    assert hs.signatureKeyid(signed()["headers"]) == ntSigner().verfer.qb64
+    # bytes headers
+    raw = {k.encode(): v.encode() for k, v in signed()["headers"].items()}
+    assert hs.signatureKeyid(raw) == ntSigner().verfer.qb64
+
+
+def test_signature_keyid_legacy():
+    """signatureKeyid is Signify-Resource of a legacy request."""
+    # KERIA's request
+    assert hs.signatureKeyid(keriaHeaders()) == KERIA_CONTROLLER
+    # Signify-Resource, not the keyid parameter
+    legacy = {"Signify-Resource": "EAID",
+              "Signature": keriaHeaders()["Signature"],
+              "Signature-Input": 'signify=("@method");created=1;keyid="x"'}
+    assert hs.signatureKeyid(legacy) == "EAID"
+
+
+def test_signature_keyid_none():
+    """signatureKeyid is None, never an exception, when no keyid can be
+    read."""
+    # no headers
+    assert hs.signatureKeyid({}) is None
+    # a None Signature
+    assert hs.signatureKeyid({"Signature": None}) is None
+    # a Signature-Input that does not parse, and no Signature
+    assert hs.signatureKeyid({"Signature-Input": "(("}) is None
+    # a Signature in neither form
+    assert hs.signatureKeyid({"Signature-Input": 'a=();keyid="x"',
+                              "Signature": "!!"}) is None
+    # a canonical Signature and a Signature-Input that does not parse
+    assert hs.signatureKeyid({"Signature-Input": "((",
+                              "Signature": "sig=:AAAA:"}) is None
+    # two labels
+    assert hs.signatureKeyid({"Signature-Input": 'a=();keyid="x", b=()',
+                              "Signature": "sig=:AAAA:"}) is None
+    # keyid a Token
+    assert hs.signatureKeyid({"Signature-Input": "a=();keyid=x",
+                              "Signature": "sig=:AAAA:"}) is None

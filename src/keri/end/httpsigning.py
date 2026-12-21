@@ -1008,6 +1008,56 @@ def _legacySignatures(value):
     return signages
 
 
+def peekMode(headers):
+    """
+    Returns the mode a message's Signature header selects, 'canonical' or
+    'legacy', or None when there is no Signature or it is neither form. Never
+    raises, and verifies nothing; the counterpart of signatureKeyid, so a
+    server can route before verifying.
+
+    Parameters:
+        headers: message header fields, as for signatureBase
+    """
+    signature = _fieldValue(_fieldLines(headers), "signature")
+    if signature is None:
+        return None
+    try:
+        return _detectMode(signature)
+    except HttpSigMalformedSignatureError:
+        return None
+
+
+def signatureKeyid(headers):
+    """
+    Returns the keyid a request claims, without verifying anything: the keyid
+    parameter in canonical mode, the Signify-Resource field in legacy mode, or
+    None. The value is untrusted until verifyRequest returns; it exists so that
+    a server can find the agent that holds the key state before verifying.
+
+    Parameters:
+        headers: request header fields, as for signatureBase
+    """
+    fields = _fieldLines(headers)
+    signature = _fieldValue(fields, "signature")
+    if signature is None:
+        return None
+    try:
+        mode = _detectMode(signature)
+    except HttpSigMalformedSignatureError:
+        return None
+    if mode == Legacy:
+        return _fieldValue(fields, "signify-resource")
+    try:
+        members = _parseDict(_fieldValue(fields, "signature-input") or "")
+    except ValueError:
+        return None
+    if len(members) != 1:
+        return None
+    member = next(iter(members.values()))
+    keyid = getattr(member, "params", {}).get("keyid")
+    return keyid if type(keyid) is str else None
+
+
 def _parseSignatureInput(value):
     """
     Returns (label, items, params) from Signature-Input field value.
