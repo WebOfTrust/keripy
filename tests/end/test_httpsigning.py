@@ -18,8 +18,10 @@ an AID, signing, legacy verification, canonical request verification,
 response verification, and routing.
 """
 
+import pytest
 
 from keri import kering
+from keri.end import httpsigning as hs
 
 
 # Layer 1: refusal codes. Each refusal of profile section 9 is one class in
@@ -90,3 +92,152 @@ def test_refusal_classes_are_named_for_their_codes():
         words = "".join(word.capitalize() for word in code.split("-"))
         assert klas.__name__ == f"HttpSig{words}Error", code
         assert getattr(kering, klas.__name__) is klas, code
+
+
+# Layer 2: Content-Digest (RFC 9530), and the Structured Field Dictionary
+# parser that every later header shares.
+
+# RFC 9421 Appendix B.2, test-request.
+B2_REQUEST_HEADERS = [
+    ("Host", "example.com"),
+    ("Date", "Tue, 20 Apr 2021 02:07:55 GMT"),
+    ("Content-Type", "application/json"),
+    ("Content-Digest", "sha-512=:WZDPaVn/7XgHaAy8pmojAkGWoRx2UFChF41A2svX+T"
+                       "aPm+AbwAgBWnrIiYllu7BNNyealdVLvRwEmTHWXvJwew==:"),
+    ("Content-Length", "18"),
+]
+B2_REQUEST_BODY = b'{"hello": "world"}'
+
+
+def test_content_digest_rfc9530_sha256():
+    """A sha-256 Content-Digest is that of RFC 9530 Figure 12."""
+    # {"hello": "world"} followed by LF
+    assert hs.contentDigest(b'{"hello": "world"}\n') == \
+        "sha-256=:RK/0qy18MlBSVnWgjwz6lZEWjP/lF5HF9bvEF8FabDg=:"
+
+
+def test_content_digest_of_empty_content():
+    """Empty content has the digest of RFC 9530 Figure 14."""
+    assert hs.contentDigest(b"") == \
+        "sha-256=:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=:"
+
+
+def test_content_digest_rfc9421_sha512():
+    """A sha-512 Content-Digest is that of RFC 9421 Appendix B.2."""
+    assert hs.contentDigest(B2_REQUEST_BODY, alg="sha-512") == \
+        B2_REQUEST_HEADERS[3][1]
+
+
+def test_content_digest_of_str_is_of_its_utf8():
+    """A str body is digested as its UTF-8 encoding."""
+    assert hs.contentDigest('{"hello": "world"}', alg="sha-512") == \
+        B2_REQUEST_HEADERS[3][1]
+
+
+def test_content_digest_refuses_other_algorithms():
+    """Only sha-256 and sha-512 are computed."""
+    with pytest.raises(ValueError, match="Unsupported Content-Digest "
+                                         "algorithm 'md5'"):
+        hs.contentDigest(b"", alg="md5")
+
+
+# RFC 9421 section 2.4, the response to test-request.
+B24_RESPONSE_HEADERS = [
+    ("Date", "Tue, 20 Apr 2021 02:07:56 GMT"),
+    ("Content-Type", "application/json"),
+    ("Content-Length", "62"),
+    ("Content-Digest", "sha-512=:0Y6iCBzGg5rZtoXS95Ijz03mslf6KAMCloESHObfwn"
+                       "HJDbkkWWQz6PhhU9kxsTbARtY2PTBOzq24uJFpHsMuAg==:"),
+]
+B24_RESPONSE_BODY = (b'{"busy": true, "message": "Your call is very '
+                     b'important to us"}')
+
+
+def test_content_digest_rfc9421_response():
+    """The response of RFC 9421 section 2.4 has the RFC's sha-512 digest."""
+    assert hs.contentDigest(B24_RESPONSE_BODY, alg="sha-512") == \
+        B24_RESPONSE_HEADERS[3][1]
+
+
+def test_verify_content_digest_accepts_either_algorithm():
+    """A sha-256 or a sha-512 digest of the content verifies, alone or
+    together."""
+    sha256 = hs.contentDigest(B2_REQUEST_BODY)
+    sha512 = hs.contentDigest(B2_REQUEST_BODY, alg="sha-512")
+
+    # sha-256 alone
+    hs.verifyContentDigest(sha256, B2_REQUEST_BODY)
+    # sha-512 alone
+    hs.verifyContentDigest(sha512, B2_REQUEST_BODY)
+    # both
+    hs.verifyContentDigest(f"{sha256}, {sha512}", B2_REQUEST_BODY)
+
+
+def test_verify_content_digest_ignores_other_algorithms():
+    """Members other than sha-256 and sha-512 are ignored (RFC 9530 section
+    2)."""
+    sha256 = hs.contentDigest(B2_REQUEST_BODY)
+
+    # md5, a Byte Sequence that matches nothing
+    hs.verifyContentDigest(f"md5=:AAAA:, {sha256}", B2_REQUEST_BODY)
+    # unixsum, a Boolean
+    hs.verifyContentDigest(f"unixsum=?1, {sha256}", B2_REQUEST_BODY)
+
+
+def test_verify_content_digest_refuses_other_content():
+    """A digest of other content is digest-mismatch."""
+    sha256 = hs.contentDigest(B2_REQUEST_BODY)
+    with pytest.raises(hs.HttpSigDigestMismatchError):
+        hs.verifyContentDigest(sha256, B2_REQUEST_BODY + b" ")
+
+
+def test_verify_content_digest_needs_every_member_to_match():
+    """Every recognized member must match, not just one."""
+    sha256 = hs.contentDigest(B2_REQUEST_BODY)
+    other512 = hs.contentDigest(b"other", alg="sha-512")
+    with pytest.raises(hs.HttpSigDigestMismatchError):
+        hs.verifyContentDigest(f"{sha256}, {other512}", B2_REQUEST_BODY)
+
+
+def test_verify_content_digest_refuses_malformed_values():
+    """A value that does not parse, or has no sha-256 or sha-512 Byte
+    Sequence, is malformed-digest (profile section 5)."""
+    body = B2_REQUEST_BODY
+
+    # empty: no member at all
+    with pytest.raises(hs.HttpSigMalformedDigestError):
+        hs.verifyContentDigest("", body)
+    # not a Dictionary
+    with pytest.raises(hs.HttpSigMalformedDigestError):
+        hs.verifyContentDigest("not a dictionary!", body)
+    # sha-256 is a Token
+    with pytest.raises(hs.HttpSigMalformedDigestError):
+        hs.verifyContentDigest("sha-256=abc", body)
+    # no recognized member
+    with pytest.raises(hs.HttpSigMalformedDigestError):
+        hs.verifyContentDigest("md5=:AAAA:", body)
+    # sha-256 is a String
+    with pytest.raises(hs.HttpSigMalformedDigestError):
+        hs.verifyContentDigest('sha-256="text"', body)
+    # a Byte Sequence with no closing ':'
+    with pytest.raises(hs.HttpSigMalformedDigestError):
+        hs.verifyContentDigest("sha-256=:AAAA", body)
+    # sha-256 is an Inner List
+    with pytest.raises(hs.HttpSigMalformedDigestError):
+        hs.verifyContentDigest("sha-256=(:AAAA:)", body)
+
+
+def test_verify_content_digest_accepts_unpadded_byte_sequence():
+    """A Byte Sequence without its '=' padding is accepted (profile section
+    5)."""
+    unpadded = hs.contentDigest(b"x").rstrip("=:") + ":"
+    assert not unpadded.endswith("=:")  # sha-256 in base64 has one pad
+    hs.verifyContentDigest(unpadded, b"x")
+
+
+def test_padding_is_added_only_to_byte_sequences():
+    """Padding is added to a Byte Sequence that lacks it, never inside a
+    String or a Token."""
+    value = b'a=:ab:, s="x:ab:";t=y:ab, l=(:abc: :a:)'
+    assert hs._padByteSequences(value) == \
+        b'a=:ab==:, s="x:ab:";t=y:ab, l=(:abc=: :a:)'
