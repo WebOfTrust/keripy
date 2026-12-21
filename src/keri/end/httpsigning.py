@@ -29,10 +29,18 @@ The legacy functions in keri.end.ending are deliberately left untouched.
 import base64
 import hashlib
 import hmac
+import re
+from collections import namedtuple
+from collections.abc import Mapping
 
 import http_sfv
 
-from ..kering import HttpSigMalformedDigestError, HttpSigDigestMismatchError
+from ..kering import (HttpSigMalformedSignatureInputError,
+                      HttpSigDuplicateComponentError,
+                      HttpSigUnsupportedComponentError,
+                      HttpSigMissingComponentError,
+                      HttpSigSignatureMismatchError,
+                      HttpSigMalformedDigestError, HttpSigDigestMismatchError)
 
 
 # Content-Digest, RFC 9530
@@ -121,6 +129,370 @@ def _compareDigest(recognized, body):
         if not hmac.compare_digest(_DigestAlgs[alg](raw).digest(), digest):
             raise HttpSigDigestMismatchError(
                 f"Content-Digest {alg} does not match the content.")
+
+
+# Signature base, RFC 9421 section 2
+
+# Derived components this profile supports (profile section 2). @status only
+# in a response.
+_Derived = ("@method", "@authority", "@path", "@query", "@status")
+
+# Order in which a signer emits signature parameters (profile section 4).
+_ParamOrder = ("created", "expires", "nonce", "alg", "keyid", "tag")
+
+# Request a response answers, as the requester sent it or the server received
+# it. headers as for signatureBase. body is the content, bytes. scheme is the
+# scheme it was sent with, or None when unknown (profile section 2).
+Requestage = namedtuple("Requestage",
+                        "method authority path query headers body scheme",
+                        defaults=(None,))
+
+_ObsFold = re.compile(r"[ \t]*\r?\n[ \t]+")
+
+
+def _fieldLines(headers):
+    """
+    Returns dict mapping lowercased field name to list of field line values in
+    the order received.
+
+    headers may be a mapping (including multidicts whose .items() yields
+    repeated names) or an iterable of (name, value) pairs. A list or tuple
+    value is several field lines. bytes names and values are decoded as
+    latin-1. A value of None, as some header containers give for an absent
+    field, is no field line, so a field with no other line is absent.
+    """
+    fields = {}
+    if headers is None:
+        return fields
+    items = headers.items() if isinstance(headers, Mapping) else headers
+    for name, value in items:
+        if isinstance(value, (list, tuple)):
+            values = [v for v in value if v is not None]
+            if value and not values:
+                continue
+        elif value is None:
+            continue
+        else:
+            values = [value]
+        fields.setdefault(_latin1(name).lower(), []).extend(
+            _latin1(v) for v in values)
+    return fields
+
+
+def _latin1(value):
+    """Header names and values given as bytes are decoded as latin-1, as WSGI
+    does, so every byte survives and a non-ASCII one refuses the base."""
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value).decode("latin-1")
+    return str(value)
+
+
+def _text(value):
+    """A derived-component input (method, authority, path, query) given as
+    bytes, as ASGI gives raw_path and query_string, is decoded as latin-1
+    like a header value; None stays None."""
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value).decode("latin-1")
+    return value
+
+
+def _fieldValue(fields, name):
+    """
+    Returns RFC 9421 section 2.1 component value of field name, or None when
+    absent: each line stripped, obsolete line folding replaced by a single
+    space, lines joined by ', '.
+    """
+    lines = fields.get(name)
+    if lines is None:
+        return None
+    # RFC 9421 section 2.1 strips SP and HTAB only; str.strip() would also
+    # remove characters such as \x85 and \xa0 that an intermediary can add.
+    return ", ".join(_ObsFold.sub(" ", line).strip(" \t") for line in lines)
+
+
+def _component(component):
+    """
+    Returns component identifier as http_sfv.Item.
+
+    component may be an http_sfv.Item (as parsed from Signature-Input), a
+    serialized identifier such as '"@path";req' (wire form, must already be
+    lowercase), or a plain name such as 'Content-Type' (local caller form,
+    lowercased as a convenience).
+    """
+    if isinstance(component, http_sfv.Item):
+        item = component
+    elif isinstance(component, str) and component.startswith('"'):
+        item = http_sfv.Item()
+        try:
+            item.parse(component.encode("utf-8"))
+        except ValueError as ex:
+            raise HttpSigMalformedSignatureInputError(
+                f"Component identifier {component} does not parse.") from ex
+    elif isinstance(component, str) and component:
+        return http_sfv.Item(component.lower())
+    else:
+        raise HttpSigMalformedSignatureInputError(
+            f"Invalid component identifier {component!r}.")
+
+    if type(item.value) is not str or not item.value:  # String, not Token
+        raise HttpSigMalformedSignatureInputError(
+            f"Component identifier {item} is not a String.")
+    if item.value != item.value.lower():
+        raise HttpSigMalformedSignatureInputError(
+            f"Component identifier {item} is not lowercase.")
+    return item
+
+
+def _componentIdentity(item):
+    """Two identifiers that differ only in the order of their parameters are
+    duplicates."""
+    return item.value, frozenset((k, repr(v)) for k, v in item.params.items())
+
+
+def _serialize(item):
+    """Serialized component identifier, e.g. '"@path";req'."""
+    return str(item)
+
+
+def _components(covered, *, response):
+    """
+    Returns list of http_sfv.Item for covered after the profile's duplicate and
+    support checks, in that order (profile section 9).
+    """
+    items = [_component(c) for c in covered]
+
+    seen = set()
+    for item in items:
+        key = _componentIdentity(item)
+        if key in seen:
+            raise HttpSigDuplicateComponentError(
+                f"Component {_serialize(item)} is covered more than once.")
+        seen.add(key)
+
+    for item in items:
+        name = item.value
+        for param, value in item.params.items():
+            if param != "req" or value is not True:
+                raise HttpSigUnsupportedComponentError(
+                    f"Component {_serialize(item)} has unsupported parameter "
+                    f"{param}.")
+            if not response:
+                raise HttpSigUnsupportedComponentError(
+                    f"Component {_serialize(item)}: req is only valid in a "
+                    "response.")
+        if name.startswith("@"):
+            if name not in _Derived:
+                raise HttpSigUnsupportedComponentError(
+                    f"Derived component {name} is not supported.")
+            if name == "@status" and (not response or "req" in item.params):
+                raise HttpSigUnsupportedComponentError(
+                    f"Component {_serialize(item)} is only valid on a "
+                    "response.")
+            if name != "@status" and response and "req" not in item.params:
+                raise HttpSigUnsupportedComponentError(
+                    f"Component {_serialize(item)} targets a request; on a "
+                    "response it needs req.")
+    return items
+
+
+_DefaultPorts = {"http": ":80", "https": ":443"}
+
+# RFC 3986 section 3.2: host, an IP-literal in brackets or a reg-name (a list
+# separator ',' and userinfo's '@' excluded), and an optional port of digits.
+_Authority = re.compile(
+    r"\A(?:\[[0-9a-z:.]+\]|[a-z0-9\-._~!$&'()*+;=%]*)(?::[0-9]*)?\Z")
+
+
+def _normalizeAuthority(authority, scheme=None):
+    """
+    Returns authority normalized for @authority (RFC 9421 section 2.2.3,
+    profile section 2): lowercased, with the default port of scheme removed
+    (':443' for https, ':80' for http).
+
+    With scheme None, as for a verifier that has only the Host header and so
+    does not know the scheme the request was sent with, no port is removed:
+    the authority is used as received. A Host value has had SP and HTAB
+    trimmed as a field value before it gets here, and nothing else.
+
+    Parameters:
+        authority (str | bytes): host[:port], bytes decoded as latin-1
+        scheme (str | bytes | None): scheme the request was sent with
+    """
+    authority = _text(authority).lower()
+    port = _DefaultPorts.get((_text(scheme) or "").lower())
+    if port is not None and authority.endswith(port):
+        return authority[:-len(port)]
+    return authority
+
+
+def _authorityValue(authority, fields, scheme):
+    """
+    Returns the @authority component value: authority, else the Host field,
+    normalized for scheme, or None when neither is present.
+
+    Raises HttpSigSignatureMismatchError when the value is not a valid
+    authority, so the base cannot be built (profile sections 2 and 9).
+    """
+    if authority is None:
+        authority = _fieldValue(fields, "host")
+        if authority is None:
+            return None
+    authority = _text(authority)
+    # checked before lowercasing, which reads U+212A KELVIN SIGN as 'k'
+    value = (_normalizeAuthority(authority, scheme) if authority.isascii()
+             else authority)
+    if not value.isascii() or not _Authority.match(value):
+        raise HttpSigSignatureMismatchError(
+            f"Signature base cannot be built: {value!r} is not a valid "
+            "authority.")
+    return value
+
+
+_StatusLine = re.compile(r"\A([1-9][0-9]{2})(?: .*)?\Z", re.DOTALL)
+
+
+def _statusCode(status):
+    """
+    Returns int status code from an int, or from a str whose first token is
+    the three digit code, such as falcon's '200 OK'.
+
+    Raises ValueError for anything else.
+    """
+    if type(status) is int:
+        if 100 <= status <= 999:
+            return status
+    elif isinstance(status, str):
+        match = _StatusLine.match(status)
+        if match:
+            return int(match.group(1))
+    raise ValueError(f"Invalid response status {status!r}.")
+
+
+def _componentValue(item, *, method, authority, path, query, fields, status,
+                    scheme=None):
+    method, authority, path, query = (_text(v) for v in
+                                      (method, authority, path, query))
+    name = item.value
+    if name == "@method":
+        value = method
+    elif name == "@authority":
+        value = _authorityValue(authority, fields, scheme)
+    elif name == "@path":
+        value = (path or "/") if path is not None else None
+    elif name == "@query":
+        value = f"?{query or ''}"
+    elif name == "@status":
+        if status is None:
+            value = None
+        else:
+            try:
+                value = f"{_statusCode(status):03d}"
+            except ValueError as ex:
+                raise HttpSigSignatureMismatchError(
+                    f"Signature base cannot be built: {ex}") from ex
+    else:
+        value = _fieldValue(fields, name)
+
+    if value is None:
+        raise HttpSigMissingComponentError(
+            f"Covered component {_serialize(item)} is absent from the "
+            "message.")
+    return value
+
+
+def _signatureParams(*, created, keyid, expires=None, nonce=None, alg=None,
+                    tag=None):
+    """
+    Returns dict of signature parameters in the order a signer emits them:
+    created, expires, nonce, alg, keyid, tag, omitting those that are None.
+    """
+    values = dict(created=created, expires=expires, nonce=nonce, alg=alg,
+                  keyid=keyid, tag=tag)
+    return {name: values[name] for name in _ParamOrder
+            if values[name] is not None}
+
+
+def _innerList(items, params):
+    """The @signature-params Inner List, which is also the Signature-Input
+    member, so the two are serialized by one function."""
+    inner = http_sfv.InnerList()
+    for item in items:
+        copy = http_sfv.Item(item.value)
+        copy.params.update(item.params)
+        inner.append(copy)
+    inner.params.update(params)
+    return inner
+
+
+def _signatureParamsValue(items, params):
+    return str(_innerList(items, params))
+
+
+def signatureBase(covered, params, *, method=None, authority=None, path=None,
+                  query=None, headers=None, status=None, request=None,
+                  scheme=None):
+    """
+    Returns the RFC 9421 section 2.5 signature base as str.
+
+    Parameters:
+        covered (list): component identifiers in signature order. Each is an
+            http_sfv.Item, a serialized identifier such as '"@path";req' (must
+            be lowercase), or a plain name (lowercased).
+        params (Mapping): signature parameters, serialized in their own order.
+            A signer passes them in the order profile section 4 gives
+            (created, expires, nonce, alg, keyid, tag); a verifier passes the
+            parameters exactly as parsed, so wire order is kept.
+        method (str): @method, exactly as sent
+        authority (str): target authority, host[:port]; None means Host
+        path (str): @path as sent, percent-encoding included
+        query (str): query as sent without the leading '?'; None or '' is none
+            method, authority, path and query may each be bytes, decoded as
+            latin-1.
+        headers: target message fields, mapping or iterable of pairs
+        status (int | str): response status, an int or a status line such
+            as '200 OK'. Set means the target is a response.
+        request (Requestage): request answered, for components marked req
+        scheme (str): scheme the request was sent with, 'http' or 'https',
+            whose default port @authority drops; None, as for a verifier that
+            has only Host, drops none (profile section 2). Ignored for a
+            response, whose req components use request.scheme.
+
+    Raises:
+        HttpSigMalformedSignatureInputError, HttpSigDuplicateComponentError,
+        HttpSigUnsupportedComponentError, HttpSigMissingComponentError, and
+        HttpSigSignatureMismatchError when a component value has a newline or
+        a non-ASCII character, or @authority is not a valid authority, so the
+        base cannot be built
+    """
+    response = status is not None
+    items = _components(covered, response=response)
+    fields = _fieldLines(headers)
+    reqFields = _fieldLines(request.headers) if request is not None else {}
+
+    lines = []
+    for item in items:
+        if "req" in item.params:
+            if request is None:
+                raise HttpSigMissingComponentError(
+                    f"Component {_serialize(item)} needs the request, which "
+                    "was not supplied.")
+            value = _componentValue(item, method=request.method,
+                                    authority=request.authority,
+                                    path=request.path, query=request.query,
+                                    fields=reqFields, status=None,
+                                    scheme=request.scheme)
+        else:
+            value = _componentValue(item, method=method, authority=authority,
+                                    path=path, query=query, fields=fields,
+                                    status=status, scheme=scheme)
+        if "\n" in value or "\r" in value or not value.isascii():
+            raise HttpSigSignatureMismatchError(
+                "Signature base cannot be built: the value of "
+                f"{_serialize(item)} has a newline or a non-ASCII character.")
+        lines.append(f"{_serialize(item)}: {value}")
+
+    lines.append(f'"@signature-params": {_signatureParamsValue(items, params)}')
+    return "\n".join(lines)
 
 
 _BareItemStart = frozenset(b"=,( \t")

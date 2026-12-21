@@ -1,0 +1,3 @@
+# The shared RFC 9421 vectors are verbatim copies of fiki output. Marking
+# them generated folds them in GitHub diffs, so review reads the code.
+tests/end/vectors/** linguist-generated=true

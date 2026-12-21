@@ -17,10 +17,16 @@ The tests follow the layers of keri.end.httpsigning, each layer under a
 an AID, signing, legacy verification, canonical request verification,
 response verification, and routing.
 """
+import base64
+import json
+import pathlib
+from urllib.parse import urlsplit
 
 import pytest
 
 from keri import kering
+from keri.core import MtrDex
+from keri.core.signing import Signer
 from keri.end import httpsigning as hs
 
 
@@ -241,3 +247,651 @@ def test_padding_is_added_only_to_byte_sequences():
     value = b'a=:ab:, s="x:ab:";t=y:ab, l=(:abc: :a:)'
     assert hs._padByteSequences(value) == \
         b'a=:ab==:, s="x:ab:";t=y:ab, l=(:abc=: :a:)'
+    # a gains '==' and the first member of l one '='; the String s and the
+    # Token y:ab are untouched, and :a:, one character, is left for the
+    # parser to refuse
+
+
+# Layer 3: the signature base (RFC 9421 section 2).
+
+# RFC 9421 Appendix B.1.4, test-key-ed25519, JWK form.
+B14_D = "n4Ni-HpISpVObnQMW0wOhCKROaIKqKtW_2ZYb2p9KcU"
+B14_X = "JrQLj5P_89iXES9-vFgrIy29clF9CC_oPPsw3c5D0bs"
+
+
+def b64url(s):
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+def b14Signer():
+    """The RFC's test-key-ed25519 as a keripy signer."""
+    return Signer(raw=b64url(B14_D), code=MtrDex.Ed25519_Seed,
+                  transferable=False)
+
+
+B26_COVERED = ["date", "@method", "@path", "@authority", "content-type",
+               "content-length"]
+B26_PARAMS = dict(created=1618884473, keyid="test-key-ed25519")
+B26_BASE = (
+    '"date": Tue, 20 Apr 2021 02:07:55 GMT\n'
+    '"@method": POST\n'
+    '"@path": /foo\n'
+    '"@authority": example.com\n'
+    '"content-type": application/json\n'
+    '"content-length": 18\n'
+    '"@signature-params": ("date" "@method" "@path" "@authority" '
+    '"content-type" "content-length");created=1618884473'
+    ';keyid="test-key-ed25519"'
+)
+B26_SIGNATURE = ("wqcAqbmYJ2ji2glfAMaRy4gruYYnx2nEFN2HN6jrnDnQCK1"
+                 "u02Gb04v9EDgwUPiu4A0w6vuQv5lIp5WPpBKRCw==")
+
+
+def test_signature_params_emit_order():
+    """A signer emits created, expires, nonce, alg, keyid, tag, in that
+    order (profile section 4)."""
+    emitted = hs._signatureParams(tag="t", keyid="k", alg="ed25519",
+                                  nonce="n", expires=2, created=1)
+    assert list(emitted) == ["created", "expires", "nonce", "alg", "keyid",
+                             "tag"]
+
+
+def test_signature_params_omit_none():
+    """A parameter that is None is not emitted."""
+    emitted = hs._signatureParams(created=1618884473,
+                                  keyid="test-key-ed25519")
+    assert list(emitted) == ["created", "keyid"]
+
+
+def test_signature_base_keeps_received_param_order():
+    """A verifier reserializes the parameters in the order received, not in
+    emit order."""
+    base = hs.signatureBase(["@method"], {"keyid": "k", "created": 1},
+                            method="GET")
+    assert base == ('"@method": GET\n'
+                    '"@signature-params": ("@method");keyid="k";created=1')
+
+
+def test_signature_base_rfc_b26():
+    """The base of RFC 9421 Appendix B.2.6, byte for byte."""
+    base = hs.signatureBase(B26_COVERED, B26_PARAMS, method="POST",
+                            authority="example.com", path="/foo",
+                            query="param=Value&Pet=dog",
+                            headers=B2_REQUEST_HEADERS)
+    assert base == B26_BASE
+
+
+def test_rfc_b26_key():
+    """The RFC's private key gives its public key as a keripy Signer."""
+    assert b14Signer().verfer.raw == b64url(B14_X)
+
+
+def test_rfc_b26_signature():
+    """Ed25519 over the B.2.6 base gives the RFC's signature, byte for
+    byte."""
+    cigar = b14Signer().sign(B26_BASE.encode("utf-8"))
+    assert base64.b64encode(cigar.raw).decode() == B26_SIGNATURE
+
+
+def test_rfc_b26_signature_verifies():
+    """The RFC's B.2.6 signature verifies over its base and no other."""
+    verfer = b14Signer().verfer
+    sig = base64.b64decode(B26_SIGNATURE)
+    assert verfer.verify(sig=sig, ser=B26_BASE.encode())
+    assert not verfer.verify(sig=sig, ser=B26_BASE.encode() + b" ")
+
+
+def test_signature_base_lowercases_plain_names():
+    """A plain field name from a local caller is lowercased."""
+    covered = ["Date", "@method", "@path", "@authority", "Content-Type",
+               "Content-Length"]
+    base = hs.signatureBase(covered, B26_PARAMS, method="POST",
+                            authority="example.com", path="/foo",
+                            headers=dict(B2_REQUEST_HEADERS))
+    assert base == B26_BASE
+
+
+def test_signature_base_authority_falls_back_to_host():
+    """With no authority given, @authority is the Host field."""
+    base = hs.signatureBase(B26_COVERED, B26_PARAMS, method="POST",
+                            path="/foo", headers=B2_REQUEST_HEADERS)
+    assert base == B26_BASE
+
+
+# RFC 9421 Appendix B.2's test-request, as the request a response answers.
+B2_REQUEST = hs.Requestage(method="POST", authority="example.com",
+                           path="/foo", query="param=Value&Pet=dog",
+                           headers=B2_REQUEST_HEADERS, body=B2_REQUEST_BODY)
+
+
+def test_signature_base_rfc_2_4_response():
+    """A response base binds the request's components marked req, as in the
+    first example of RFC 9421 section 2.4."""
+    base = hs.signatureBase(
+        ['"@status"', '"content-digest"', '"content-type"',
+         '"@authority";req', '"@method";req', '"@path";req',
+         '"content-digest";req'],
+        {"created": 1618884479, "keyid": "test-key-ecc-p256"},
+        status=503, headers=B24_RESPONSE_HEADERS, request=B2_REQUEST)
+    assert base == (
+        '"@status": 503\n'
+        '"content-digest": sha-512=:0Y6iCBzGg5rZtoXS95Ijz03mslf6KAMCloESHObf'
+        'wnHJDbkkWWQz6PhhU9kxsTbARtY2PTBOzq24uJFpHsMuAg==:\n'
+        '"content-type": application/json\n'
+        '"@authority";req: example.com\n'
+        '"@method";req: POST\n'
+        '"@path";req: /foo\n'
+        '"content-digest";req: sha-512=:WZDPaVn/7XgHaAy8pmojAkGWoRx2UFChF41A'
+        '2svX+TaPm+AbwAgBWnrIiYllu7BNNyealdVLvRwEmTHWXvJwew==:\n'
+        '"@signature-params": ("@status" "content-digest" "content-type" '
+        '"@authority";req "@method";req "@path";req "content-digest";req)'
+        ';created=1618884479;keyid="test-key-ecc-p256"')
+
+
+def test_signature_base_rfc_2_4_request_query_and_field():
+    """A response base binds the request's @query and a request field, as in
+    the second example of RFC 9421 section 2.4."""
+    base = hs.signatureBase(
+        ['"@status"', '"@query";req', '"content-length";req'],
+        {"created": 1618884479, "keyid": "test-key-ecc-p256"},
+        status=503, headers=B24_RESPONSE_HEADERS, request=B2_REQUEST)
+    assert base == (
+        '"@status": 503\n'
+        '"@query";req: ?param=Value&Pet=dog\n'
+        '"content-length";req: 18\n'
+        '"@signature-params": ("@status" "@query";req "content-length";req)'
+        ';created=1618884479;keyid="test-key-ecc-p256"')
+
+
+def test_signature_base_req_needs_the_request():
+    """A component marked req cannot be built without the request."""
+    with pytest.raises(hs.HttpSigMissingComponentError,
+                       match="needs the request"):
+        hs.signatureBase(["@status", '"@method";req'], {}, status=200)
+
+
+def test_signature_base_rfc_2_1_field_values():
+    """Field values are canonicalized as in RFC 9421 section 2.1's
+    examples."""
+    headers = [
+        ("Host", "www.example.com"),
+        ("Date", "Tue, 20 Apr 2021 02:07:56 GMT"),
+        ("X-OWS-Header", "   Leading and trailing whitespace.   "),
+        ("X-Obs-Fold-Header", "Obsolete\r\n    line folding."),
+        ("Cache-Control", "max-age=60"),
+        ("Cache-Control", "   must-revalidate"),
+        ("Example-Dict", " a=1,    b=2;x=1;y=2,   c=(a   b   c)"),
+        ("X-Empty-Header", ""),
+    ]
+    base = hs.signatureBase(
+        ["host", "date", "x-ows-header", "x-obs-fold-header", "cache-control",
+         "example-dict", "x-empty-header"], {}, headers=headers)
+    lines = base.split("\n")
+    assert lines[0] == '"host": www.example.com'
+    assert lines[1] == '"date": Tue, 20 Apr 2021 02:07:56 GMT'
+    # leading and trailing SP stripped
+    assert lines[2] == '"x-ows-header": Leading and trailing whitespace.'
+    # an obsolete line fold becomes one SP
+    assert lines[3] == '"x-obs-fold-header": Obsolete line folding.'
+    # two field lines joined by ', ', each stripped
+    assert lines[4] == '"cache-control": max-age=60, must-revalidate'
+    # whitespace inside a value is kept
+    assert lines[5] == '"example-dict": a=1,    b=2;x=1;y=2,   c=(a   b   c)'
+    # an empty value keeps the SP after the colon
+    assert lines[6] == '"x-empty-header": '
+
+
+def test_signature_base_list_value_is_field_lines():
+    """A list value in a header mapping is several field lines."""
+    base = hs.signatureBase(
+        ["cache-control"], {},
+        headers={"Cache-Control": ["max-age=60", "must-revalidate"]})
+    assert base.split("\n")[0] == \
+        '"cache-control": max-age=60, must-revalidate'
+
+
+def fieldLine(value):
+    """First line of a base covering field x with value."""
+    return hs.signatureBase(["x"], {}, headers={"x": value}).split("\n")[0]
+
+
+def test_signature_base_strips_only_sp_and_htab():
+    """Only SP and HTAB are stripped from a field value (RFC 9421 section
+    2.1)."""
+    # SP and HTAB at both ends
+    assert fieldLine(" \tabc\t ") == '"x": abc'
+    # VT is ASCII but not SP or HTAB, so it stays
+    assert fieldLine("abc\x0b") == '"x": abc\x0b'
+
+
+def test_signature_base_refuses_non_ascii_field_value():
+    """A field value with a non-ASCII character cannot be built into a base,
+    which is signature-mismatch (profile section 9)."""
+    # NEL, which str.strip() would remove
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        fieldLine("abc\x85")
+    # NBSP, which str.strip() would remove
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        fieldLine("\xa0abc")
+    # e acute
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        fieldLine("caf\xe9")
+
+
+def test_signature_base_refuses_newline_in_field_value():
+    """A field value with a newline cannot be built into a base, which is
+    signature-mismatch (profile section 9)."""
+    # LF that is not an obsolete line fold
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        fieldLine("a\nb")
+    # CR
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        fieldLine("a\rb")
+
+
+def test_signature_base_refuses_unbuildable_derived_values():
+    """A derived component with a newline or a non-ASCII character cannot be
+    built into a base, which is signature-mismatch."""
+    covered = ["@method", "@path"]
+    # LF in the method
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        hs.signatureBase(covered, {}, method="G\nET", path="/")
+    # E acute in the method
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        hs.signatureBase(covered, {}, method="G\xc9T", path="/")
+    # LF in the path
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        hs.signatureBase(covered, {}, method="GET", path="/a\nb")
+
+
+def test_signature_base_decodes_bytes_headers():
+    """Header names and values given as bytes are decoded as latin-1."""
+    # a bytes name and value
+    base = hs.signatureBase(["x-foo"], {}, headers={b"X-Foo": b"v"})
+    assert base.split("\n")[0] == '"x-foo": v'
+    # a list of field lines, bytes and str mixed
+    base = hs.signatureBase(["x-foo"], {}, headers=[(b"X-Foo", [b"a", "b"])])
+    assert base.split("\n")[0] == '"x-foo": a, b'
+
+
+def baseLine(component, **kwa):
+    """First line of a base covering component alone."""
+    return hs.signatureBase([component], {}, **kwa).split("\n")[0]
+
+
+def test_signature_base_method_keeps_case():
+    """@method is the method exactly as sent, without case transformation
+    (RFC 9421 section 2.2.1)."""
+    assert baseLine("@method", method="post") == '"@method": post'
+
+
+def test_signature_base_path():
+    """@path is the path as sent, percent-encoding included, and '/' for an
+    empty path."""
+    # empty
+    assert baseLine("@path", path="") == '"@path": /'
+    # as sent, no decoding or case change
+    assert baseLine("@path", path="/a:b/%7E/x%2fy") == \
+        '"@path": /a:b/%7E/x%2fy'
+
+
+def test_signature_base_query():
+    """@query is '?' and the query as sent, and a bare '?' for none."""
+    # no query
+    assert baseLine("@query", query=None) == '"@query": ?'
+    # an empty query
+    assert baseLine("@query", query="") == '"@query": ?'
+    # as sent
+    assert baseLine("@query", query="param=value&foo=bar&baz=bat%2Dman") == \
+        '"@query": ?param=value&foo=bar&baz=bat%2Dman'
+
+
+def test_signature_base_authority_is_lowercased():
+    """@authority is lowercased, from the caller or from Host."""
+    # from the caller
+    assert baseLine("@authority", authority="WWW.Example.COM") == \
+        '"@authority": www.example.com'
+    # from Host, port kept
+    assert baseLine("@authority", headers={"host": "Example.com:8080"}) == \
+        '"@authority": example.com:8080'
+
+
+def test_signature_base_status():
+    """@status is the three digit code, from an int or a status line."""
+    # an int
+    assert baseLine("@status", status=200) == '"@status": 200'
+    # falcon's status line
+    assert baseLine("@status", status="200 OK") == '"@status": 200'
+
+
+def requestBase(covered, **kwa):
+    """Base of a request to example.com covering covered."""
+    kwa.setdefault("method", "GET")
+    kwa.setdefault("path", "/")
+    kwa.setdefault("headers", {"host": "example.com", "x": "1"})
+    return hs.signatureBase(covered, {}, **kwa)
+
+
+def test_signature_base_refuses_unsupported_derived_components():
+    """A derived component outside the profile's five is
+    unsupported-component (profile section 2)."""
+    with pytest.raises(hs.HttpSigUnsupportedComponentError,
+                       match="@target-uri"):
+        requestBase(["@target-uri"])
+    with pytest.raises(hs.HttpSigUnsupportedComponentError,
+                       match="@scheme"):
+        requestBase(["@scheme"])
+    with pytest.raises(hs.HttpSigUnsupportedComponentError,
+                       match="@request-target"):
+        requestBase(["@request-target"])
+    with pytest.raises(hs.HttpSigUnsupportedComponentError,
+                       match="@query-param"):
+        requestBase(["@query-param"])
+    with pytest.raises(hs.HttpSigUnsupportedComponentError,
+                       match="@signature-params"):
+        requestBase(["@signature-params"])
+    with pytest.raises(hs.HttpSigUnsupportedComponentError,
+                       match="@nope"):
+        requestBase(["@nope"])
+
+
+def test_signature_base_refuses_component_parameters():
+    """A component parameter other than req is unsupported-component
+    (profile section 2)."""
+    # sf, strict serialization
+    with pytest.raises(hs.HttpSigUnsupportedComponentError, match="sf"):
+        requestBase(['"x";sf'])
+    # key, a Dictionary member
+    with pytest.raises(hs.HttpSigUnsupportedComponentError, match="key"):
+        requestBase(['"x";key="a"'])
+    # bs, binary-wrapped
+    with pytest.raises(hs.HttpSigUnsupportedComponentError, match="bs"):
+        requestBase(['"x";bs'])
+    # tr, a trailer
+    with pytest.raises(hs.HttpSigUnsupportedComponentError, match="tr"):
+        requestBase(['"x";tr'])
+    # name, of @query-param
+    with pytest.raises(hs.HttpSigUnsupportedComponentError, match="name"):
+        requestBase(['"@query-param";name="a"'])
+
+
+def test_signature_base_refuses_req_on_a_request():
+    """req is valid only in a response."""
+    with pytest.raises(hs.HttpSigUnsupportedComponentError,
+                       match="req is only valid in a response"):
+        requestBase(['"@method";req'])
+
+
+def test_signature_base_refuses_status_on_a_request():
+    """@status is valid only in a response."""
+    with pytest.raises(hs.HttpSigUnsupportedComponentError,
+                       match="only valid on a response"):
+        requestBase(["@status"])
+
+
+EMPTY_REQUEST = hs.Requestage(method="GET", authority="a", path="/",
+                              query=None, headers={}, body=b"")
+
+
+def test_signature_base_refuses_status_with_req():
+    """@status never carries req: a request has no status."""
+    with pytest.raises(hs.HttpSigUnsupportedComponentError,
+                       match="only valid on a response"):
+        requestBase(['"@status";req'], status=200, request=EMPTY_REQUEST)
+
+
+def test_signature_base_response_needs_req_on_request_components():
+    """On a response, a derived component of the request needs req."""
+    with pytest.raises(hs.HttpSigUnsupportedComponentError,
+                       match="on a response it needs req"):
+        requestBase(["@method"], status=200, request=EMPTY_REQUEST)
+
+
+def test_signature_base_refuses_uppercase_wire_name():
+    """A serialized (wire form) component name must already be lowercase."""
+    with pytest.raises(hs.HttpSigMalformedSignatureInputError,
+                       match="not lowercase"):
+        requestBase(['"X"'])
+
+
+def test_signature_base_refuses_duplicates():
+    """A component covered twice is duplicate-component."""
+    # the same derived component
+    with pytest.raises(hs.HttpSigDuplicateComponentError):
+        requestBase(["@method", "@path", "@method"])
+    # the same field in two cases
+    with pytest.raises(hs.HttpSigDuplicateComponentError):
+        requestBase(["x", "X"])
+
+
+def test_signature_base_duplicates_ignore_parameter_order():
+    """Duplicate detection ignores parameter order and runs before the
+    unsupported-component check (profile section 9)."""
+    # bs alone would be unsupported-component
+    answered = EMPTY_REQUEST._replace(headers={"x": "1"})
+    with pytest.raises(hs.HttpSigDuplicateComponentError):
+        hs.signatureBase(['"x";req;bs', '"x";bs;req'], {}, status=200,
+                         headers={}, request=answered)
+
+
+def test_signature_base_same_name_with_and_without_req():
+    """A field with and without req is two components, the response's and
+    the request's (RFC 9421 section 2.4)."""
+    answered = EMPTY_REQUEST._replace(headers={"x": "1"})
+    base = hs.signatureBase(["@status", "x", '"x";req'], {}, status=200,
+                            headers={"x": "2"}, request=answered)
+    lines = base.split("\n")
+    assert lines[1] == '"x": 2'  # the response's
+    assert lines[2] == '"x";req: 1'  # the request's
+
+
+def test_signature_base_refuses_absent_field():
+    """A covered field that is absent is missing-component."""
+    with pytest.raises(hs.HttpSigMissingComponentError,
+                       match="content-digest"):
+        requestBase(["content-digest"])
+
+
+def test_signature_base_refuses_absent_authority():
+    """@authority with neither an authority nor Host is missing-component."""
+    with pytest.raises(hs.HttpSigMissingComponentError, match="@authority"):
+        requestBase(["@authority"], headers={})
+
+
+def test_signature_base_none_value_is_absent():
+    """A header value of None, as some containers give for an absent field,
+    is absent, never the text 'None'."""
+    # a mapping
+    with pytest.raises(hs.HttpSigMissingComponentError):
+        hs.signatureBase(["x-none"], {}, headers={"X-None": None})
+    # pairs
+    with pytest.raises(hs.HttpSigMissingComponentError):
+        hs.signatureBase(["x-none"], {}, headers=[("X-None", None)])
+    # a list of field lines that are all None
+    with pytest.raises(hs.HttpSigMissingComponentError):
+        hs.signatureBase(["x-none"], {}, headers={"X-None": [None, None]})
+
+
+def test_signature_base_none_field_line_is_skipped():
+    """A None field line beside a real one is skipped."""
+    base = hs.signatureBase(["x"], {}, headers=[("X", None), ("X", "1")])
+    assert base.split("\n")[0] == '"x": 1'
+
+
+def test_signature_base_derived_inputs_may_be_bytes():
+    """method, authority, path, query and scheme given as bytes, as ASGI
+    gives raw_path and query_string, build the same base as str."""
+    covered = ["@method", "@authority", "@path", "@query"]
+    text = hs.signatureBase(covered, {}, method="POST",
+                            authority="keria.example:443", path="/a%20b",
+                            query="x=1", scheme="https")
+    raw = hs.signatureBase(covered, {}, method=b"POST",
+                           authority=b"Keria.Example:443", path=b"/a%20b",
+                           query=b"x=1", scheme=b"HTTPS")
+    assert raw == text
+    assert '"@authority": keria.example\n' in text  # https drops :443
+
+
+def test_normalize_authority_takes_bytes():
+    """A bytes authority and scheme normalize as str does."""
+    # http's default port dropped
+    assert hs._normalizeAuthority(b"keria.example:80", b"http") == \
+        "keria.example"
+    # no scheme, no port dropped
+    assert hs._normalizeAuthority(b"keria.example:80") == "keria.example:80"
+
+
+def test_signature_base_refuses_non_ascii_byte_in_path():
+    """A non-ASCII byte survives latin-1 decoding, and the base refuses
+    it."""
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        hs.signatureBase(["@path"], {}, path=b"/\xe9")
+
+
+def authorityLine(**kwa):
+    """First line of a base covering @authority alone."""
+    return baseLine("@authority", **kwa)
+
+
+def test_authority_drops_default_port_of_its_scheme():
+    """@authority drops the default port of the scheme the request was sent
+    with (profile section 2)."""
+    # https, 443
+    assert authorityLine(authority="Keria.Example:443", scheme="https") == \
+        '"@authority": keria.example'
+    # http, 80
+    assert authorityLine(authority="keria.example:80", scheme="http") == \
+        '"@authority": keria.example'
+    # an IPv6 literal
+    assert authorityLine(authority="[::1]:443", scheme="https") == \
+        '"@authority": [::1]'
+
+
+def test_authority_keeps_other_ports():
+    """@authority keeps a port that is not its scheme's default."""
+    # http's default port is not https's
+    assert authorityLine(authority="keria.example:80", scheme="https") == \
+        '"@authority": keria.example:80'
+    # nor https's http's
+    assert authorityLine(authority="keria.example:443", scheme="http") == \
+        '"@authority": keria.example:443'
+    # a port no scheme defaults to
+    assert authorityLine(authority="keria.example:8443", scheme="https") == \
+        '"@authority": keria.example:8443'
+    # an IPv6 literal
+    assert authorityLine(authority="[::1]:8080", scheme="https") == \
+        '"@authority": [::1]:8080'
+
+
+def test_authority_without_scheme_keeps_port():
+    """A verifier with only Host does not know the scheme, so @authority is
+    the authority or Host lowercased, with only SP and HTAB trimmed, and no
+    port removed (profile section 2)."""
+    for host in ("Keria.Example:443", "keria.example:80", "keria.example"):
+        expected = f'"@authority": {host.lower()}'
+        assert authorityLine(authority=host) == expected, host
+        assert authorityLine(headers={"Host": host}) == expected, host
+        assert authorityLine(headers={"Host": f" \t{host}\t "}) == \
+            expected, host
+
+
+def test_authority_from_host_with_known_scheme():
+    """Host with a scheme the verifier knows drops that scheme's default
+    port, as KERIA passes it."""
+    assert authorityLine(headers={"Host": "keria.example:443"},
+                         scheme="https") == '"@authority": keria.example'
+
+
+def test_authority_refuses_invalid_values():
+    """An authority that is not RFC 3986 host[:port] cannot be built into a
+    base, which is signature-mismatch (profile sections 2 and 9)."""
+    # NBSP after the host
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        authorityLine(authority="keria.example\xa0")
+    # userinfo
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        authorityLine(authority="user@keria.example")
+    # two hosts, as a list
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        authorityLine(authority="a.example, b.example")
+    # a port that is not digits
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        authorityLine(authority="keria.example:x")
+    # KELVIN SIGN, which lowercases to 'k'
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        authorityLine(authority="kelvin\u212a.example")
+    # a leading SP from the caller, who should have trimmed it
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        authorityLine(authority=" keria.example")
+    # NBSP in Host, which only SP and HTAB trimming leaves
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        authorityLine(headers={"Host": "keria.example\xa0"})
+
+
+# Shared vectors (profile section 10). Generated by fiki, independent of this
+# code, and carried identically by signify-ts, all but legacy.json; see
+# vectors/keri/README.md.
+# Every case in every file is run. A case that disagrees with this code is
+# reported against the profile, never fixed by editing the vector.
+
+VECTORS = pathlib.Path(__file__).parent / "vectors" / "keri"
+PROFILE = ("https://github.com/bakobo/fiki/blob/keri-profile-v1.2.1/docs/"
+           "keri-profile.md")
+
+# Cases this code is not a party to, by id, with the reason.
+NOT_KERIPY_CASES = {
+    "canonical-response-to-a-legacy-request":
+        "verifyResponse answers canonical requests only",
+}
+
+
+def readVectors(filename):
+    """Returns the data of a vector file, after checking its format and the
+    profile version it pins."""
+    data = json.loads((VECTORS / filename).read_text(encoding="utf-8"))
+    assert data["keri_vectors_format"] == 9, filename
+    assert data["profile"]["version"] == "1.2.1", filename
+    assert data["profile"]["where"] == PROFILE, filename
+    return data
+
+
+def vectorCases(filename, kind=None):
+    """Returns pytest params (data, case), one per case of filename, or of
+    its cases of kind, with the case id as the test id."""
+    data = readVectors(filename)
+    cases = []
+    for case in data["cases"]:
+        if kind is not None and case["kind"] != kind:
+            continue
+        reason = NOT_KERIPY_CASES.get(case["id"])
+        marks = [pytest.mark.skip(reason=reason)] if reason else []
+        cases.append(pytest.param(data, case, marks=marks, id=case["id"]))
+    return cases
+
+
+def vectorTarget(url):
+    """Returns (scheme, authority, path, query) of a vector's url, as sent. A
+    relative url leaves the authority to Host and the scheme unknown, so
+    @authority keeps whatever port Host carries (profile section 2)."""
+    parts = urlsplit(url)
+    return (parts.scheme or None, parts.netloc or None, parts.path,
+            parts.query)
+
+
+@pytest.mark.parametrize("data,case", vectorCases("rfc9421.json"))
+def test_rfc9421_vectors(data, case):
+    """Each rfc9421.json case's base and signature, byte for byte."""
+    sent = case["request"]
+    scheme, authority, path, query = vectorTarget(sent["url"])
+    emitted = hs._signatureParams(created=case["created"],
+                                  keyid=case["keyid"])
+    base = hs.signatureBase(case["covered"], emitted, method=sent["method"],
+                            scheme=scheme, authority=authority, path=path,
+                            query=query, headers=sent["headers"])
+    assert base == case["expected"]["base"]
+
+    signer = Signer(raw=bytes.fromhex(case["seed_hex"]),
+                    code=MtrDex.Ed25519_Seed, transferable=False)
+    assert signer.verfer.raw == b64url(case["public_key"])
+    raw = signer.sign(base.encode("utf-8")).raw
+    assert base64.b64encode(raw).decode() == case["expected"]["signature"]
