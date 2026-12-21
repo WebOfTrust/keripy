@@ -927,6 +927,7 @@ def test_tab_struct_suber():
         suber = TabStructSuber(db=db, subkey='bths.')
         assert isinstance(suber, TabStructSuber)
         assert not suber.sdb.flags()["dupsort"]
+        assert not suber.terse
 
         tuid = '0AAKbe-QRrZVxTMgs7gVAfp1'
         tuider = Noncer(nonce=tuid)
@@ -1051,7 +1052,51 @@ def test_tab_struct_suber():
         #keys5 = (tuid, ntagger.qb64, node1.said.qb64)  # keys1 as qb64
         #assert suber.get(keys5)
 
+        # Test with terse
+        suber = TabStructSuber(db=db, terse=True, subkey='tths.')
+        assert isinstance(suber, TabStructSuber)
+        assert not suber.sdb.flags()["dupsort"]
+        assert suber.terse
 
+        # proof0
+        assert suber.put(keys0, proof0)
+        actuals = suber.get(keys0)
+        assert len(actuals) == 5
+        assert not suber.put(keys0, proof0)  # put idempotent
+
+        assert suber.pin(keys0, proof1)  # pin not idempotent
+        assert suber.rem(keys0)
+        assert not suber.get(keys0)
+
+        assert suber.pin(keys0, proof1)
+        actuals = suber.get(keys0)
+        assert len(actuals) == 3
+
+        assert suber.pin(keys0, proof0)
+        actuals = suber.get(keys0)
+        assert len(actuals) == 5
+        assert suber.cnt() == 1
+
+        # proof1
+        assert suber.put(keys1, proof1)
+        actuals = suber.get(keys1)
+        assert len(actuals) == 3
+        assert suber.cnt() == 2
+
+        # tree0
+        assert suber.put(keys2, tree0)
+        actuals = suber.get(keys2)
+        assert len(actuals) == 3
+        assert suber.cnt() == 3
+
+        items = [items for items in suber.getTopItemIter()]
+        assert len(items) == 3
+
+        # use non Matter instances
+        #keys4 = (tuid, ntagger.qb64, node0.said.qb64)  # keys0 as qb64
+        #assert suber.get(keys4)
+        #keys5 = (tuid, ntagger.qb64, node1.said.qb64)  # keys1 as qb64
+        #assert suber.get(keys5)
 
     assert not os.path.exists(db.path)
     assert not db.opened

@@ -97,11 +97,12 @@ class Store():
 
 
     def _tokeys(self, key: str|bytes|memoryview|bytearray):
-        """Converts key bytes to keys tuple of strs by decoding by extracting
+        """Converts key bytes to keys tuple of strs by extracting
         self framed Matter instances of each key part
 
         Returns:
-            keys (tuple[str]): makes tuple by splitting key at sep
+            keys (tuple[str]): makes tuple by extraction self framed key part
+                               if self.terse then qb2 else qb64b
 
         Parameters:
             key (str|bytes|memoryview|bytearray): db key.
