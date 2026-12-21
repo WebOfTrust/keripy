@@ -8,7 +8,6 @@ Browser-safe plain-value DBer backed by PyScript storage.
 from __future__ import annotations
 
 import asyncio
-from uuid import uuid4
 
 from hio.base import doing
 from hio.help import ogler
@@ -70,7 +69,6 @@ class WebBaser(WebDBer, BaserBase):
         self.SubDbNames = SubDbNames
 
         self.name = name
-        self._storageName = f"__keripy_temp__:{name}:{uuid4().hex}" if temp else name
         self._version = None
         self.opened = False
 
@@ -113,7 +111,7 @@ class WebBaser(WebDBer, BaserBase):
 
         try:
             opened = await WebDBer.open(
-                name=self._storageName if self.temp else self.name,
+                name=self._storageName,
                 stores=self.SubDbNames,
                 clear=clear,
                 storageOpener=opener,
@@ -694,8 +692,7 @@ class WebBaser(WebDBer, BaserBase):
             from ..core import parsing
             from ..core.eventing import Kevery
 
-            name = self._storageName if self.temp else self.name
-            digest = sha256(name.encode("utf-8")).hexdigest()
+            digest = sha256(self._storageName.encode("utf-8")).hexdigest()
             copy = WebBaser(name=f"__keripy_clean__:{digest}")
             await copy.reopen(clear=True,
                               storageOpener=getattr(self, "_storageOpener", None))
