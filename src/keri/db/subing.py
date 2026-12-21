@@ -101,13 +101,13 @@ from collections.abc import Iterable
 from hio.help import ogler
 
 from ..kering import InvalidValueError
-from ..help import helping, NonStringIterable, isNamedtuple
+from ..help import helping, NonStringIterable, isNamedtuple, tobytey
 from .dbing import LMDBer
 
 if TYPE_CHECKING:
     from ..core import coring, scheming, serdering, signing
 
-from keri.core.coring import Matter, Noncer, Tagger
+from keri.core.coring import Matter, Noncer, Tagger, Labeler
 from keri.core.structing import Structor
 
 logger = ogler.getLogger()
@@ -981,12 +981,14 @@ class StructSuberBase(SuberBase):
                             .strict. Must not be None when .strict
         strict (bool): True means enforce val isinstance of .clan
                        False means do not enforce. Default False
+        terse (bool): True means use qb2 compact binary ser/des
+                      False means use qb64 human readable ser/des
 
     Assumes dupsort==False
     """
 
     def __init__(self, *pa, clan: Type[NamedTuple|None]=None, strict: bool=False,
-                            **kwa):
+                            terse: bool = False, **kwa):
         """Initialize instance
         Inherited Parameters:
             db (LMDBer): base db
@@ -1006,6 +1008,8 @@ class StructSuberBase(SuberBase):
                                           Must not be None when .strict
             strict (bool): True means enforce val isinstance of .clan
                            False means do not enforce. Default False
+            terse (bool): True means use qb2 compact binary ser/des
+                          False means use qb64 human readable ser/des
         """
         super().__init__(*pa, **kwa)
         if clan is not None and clan not in Structor.Clans:
@@ -1014,61 +1018,91 @@ class StructSuberBase(SuberBase):
         self.strict = bool(strict)
         if self.strict and self.clan is None:
             raise ValueError(f"Missing clan when strict")
+        self.terse = bool(terse)
 
 
 
-    def _tokey(self, keys: Matter|str|bytes|memoryview|Iterable, topive: bool=False):
-        """Converts keys to key bytes with proper separators and returns key bytes.
-        If keys is already str or bytes or memoryview then returns key bytes.
-        Else If keys is iterable (non-str) of strs or bytes then joins with
-        separator converts to key bytes and returns. When keys is iterable and
-        topive is True then enables partial key from top branch of key space given
-        by partial keys by appending separator to end of partial key
+    def _tokey(self, keys: Matter|str|bytes|memoryview|Iterable, **kwa):
+        """Converts keys to key bytes and returns key bytes.
+        The keys must be either a Matter instance, an Iterable of Matter instances,
+        or if self.terse, a qb2 serialized Matter instance, or an Iterable of
+        qb2 serialized Matter instances, else if not self.terse a qb64b
+        serialized Matter instance, or an Iterable of qb64b serialized Matter
+        instances,
+
+        The resulting key bytes is a concatenation of qb2/qb64b serialized Matter
+        instances self.terse determines if True qb2 binary (terse) else qb64b text
 
         Returns:
-            key (bytes): each element of keys is joined by .sep. If topive then
-                last char of key is .sep
+            key (bytes): each element of keys concatenated
 
         Parameters:
-            keys (Matter|str|bytes|memoryview|Iterable[str|bytes|memoryview]): db key or
-                Iterable of (str|bytes|memoryview) to form key.
-            topive (bool): True means treat as partial key tuple from top branch of
-                key space given by partial keys. Resultant key ends in .sep
-                character.
-                False means treat as full branch in key space. Resultant key
-                does not end in .sep character.
-                When last item in keys is empty str then will treat as
-                partial ending in sep regardless of topive value
+            keys (Iterable|Matter|str|bytes|memoryview):  must be either:
+                                Matter instance,
+                                Iterable of Matter instances,
+                                qb2 serialized Matter instance,
+                                Iterable of qb2 serialized Matter instances.
+                                qb64b serialized Matter instance,
+                                Iterable of qb64b serialized Matter instances.
         """
         if isinstance(keys, NonStringIterable):
-            keys = tuple(key.qb64 if isinstance(key, Matter) else key for key in keys)
+            if self.terse:
+                keys = tuple((key.qb2 if isinstance(key, Matter)
+                                      else Matter(qb2=tobytey(key)).qb2
+                                        for key in keys))
+            else:
+                keys = tuple((key.qb64b if isinstance(key, Matter)
+                                        else Matter(qb64b=tobytey(key)).qb64b
+                                            for key in keys))
         elif isinstance(keys, Matter):
-            keys = (keys.qb64, )
-        return super()._tokey(keys=keys, topive=topive)
+            keys = (keys.qb2, ) if self.terse else (keys.qb64b,)  # make tuple
+
+        elif keys:  # could be serialized Matter instance so des and re-ser to verify
+            # make tuple of ser/des if stern else make tuple
+            keys = ((Matter(qb2=tobytey(keys)).qb2,) if self.terse
+                                      else (Matter(qb64b=tobytey(keys)).qb64b, ))
+        else:
+            keys = (b"",)  # empty keys means return whole database
+
+        return (b''.join(key for key in keys))  # concatenate keys
 
 
     def _tokeys(self, key: str|bytes|memoryview):
-        """Converts key bytes to keys tuple of strs by decoding and then splitting
-        at separator .sep.
+        """Converts key bytes to keys tuple of strs by extracting
+        self framed Matter instances of each key part
 
         Returns:
-            keys (tuple[str]): makes tuple by splitting key at sep
+            keys (tuple[str]): makes tuple by extraction self framed key part
+                               if self.terse then qb2 else qb64b
 
         Parameters:
-            key (str|bytes|memoryview): db key.
+            key (str|bytes|memoryview|bytearray): db key.
         """
-        keys = super()._tokeys(key=key)
-        return tuple(Matter(qb64b=key) for key in keys)
+        if isinstance(key, memoryview):  # memoryview of bytes
+            key = bytes(key)
+        if hasattr(key, "encode"):  # str
+            key = key.encode()  # convert to bytes
+        key = bytearray(key)  # make copy so can strip
+        keys = list()
+        while key:
+            if self.terse:
+                keys.append(Matter(qb2=key, strip=True))
+            else:
+                keys.append(Matter(qb64b=key, strip=True))
+        return keys
 
 
     def _ser(self, val: NamedTuple):
         """Serialize value to bytes to store in db
+        Stores clan.__class__.__name__ as Labeler instance before structor
+        so can extract structor when deserializing
 
         Parameters:
             val (NamedTuple): instance whose class is in Structor.Clans
 
         Returns:
-            bytes: serialized qb64b bytes suitable for db storage.
+            ser (bytes): serialized bytes suitable for db storage.
+                         if terse then qb2 binary, else qb64 text
 
         Raises:
             TypeError: wrong instance class
@@ -1088,23 +1122,43 @@ class StructSuberBase(SuberBase):
         else:
             structor = Structor(data=val, clan=clan)
 
-        return self.sep.join((clan.__name__, structor.qb64)).encode()
+        labeler = Labeler(label=clan.__name__)
+        ser = bytearray()
+        if self.terse:
+            ser.extend(labeler.qb2)
+            ser.extend(structor.qb2)
+        else:
+            ser.extend(labeler.qb64b)
+            ser.extend(structor.qb64b)
+
+        return bytes(ser)  # make bytes
 
 
-    def _des(self, val: memoryview | bytes):
+    def _des(self, val: memoryview|bytes|bytearray):
         """Deserialize val to NamedTuple instance from Structor.Clans given by
         Structor instance .data with field values as Matter instances
+        Retrieves clan.__class__.__name__ as Labeler instance before structor
+        so can extract structor while deserializing
+
+        Returns:
+           data (NamedTuple): instance from Structor.Clans
 
         Parameters:
-            val (memoryview | bytes): convertable to Structor data namedtuple
-                                      whose class in in Structor.Clans
+            val (memoryview|bytes|bytearray): convertable to Structor data
+                        namedtuple whose class in in Structor.Clans
+                        is self.terse then qb2 binary else qb64 text
         """
         if isinstance(val, memoryview):  # memoryview is always bytes
             val = bytes(val)  # convert to bytes
-        if hasattr(val, "decode"):  # bytes
-            val = val.decode("utf-8")  # convert to str
+        if not isinstance(val, bytearray):
+            val = bytearray(val)
 
-        clan, qb64 = val.split(self.sep, maxsplit=1)  # left split
+        # extract clan name from front of val as label
+        if self.terse:
+            clan = Labeler(qb2=val, strip=True).label
+        else:
+            clan = Labeler(qb64b=val, strip=True).label
+
         try:
             clan = Structor.Clans[clan]  # convert from .__name__ to class
         except KeyError as ex:
@@ -1113,10 +1167,12 @@ class StructSuberBase(SuberBase):
         if self.strict and not issubclass(clan, self.clan):
             raise TypeError(f"Expected type={self.clan}, got {clan}")
 
-        # we could make StructSuber more general by allowing the clan stored
-        # to be the orginally serialized val's class instead of .clan
-        # then .clan is the default but not forced
-        return Structor(clan=clan, qb64=qb64).data
+        if self.terse:
+            structor = Structor(clan=clan, qb2=val).data
+        else:
+            structor = Structor(clan=clan, qb64b=val).data
+
+        return structor
 
 
 class StructSuber(StructSuberBase, Suber):
@@ -1148,6 +1204,8 @@ class StructSuber(StructSuberBase, Suber):
                                     Must not be None when .strict
         strict (bool): True means enforce val isinstance of .clan
                        False means do not enforce. Default False
+        terse (bool): True means use qb2 compact binary ser/des
+                      False means use qb64 human readable ser/des
 
     Assumes dupsort==False
     """
@@ -1201,11 +1259,13 @@ class TabStructSuberBase(SuberBase):
             False means do not reverify. Default False
 
     Attributes:
+        terse (bool): True means use qb2 compact binary ser/des
+                      False means use qb64 human readable ser/des
 
     Assumes dupsort==False
     """
 
-    def __init__(self, *pa, **kwa):
+    def __init__(self, *pa, terse: bool = False, **kwa):
         """Initialize instance
         Inherited Parameters:
             db (LMDBer): base db
@@ -1219,54 +1279,83 @@ class TabStructSuberBase(SuberBase):
                 False means do not reverify. Default False
 
         Parameters:
+            terse (bool): True means use qb2 compact binary ser/des
+                          False means use qb64 human readable ser/des
 
         """
         super().__init__(*pa, **kwa)
+        self.terse = bool(terse)
 
 
 
     def _tokey(self, keys: Matter|str|bytes|memoryview|Iterable, topive: bool=False):
-        """Converts keys to key bytes with proper separators and returns key bytes.
-        If keys is already str or bytes or memoryview then returns key bytes.
-        Else If keys is iterable (non-str) of strs or bytes then joins with
-        separator converts to key bytes and returns. When keys is iterable and
-        topive is True then enables partial key from top branch of key space given
-        by partial keys by appending separator to end of partial key
+        """Converts keys to key bytes and returns key bytes.
+        The keys must be either a Matter instance, an Iterable of Matter instances,
+        or if self.terse, a qb2 serialized Matter instance, or an Iterable of
+        qb2 serialized Matter instances, else if not self.terse a qb64b
+        serialized Matter instance, or an Iterable of qb64b serialized Matter
+        instances,
+
+        The resulting key bytes is a concatenation of qb2/qb64b serialized Matter
+        instances self.terse determines if True qb2 binary (terse) else qb64b text
 
         Returns:
-            key (bytes): each element of keys is joined by .sep. If topive then
-                last char of key is .sep
+            key (bytes): each element of keys concatenated
 
         Parameters:
-            keys (Matter|str|bytes|memoryview|Iterable[str|bytes|memoryview]): db key or
-                Iterable of (str|bytes|memoryview) to form key.
-            topive (bool): True means treat as partial key tuple from top branch of
-                key space given by partial keys. Resultant key ends in .sep
-                character.
-                False means treat as full branch in key space. Resultant key
-                does not end in .sep character.
-                When last item in keys is empty str then will treat as
-                partial ending in sep regardless of topive value
+            keys (Iterable|Matter|str|bytes|memoryview):  must be either:
+                                Matter instance,
+                                Iterable of Matter instances,
+                                qb2 serialized Matter instance,
+                                Iterable of qb2 serialized Matter instances.
+                                qb64b serialized Matter instance,
+                                Iterable of qb64b serialized Matter instances.
         """
         if isinstance(keys, NonStringIterable):
-            keys = tuple(key.qb64 if isinstance(key, Matter) else key for key in keys)
+            if self.terse:
+                keys = tuple((key.qb2 if isinstance(key, Matter)
+                                      else Matter(qb2=tobytey(key)).qb2
+                                        for key in keys))
+            else:
+                keys = tuple((key.qb64b if isinstance(key, Matter)
+                                        else Matter(qb64b=tobytey(key)).qb64b
+                                            for key in keys))
         elif isinstance(keys, Matter):
-            keys = (keys.qb64, )
-        return super()._tokey(keys=keys, topive=topive)
+            keys = (keys.qb2, ) if self.terse else (keys.qb64b,)  # make tuple
+
+        elif keys:  # could be serialized Matter instance so des and re-ser to verify
+            # make tuple of ser/des if stern else make tuple
+            keys = ((Matter(qb2=tobytey(keys)).qb2,) if self.terse
+                                      else (Matter(qb64b=tobytey(keys)).qb64b, ))
+        else:
+            keys = (b"",)  # empty keys means return whole database
+
+        return (b''.join(key for key in keys))  # concatenate keys
 
 
     def _tokeys(self, key: str|bytes|memoryview):
-        """Converts key bytes to keys tuple of strs by decoding and then splitting
-        at separator .sep.
+        """Converts key bytes to keys tuple of strs by extracting
+        self framed Matter instances of each key part
 
         Returns:
-            keys (tuple[str]): makes tuple by splitting key at sep
+            keys (tuple[str]): makes tuple by extraction self framed key part
+                               if self.terse then qb2 else qb64b
 
         Parameters:
-            key (str|bytes|memoryview): db key.
+            key (str|bytes|memoryview|bytearray): db key.
         """
-        keys = super()._tokeys(key=key)
-        return tuple(Matter(qb64b=key) for key in keys)
+        if isinstance(key, memoryview):  # memoryview of bytes
+            key = bytes(key)
+        if hasattr(key, "encode"):  # str
+            key = key.encode()  # convert to bytes
+        key = bytearray(key)  # make copy so can strip
+        keys = list()
+        while key:
+            if self.terse:
+                keys.append(Matter(qb2=key, strip=True))
+            else:
+                keys.append(Matter(qb64b=key, strip=True))
+        return keys
 
 
     def _ser(self, val: NamedTuple):
@@ -1301,7 +1390,10 @@ class TabStructSuberBase(SuberBase):
                 structor = Structor(gang=v, clan=clan)
             else:
                 structor = Structor(data=v, clan=clan)
-            ser.extend(structor.qb64b)
+            if self.terse:
+                ser.extend(structor.qb2)
+            else:
+                ser.extend(structor.qb64b)
 
         return bytes(ser)
 
@@ -1330,12 +1422,19 @@ class TabStructSuberBase(SuberBase):
         val = bytearray(val)  # make bytearray copy so can strip
         tabs = list()
         while val:
-            tagger = Tagger(qb64b=val)  # peek at tagger no strip
+            if self.terse:
+                tagger = Tagger(qb2=val)  # peek at tagger no strip
+            else:
+                tagger = Tagger(qb64b=val)  # peek at tagger no strip
+
             if tagger.tag not in Structor.TabClans:
                 raise InvalidValueError(f"Invalid TAB tab={tagger.tag} tag "
                                         f"while extracting")
             clan = Structor.TClans[Structor.TabClans[tagger.tag]]
-            tabs.append(Structor(clan=clan, qb64b=val, strip=True).data)
+            if self.terse:
+                tabs.append(Structor(clan=clan, qb2=val, strip=True).data)
+            else:
+                tabs.append(Structor(clan=clan, qb64b=val, strip=True).data)
 
         return tabs
 
@@ -1365,6 +1464,8 @@ class TabStructSuber(TabStructSuberBase, Suber):
                    .sep must not be Base64 character.
         verify (bool): True means reverify when ._des from db when applicable
             False means do not reverify. Default False
+        terse (bool): True means use qb2 compact binary ser/des
+                      False means use qb64 human readable ser/des
 
     Assumes dupsort==False
     """
@@ -1382,6 +1483,8 @@ class TabStructSuber(TabStructSuberBase, Suber):
                 default is self.Sep == '.'
             verify (bool): True means reverify when ._des from db when applicable
                 False means do not reverify. Default False
+            terse (bool): True means use qb2 compact binary ser/des
+                      False means use qb64 human readable ser/des
         """
         super().__init__(*pa, **kwa)
 

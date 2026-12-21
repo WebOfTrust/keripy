@@ -8,31 +8,10 @@ interface
 
 from typing import Type, Union, NamedTuple
 from collections.abc import Iterable
-from ..help import helping, NonStringIterable, isNamedtuple
+from ..help import helping, NonStringIterable, isNamedtuple, tobytey
 
-from keri.core.coring import Matter, Noncer
+from keri.core.coring import Matter, Noncer, Labeler
 from keri.core.structing import Structor, Tabs
-
-
-def tobytey(x: str|memoryview|bytes|bytearray):
-    """Converts x to bytey (bytes or bytearray) and returns. Enables a single
-    function to ensure a value is bytey
-
-    Returns::
-        xb (bytes|bytearray): convert x to bytes is not bytey and return
-
-    Parameters::
-        x (str|memoryview|bytes|bytearray): to be converted
-    """
-    if isinstance(x, memoryview):
-        return bytes(x)
-    if hasattr(x, "encode"):
-        return x.encode()
-    if isinstance(x, (bytes, bytearray)):
-        return x
-    raise TypeError(f"Incompatible type={type(x)} with bytey")
-
-
 
 
 class Store():
@@ -118,11 +97,12 @@ class Store():
 
 
     def _tokeys(self, key: str|bytes|memoryview|bytearray):
-        """Converts key bytes to keys tuple of strs by decoding and then splitting
-        at separator .sep.
+        """Converts key bytes to keys tuple of strs by extracting
+        self framed Matter instances of each key part
 
         Returns:
-            keys (tuple[str]): makes tuple by splitting key at sep
+            keys (tuple[str]): makes tuple by extraction self framed key part
+                               if self.terse then qb2 else qb64b
 
         Parameters:
             key (str|bytes|memoryview|bytearray): db key.
@@ -135,12 +115,14 @@ class Store():
         keys = list()
         while key:
             keys.append(Matter(qb2=key, strip=True))
-
         return keys
 
 
     def _ser(self, val: NamedTuple):
         """Serialize value to bytes to store in db
+
+        Stores clan.__class__.__name__ as Labeler instance before structor
+        so can extract structor when deserializing
 
         Parameters:
             val (NamedTuple): instance whose class is in Structor.Clans
@@ -157,9 +139,6 @@ class Store():
         if self.strict and not isinstance(val, self.clan):
             raise TypeError(f"Expected {self.clan}, got {type(val)}.")
 
-        # we could make StructSuber more general by allowing the val's class
-        # be looked up and use it instead of .clan then .clan is the default
-        # but not forced
         clan = val.__class__
         if clan not in Structor.Clans:
             raise TypeError(f"Invalid type of {clan=} for {val=}")
@@ -168,24 +147,29 @@ class Store():
             structor = Structor(gang=val, clan=clan)
         else:
             structor = Structor(data=val, clan=clan)
-        sep = self.sep.encode()  # make bytes
 
-        return sep.join((clan.__name__.encode(), structor.qb2))  # make bytes
+        ser = bytearray(Labeler(label=clan.__name__).qb2)
+        ser.extend(structor.qb2)
+
+        return bytes(ser)  # make bytes
 
 
     def _des(self, val: memoryview | bytes):
         """Deserialize val to NamedTuple instance from Structor.Clans given by
         Structor instance .data with field values as Matter instances
+        Retrieves clan.__class__.__name__ as Labeler instance before structor
+        so can extract structor while deserializing
 
         Parameters:
             val (memoryview | bytes): convertable to Structor data namedtuple
                                       whose class in in Structor.Clans
         """
         if isinstance(val, memoryview):  # memoryview is always bytes
-            val = bytes(val)  # convert to bytes
+            val = bytearray(val)  # convert to bytearray
+        if not isinstance(val, bytearray):
+            val = bytearray(val)
 
-        clan, qb2 = val.split(self.sep.encode(), maxsplit=1)  # left split
-        clan = clan.decode()  # make str
+        clan = Labeler(qb2=val, strip=True).label  # extract clan name from label
         try:
             clan = Structor.Clans[clan]  # convert from .__name__ to class
         except KeyError as ex:
@@ -194,10 +178,7 @@ class Store():
         if self.strict and not issubclass(clan, self.clan):
             raise TypeError(f"Expected type={self.clan}, got {clan}")
 
-        # we could make StructSuber more general by allowing the clan stored
-        # to be the orginally serialized val's class instead of .clan
-        # then .clan is the default but not forced
-        return Structor(clan=clan, qb2=qb2).data
+        return Structor(clan=clan, qb2=val).data
 
 
     def put(self, keys: Matter|str|bytes|memoryview|Iterable, val: NamedTuple,

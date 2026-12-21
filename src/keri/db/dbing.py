@@ -450,10 +450,10 @@ class LMDBer(filing.Filer):
         self.env = None
         # open lmdb major database instance
         # creates files data.mdb and lock.mdb in .dbDirPath
+        opts = dict()
         if self.temp:  # testing
-            opts = dict(sync=False, metasync=False)  # for testing speedup
-        else:
-            opts = dict()
+            opts.update(sync=False, metasync=False)  # for testing speedup
+
         self.env = lmdb.open(self.path, max_dbs=self.MaxNamedDBs, map_size=self.MapSize,
                              mode=self.perm, readonly=self.readonly, **opts)
 

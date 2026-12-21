@@ -540,18 +540,21 @@ def test_struct_suber():
         assert not nsuber.sdb.flags()["dupsort"]
         assert nsuber.clan == Nodage
         assert nsuber.strict
+        assert not nsuber.terse
 
         lsuber = StructSuber(db=db, clan=Leafage, strict=True, subkey='leas.')
         assert isinstance(lsuber, StructSuber)
         assert not lsuber.sdb.flags()["dupsort"]
         assert lsuber.clan == Leafage
         assert lsuber.strict
+        assert not lsuber.terse
 
         suber = StructSuber(db=db, subkey='bths.')
         assert isinstance(suber, StructSuber)
         assert not suber.sdb.flags()["dupsort"]
         assert suber.clan is None
         assert not suber.strict
+        assert not suber.terse
 
         tuid = '0AAKbe-QRrZVxTMgs7gVAfp1'
         tuider = Noncer(nonce=tuid)
@@ -703,12 +706,174 @@ def test_struct_suber():
         assert actual.asdict == part.asdict
         assert actual.qb64 == part.qb64
 
-        items = [items for items in suber.getTopItemIter()]
+        items = [items for items in suber.getTopItemIter()]  # empty keys
         assert len(items) == 4
         assert items[0][0][0].qb64 == tuid
         assert items[0][1].span.num == 256
 
-        topkeys = (tuid, ntagger.qb64, "")  # last element empty to force trailing separator
+        topkeys = (tuid, ntagger.qb64)
+        items = [items for items in  suber.getTopItemIter(keys=topkeys)]
+        assert len(items) == 2
+        assert items[0][0][0].qb64 == tuid
+        assert items[0][1].span.num == 1
+
+        # test strict with clan
+        assert nsuber.put(keys0, node0.part)
+        actuals = nsuber.get(keys0)
+        actual = Structor(data=actuals)
+        part = Structor(data=node0.part)
+        assert actual.asdict == part.asdict
+        assert actual.qb64 == part.qb64
+
+        with pytest.raises(TypeError) as ex:
+            assert nsuber.put(keys1, leaf0.part)
+
+        # test strict with clan
+        assert lsuber.put(keys2, leaf0.part)
+        actuals = lsuber.get(keys2)
+        actual = Structor(data=actuals)
+        part = Structor(data=leaf0.part)
+        assert actual.asdict == part.asdict
+        assert actual.qb64 == part.qb64
+
+        with pytest.raises(TypeError) as ex:
+            assert lsuber.put(keys3, node0.part)
+
+
+        # test with terse
+
+        nsuber = StructSuber(db=db, clan=Nodage, strict=True, terse=True, subkey='tods.')
+        assert isinstance(nsuber, StructSuber)
+        assert not nsuber.sdb.flags()["dupsort"]
+        assert nsuber.clan == Nodage
+        assert nsuber.strict
+        assert nsuber.terse
+
+        lsuber = StructSuber(db=db, clan=Leafage, strict=True, terse=True, subkey='teas.')
+        assert isinstance(lsuber, StructSuber)
+        assert not lsuber.sdb.flags()["dupsort"]
+        assert lsuber.clan == Leafage
+        assert lsuber.strict
+        assert lsuber.terse
+
+        suber = StructSuber(db=db, terse=True, subkey='tohs.')
+        assert isinstance(suber, StructSuber)
+        assert not suber.sdb.flags()["dupsort"]
+        assert suber.clan is None
+        assert not suber.strict
+        assert suber.terse
+
+        # node0
+        assert suber.put(keys0, node0.part)
+        actuals = suber.get(keys0)
+        actual = Structor(data=actuals)
+        part = Structor(data=node0.part)
+        assert actual.asdict == part.asdict
+        assert actual.qb64 == part.qb64
+        assert not suber.put(keys0, node0.part)  # put idempotent
+
+        assert suber.pin(keys0, node0.part)  # pin not idempotent
+        assert suber.rem(keys0)
+        assert not suber.get(keys0)
+        assert suber.pin(keys0, node0.part)
+        actuals = suber.get(keys0)
+        actual = Structor(data=actuals)
+        part = Structor(data=node0.part)
+        assert actual.asdict == part.asdict
+        assert actual.qb64 == part.qb64
+        assert suber.pin(keys0, node1.part)
+        actuals = suber.get(keys0)
+        actual = Structor(data=actuals)
+        part = Structor(data=node1.part)
+        assert actual.asdict == part.asdict
+        assert actual.qb64 == part.qb64
+        assert suber.pin(keys0, node0.part)
+        actuals = suber.get(keys0)
+        actual = Structor(data=actuals)
+        part = Structor(data=node0.part)
+        assert actual.asdict == part.asdict
+        assert actual.qb64 == part.qb64
+        assert suber.cnt() == 1
+
+        # node1
+        assert suber.put(keys1, node1.part)
+        actuals = suber.get(keys1)
+        actual = Structor(data=actuals)
+        part = Structor(data=node1.part)
+        assert actual.asdict == part.asdict
+        assert actual.qb64 == part.qb64
+        assert not suber.put(keys1, node1.part)  # put idempotent
+
+        assert suber.pin(keys1, node1.part)  # pin not idempotent
+        assert suber.rem(keys1)
+        assert not suber.get(keys1)
+        assert suber.pin(keys1, node1.part)
+        actuals = suber.get(keys1)
+        actual = Structor(data=actuals)
+        part = Structor(data=node1.part)
+        assert actual.asdict == part.asdict
+        assert actual.qb64 == part.qb64
+        assert suber.pin(keys1, node0.part)
+        actuals = suber.get(keys1)
+        actual = Structor(data=actuals)
+        part = Structor(data=node0.part)
+        assert actual.asdict == part.asdict
+        assert actual.qb64 == part.qb64
+        assert suber.pin(keys1, node1.part)
+        actuals = suber.get(keys1)
+        actual = Structor(data=actuals)
+        part = Structor(data=node1.part)
+        assert actual.asdict == part.asdict
+        assert actual.qb64 == part.qb64
+        assert suber.cnt() == 2
+
+        # leaf0
+        assert suber.put(keys2, leaf0.part)
+        actuals = suber.get(keys2)
+        actual = Structor(data=actuals)
+        part = Structor(data=leaf0.part)
+        assert actual.asdict == part.asdict
+        assert actual.qb64 == part.qb64
+        assert suber.cnt() == 3
+
+        # leaf1
+        assert suber.put(keys3, leaf1.part)
+        actuals = suber.get(keys3)
+        actual = Structor(data=actuals)
+        part = Structor(data=leaf1.part)
+        assert actual.asdict == part.asdict
+        assert actual.qb64 == part.qb64
+        assert suber.cnt() == 4
+
+        # missing
+        assert not suber.get(misskeys)
+
+        # use non Matter instances
+        keys4 = (tuider.qb2, ntagger.qb2, node0.said.qb2)  # keys0 as qb2
+        assert suber.get(keys4)
+        keys5 = (tuider.qb2, ntagger.qb2, node1.said.qb2)  # keys1 as qb2
+        assert suber.get(keys5)
+
+        gang0 = Structor(data=node0.part).gang
+        assert gang0 == Nodage(span='MAAA',
+                                   limb='EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+                                        left='ECD_U3STi9BvTJc5RSsBJubJtAFD-UTtS10biijM1hLE',
+                                        right='1AAP')
+        assert suber.rem(keys4)
+        assert not suber.get(keys0)
+        assert suber.pin(keys4, gang0)
+        actuals = suber.get(keys0)
+        actual = Structor(data=actuals)
+        part = Structor(data=node0.part)
+        assert actual.asdict == part.asdict
+        assert actual.qb64 == part.qb64
+
+        items = [items for items in suber.getTopItemIter()]  # empty keys
+        assert len(items) == 4
+        assert items[0][0][0].qb64 == tuid
+        assert items[0][1].span.num == 256
+
+        topkeys = (tuider.qb2, ntagger.qb2)  # last element empty to force trailing separator
         items = [items for items in  suber.getTopItemIter(keys=topkeys)]
         assert len(items) == 2
         assert items[0][0][0].qb64 == tuid
@@ -762,6 +927,7 @@ def test_tab_struct_suber():
         suber = TabStructSuber(db=db, subkey='bths.')
         assert isinstance(suber, TabStructSuber)
         assert not suber.sdb.flags()["dupsort"]
+        assert not suber.terse
 
         tuid = '0AAKbe-QRrZVxTMgs7gVAfp1'
         tuider = Noncer(nonce=tuid)
@@ -886,7 +1052,51 @@ def test_tab_struct_suber():
         #keys5 = (tuid, ntagger.qb64, node1.said.qb64)  # keys1 as qb64
         #assert suber.get(keys5)
 
+        # Test with terse
+        suber = TabStructSuber(db=db, terse=True, subkey='tths.')
+        assert isinstance(suber, TabStructSuber)
+        assert not suber.sdb.flags()["dupsort"]
+        assert suber.terse
 
+        # proof0
+        assert suber.put(keys0, proof0)
+        actuals = suber.get(keys0)
+        assert len(actuals) == 5
+        assert not suber.put(keys0, proof0)  # put idempotent
+
+        assert suber.pin(keys0, proof1)  # pin not idempotent
+        assert suber.rem(keys0)
+        assert not suber.get(keys0)
+
+        assert suber.pin(keys0, proof1)
+        actuals = suber.get(keys0)
+        assert len(actuals) == 3
+
+        assert suber.pin(keys0, proof0)
+        actuals = suber.get(keys0)
+        assert len(actuals) == 5
+        assert suber.cnt() == 1
+
+        # proof1
+        assert suber.put(keys1, proof1)
+        actuals = suber.get(keys1)
+        assert len(actuals) == 3
+        assert suber.cnt() == 2
+
+        # tree0
+        assert suber.put(keys2, tree0)
+        actuals = suber.get(keys2)
+        assert len(actuals) == 3
+        assert suber.cnt() == 3
+
+        items = [items for items in suber.getTopItemIter()]
+        assert len(items) == 3
+
+        # use non Matter instances
+        #keys4 = (tuid, ntagger.qb64, node0.said.qb64)  # keys0 as qb64
+        #assert suber.get(keys4)
+        #keys5 = (tuid, ntagger.qb64, node1.said.qb64)  # keys1 as qb64
+        #assert suber.get(keys5)
 
     assert not os.path.exists(db.path)
     assert not db.opened
