@@ -3376,3 +3376,530 @@ def test_legacy_vector_requests(case):
         assert verified.mode == "legacy"
         assert verified.keyid == case["keyid"]
         assert verified.verfer.qb64 == case["key"]
+
+
+# Layer 8: verifying a response to a canonical request.
+
+def verifyResp(rep, kept, **kwa):
+    """verifyResponse of rep to kept, expecting the agent, with no key state
+    and the fixed clock."""
+    kwa.setdefault("resolver", hs.keverResolver({}))
+    kwa.setdefault("keyid", ntSigner(AGENT_SEED).verfer.qb64)
+    kwa.setdefault("now", NOW)
+    return hs.verifyResponse(**rep, request=kept, **kwa)
+
+
+def test_verify_response():
+    """A signed response verifies, in canonical mode, as the agent's."""
+    msg, kept = served()
+    verified = verifyResp(response(kept), kept)
+    assert verified.mode == "canonical"
+    assert verified.keyid == ntSigner(AGENT_SEED).verfer.qb64
+    assert verified.bodyOwed is False  # a response's body is always held
+    assert verified.request is None  # only verifyRequest carries one
+
+
+def test_verify_response_without_bodies():
+    """A response without a body to a request without one verifies."""
+    msg, kept = served()
+    kept = kept._replace(body=b"", headers={}, method="GET")
+    rep = response(kept, body=b"", status=204, headers={})
+    assert verifyResp(rep, kept).mode == "canonical"
+
+
+def test_verify_response_covers_status():
+    """Another status is signature-mismatch."""
+    msg, kept = served()
+    rep = response(kept)
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        verifyResp({**rep, "status": 500}, kept)
+
+
+def test_verify_response_covers_body():
+    """Another body is digest-mismatch."""
+    msg, kept = served()
+    rep = response(kept)
+    with pytest.raises(hs.HttpSigDigestMismatchError):
+        verifyResp({**rep, "body": b'{"ok":false}'}, kept)
+
+
+def test_verify_response_covers_the_request():
+    """A response to another request than the one this client sent is
+    signature-mismatch."""
+    msg, kept = served()
+    rep = response(kept)
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        verifyResp(rep, kept._replace(query="type=ixn"))
+
+
+def test_verify_response_freshness():
+    """Freshness applies to responses too."""
+    msg, kept = served()
+    rep = response(kept)
+    with pytest.raises(hs.HttpSigSignatureStaleError):
+        verifyResp(rep, kept, now=NOW + 1000)
+
+
+def test_verify_response_refuses_another_signer():
+    """A response signed by someone other than the AID the client expects
+    is unknown-key."""
+    msg, kept = served()
+    rep = response(kept)
+    with pytest.raises(hs.HttpSigUnknownKeyError, match="not by"):
+        verifyResp(rep, kept, keyid=ntSigner().verfer.qb64)
+
+
+def test_verify_response_keyid_order():
+    """A malformed keyid is malformed-key even on a response, and the
+    expected-AID check follows it: a stranger's well-formed keyid is
+    unknown-key (profile section 9)."""
+    msg, kept = served()
+    # malformed
+    with pytest.raises(hs.HttpSigMalformedKeyError):
+        verifyResp(response(kept, sign=dict(keyid="garbage")), kept)
+    # a stranger
+    with pytest.raises(hs.HttpSigUnknownKeyError):
+        verifyResp(response(kept, signer=ntSigner()), kept)
+
+
+def test_verify_response_needs_expected_keyid():
+    """The AID the client expects is required (profile section 7, R1): a
+    keyid that is None, empty or not a str is a ValueError, never a skipped
+    check that would let a stranger's non-transferable key verify."""
+    msg, kept = served()
+    stranger = response(kept, signer=ntSigner(b"\x03" * 32))
+    # None
+    with pytest.raises(ValueError, match="keyid, the AID the client"):
+        verifyResp(stranger, kept, keyid=None)
+    # empty
+    with pytest.raises(ValueError, match="keyid, the AID the client"):
+        verifyResp(stranger, kept, keyid="")
+    # bytes
+    with pytest.raises(ValueError, match="keyid, the AID the client"):
+        verifyResp(stranger, kept, keyid=b"x")
+    # the agent expected: the stranger is refused
+    with pytest.raises(hs.HttpSigUnknownKeyError):
+        verifyResp(stranger, kept)
+
+
+def test_verify_response_refuses_unusable_expected_keyid():
+    """An expected AID that is a B keyid of small or mixed order is the
+    caller's ValueError (profile R1)."""
+    msg, kept = served()
+    rep = response(kept)
+    # small order
+    with pytest.raises(ValueError, match="Expected keyid is not usable"):
+        verifyResp(rep, kept, keyid=SMALL_AID)
+    # mixed order
+    with pytest.raises(ValueError, match="Expected keyid is not usable"):
+        verifyResp(rep, kept, keyid=MIXED_AID)
+
+
+def test_response_unexpected_aid_before_resolution():
+    """A well-formed keyid that is not the expected AID is unknown-key before
+    any resolver or alg check runs; a malformed one is still malformed-key
+    (profile sections 7 and 9, in signify-ts's order)."""
+    msg, kept = served()
+    rep = response(kept)
+    agent = ntSigner(AGENT_SEED).verfer.qb64
+    k1 = Signer(code=MtrDex.ECDSA_256k1_Seed, transferable=False).verfer.qb64
+
+    # a secp256k1 keyid, which resolution would call unsupported-algorithm
+    headers = dict(rep["headers"])
+    headers["Signature-Input"] = headers["Signature-Input"].replace(agent, k1)
+    with pytest.raises(hs.HttpSigUnknownKeyError):
+        verifyResp({**rep, "headers": headers}, kept)
+    # a keyid that is not an AID
+    headers = dict(rep["headers"])
+    headers["Signature-Input"] = headers["Signature-Input"].replace(
+        agent, "garbage")
+    with pytest.raises(hs.HttpSigMalformedKeyError):
+        verifyResp({**rep, "headers": headers}, kept)
+    # the expected AID itself resolves and verifies
+    assert verifyResp(rep, kept).keyid == agent
+
+
+def test_response_other_non_transferable_keyid_is_unknown():
+    """On a response, a non-transferable keyid other than B that is not the
+    expected AID is unknown-key first (profile R1, section 9)."""
+    secp = Prefixer(raw=b"\x02" + bytes(range(32)),
+                    code=MtrDex.ECDSA_256k1N).qb64
+    msg, kept = served()
+    with pytest.raises(hs.HttpSigUnknownKeyError):
+        verifyResp(response(kept, sign=dict(keyid=secp)), kept)
+
+
+def test_verify_response_without_resolver():
+    """resolver=None verifies a response from a B keyid, whose key is its
+    prefix."""
+    msg, kept = served()
+    assert verifyResp(response(kept), kept, resolver=None).mode == \
+        "canonical"
+
+
+def test_verify_response_malformed_keyid_with_custom_resolver():
+    """A custom resolver is never asked about a response keyid that is not
+    an AID: it is malformed-key first."""
+    asked = []
+
+    def resolver(keyid):
+        asked.append(keyid)
+        return None
+
+    msg, kept = served()
+    with pytest.raises(hs.HttpSigMalformedKeyError):
+        verifyResp(response(kept, sign=dict(keyid="garbage")), kept,
+                   resolver=resolver)
+    assert asked == []
+
+
+def test_response_status_forms():
+    """A response verifies with its status as an int, a code or a status
+    line such as falcon's '200 OK'."""
+    msg, kept = served()
+    rep = response(kept, status="200 OK")
+    # the line signed
+    assert verifyResp(rep, kept).mode == "canonical"
+    # an int
+    assert verifyResp({**rep, "status": 200}, kept).mode == "canonical"
+    # the code alone
+    assert verifyResp({**rep, "status": "200"}, kept).mode == "canonical"
+
+
+def test_response_invalid_status_is_signature_mismatch():
+    """A status without a three digit code cannot be built into a base, so
+    it is signature-mismatch, never a bare ValueError."""
+    msg, kept = served()
+    rep = response(kept, status="200 OK")
+    # no code
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        verifyResp({**rep, "status": "OK"}, kept)
+    # two digits
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        verifyResp({**rep, "status": "20"}, kept)
+    # four digits
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        verifyResp({**rep, "status": "2000"}, kept)
+    # empty
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        verifyResp({**rep, "status": ""}, kept)
+    # a bool
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        verifyResp({**rep, "status": True}, kept)
+    # below 100
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        verifyResp({**rep, "status": 99}, kept)
+    # above 999
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        verifyResp({**rep, "status": 1000}, kept)
+    # a float
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        verifyResp({**rep, "status": 200.0}, kept)
+
+
+def test_unsigned_401_is_unauthenticated():
+    """An unsigned 401, as an int or a line, is unauthenticated: the server
+    refused the request's authentication."""
+    msg, kept = served()
+    # an int
+    with pytest.raises(hs.HttpSigUnauthenticatedError):
+        verifyResp(dict(status=401, headers={}, body=b"{}"), kept)
+    # a line
+    with pytest.raises(hs.HttpSigUnauthenticatedError):
+        verifyResp(dict(status="401 Unauthorized", headers={}, body=b""),
+                   kept)
+
+
+def test_unsigned_response_is_missing_signature():
+    """Any other unsigned response is missing-signature."""
+    msg, kept = served()
+    # 200
+    with pytest.raises(hs.HttpSigMissingSignatureError):
+        verifyResp(dict(status=200, headers={}, body=b"{}"), kept)
+    # Signature-Input alone
+    with pytest.raises(hs.HttpSigMissingSignatureError):
+        verifyResp(dict(status=500, headers={"Signature-Input": "x"},
+                        body=b"{}"), kept)
+    # a status that is not one
+    with pytest.raises(hs.HttpSigMissingSignatureError):
+        verifyResp(dict(status="garbage", headers={}, body=b""), kept)
+
+
+def test_verify_response_needs_the_request_body():
+    """verifyResponse needs the request as sent: request.body None or
+    Deferred is a ValueError up front, whatever the response covers."""
+    msg, kept = served()
+    rep = response(kept)
+    bare = kept._replace(body=b"", headers={}, method="GET")
+    bareRep = response(bare, body=b"", status=204, headers={})
+    # a request that had a body, kept as None
+    with pytest.raises(ValueError, match="request.body must be"):
+        verifyResp(rep, kept._replace(body=None))
+    # kept as Deferred
+    with pytest.raises(ValueError, match="request.body must be"):
+        verifyResp(rep, kept._replace(body=hs.Deferred))
+    # a request without a body, kept as None
+    with pytest.raises(ValueError, match="request.body must be"):
+        verifyResp(bareRep, bare._replace(body=None))
+    # kept as Deferred
+    with pytest.raises(ValueError, match="request.body must be"):
+        verifyResp(bareRep, bare._replace(body=hs.Deferred))
+    # kept as sent
+    assert verifyResp(bareRep, bare).mode == "canonical"
+
+
+def test_response_body_is_never_deferred():
+    """A client holds a response's body before it verifies it, so the body
+    None or Deferred is a ValueError."""
+    msg, kept = served()
+    rep = response(kept)
+    # None
+    with pytest.raises(ValueError, match="the response content"):
+        verifyResp({**rep, "body": None}, kept)
+    # Deferred
+    with pytest.raises(ValueError, match="the response content"):
+        verifyResp({**rep, "body": hs.Deferred}, kept)
+
+
+def test_response_body_is_its_content():
+    """A response's Content-Length is not evidence of a body: a HEAD response
+    announces a length it does not send."""
+    msg, kept = served()
+    rep = response(kept, body=b"", headers={"Content-Length": "898"})
+    assert '"content-digest"' not in verifyResp(rep, kept).covered
+
+
+def test_response_content_uncovered():
+    """A response's content without a covered content-digest is
+    insufficient-coverage at the covered list (profile section 9, step
+    12)."""
+    msg, kept = served()
+    rep = response(kept, body=b"")
+    # content the signature does not cover
+    with pytest.raises(hs.HttpSigInsufficientCoverageError):
+        verifyResp({**rep, "body": b"late"}, kept)
+    # that, and another status: held content is judged before the signature
+    with pytest.raises(hs.HttpSigInsufficientCoverageError):
+        verifyResp({**rep, "status": 201, "body": b"late"}, kept)
+
+
+def underSigned(kept, covered, body=b'{"ok":true}', status=200, digest=None):
+    """A response signed over covered by hand, since signResponse refuses to
+    sign below the minimum set, or to bind a bad request digest. digest
+    overrides the response's own Content-Digest value."""
+    headers = {"Content-Digest": digest or hs.contentDigest(body)}
+    params = hs._signatureParams(created=NOW, alg="ed25519",
+                                 keyid=ntSigner(AGENT_SEED).verfer.qb64)
+    base = hs.signatureBase(covered, params, status=status, headers=headers,
+                            request=kept)
+    raw = ntSigner(AGENT_SEED).sign(base.encode()).raw
+    headers["Signature-Input"] = "signify=" + base.rsplit(
+        '"@signature-params": ', 1)[1]
+    headers["Signature"] = f"signify=:{base64.b64encode(raw).decode()}:"
+    return dict(status=status, headers=headers, body=body)
+
+
+def test_verify_response_refuses_below_minimum():
+    """A response covering less than the minimum set is
+    insufficient-coverage (profile section 3)."""
+    msg, kept = served()
+    # no "@query";req
+    rep = underSigned(kept, [
+        "@status", "content-digest", '"@method";req', '"@path";req',
+        '"content-digest";req'])
+    with pytest.raises(hs.HttpSigInsufficientCoverageError):
+        verifyResp(rep, kept)
+    # no "content-digest";req, though the request had a body
+    rep = underSigned(kept, [
+        "@status", "content-digest", '"@method";req', '"@path";req',
+        '"@query";req'])
+    with pytest.raises(hs.HttpSigInsufficientCoverageError):
+        verifyResp(rep, kept)
+
+
+def test_hand_signed_response_verifies():
+    """A response hand-signed over the default set verifies, so the
+    refusals of underSigned variants are caused by their coverage."""
+    msg, kept = served()
+    rep = underSigned(kept, hs._responseDefault(kept, b'{"ok":true}'))
+    assert verifyResp(rep, kept).mode == "canonical"
+
+
+def test_response_rebinds_request_digest():
+    """A response covering "content-digest";req has the request's
+    Content-Digest recomputed over the request body the client kept (profile
+    section 3)."""
+    msg, kept = served()
+    assert '"content-digest";req' in verifyResp(response(kept), kept).covered
+    swapped = kept._replace(body=b'{"a":2}')
+    covered = hs._responseDefault(kept, b"{}")
+    # the request body swapped after the digest was computed
+    with pytest.raises(hs.HttpSigDigestMismatchError):
+        verifyResp(underSigned(swapped, covered, body=b"{}"), swapped)
+    # the client kept an empty body
+    empty = kept._replace(body=b"")
+    with pytest.raises(hs.HttpSigDigestMismatchError):
+        verifyResp(underSigned(empty, covered, body=b"{}"), empty)
+
+
+def test_response_rebinds_digest_of_empty_request_body():
+    """An empty request body is checked like any other, against the digest
+    of empty content."""
+    msg, kept = served()
+    ok = kept._replace(body=b"", headers={
+        **kept.headers, "Content-Digest": hs.contentDigest(b"")})
+    rep = underSigned(ok, hs._responseDefault(kept, b"{}"), body=b"{}")
+    assert verifyResp(rep, ok).mode == "canonical"
+
+
+def test_response_malformed_digest_before_mismatch():
+    """With defects in both digests, malformed-digest wins, whichever side
+    has it: every covered digest is parsed before any is compared."""
+    msg, kept = served()
+    covered = hs._responseDefault(kept, b"{}")
+    # the request's digest does not parse, the response's does not match
+    badReq = kept._replace(headers={**kept.headers,
+                                    "Content-Digest": "garbage"})
+    rep = underSigned(badReq, covered, body=b"{}",
+                      digest=hs.contentDigest(b"other"))
+    with pytest.raises(hs.HttpSigMalformedDigestError):
+        verifyResp(rep, badReq)
+    # the response's does not parse, the request's does not match
+    swapped = kept._replace(body=b'{"a":2}')
+    rep = underSigned(swapped, covered, body=b"{}", digest="garbage")
+    with pytest.raises(hs.HttpSigMalformedDigestError):
+        verifyResp(rep, swapped)
+
+
+def test_verify_response_refuses_legacy_signature():
+    """A legacy Signature on a response to a canonical request is
+    mode-mismatch."""
+    msg, kept = served()
+    legacy = {"Signature-Input": 'signify=("@method");created=1;keyid="x"',
+              "Signature": keriaHeaders()["Signature"]}
+    with pytest.raises(hs.HttpSigModeMismatchError):
+        verifyResp(dict(status=200, headers=legacy, body=b"{}"), kept)
+
+
+def test_verify_response_refuses_legacy():
+    """A client that sent a canonical request refuses a legacy response,
+    signed by the agent's own key, as mode-mismatch, since it covers neither
+    status nor body (profile section 8)."""
+    with habbing.openHab(name="agent", salt=b"abcdef0123456789",
+                         temp=True) as (hby, agent):
+        headers = legacySigned(agent)
+        kept = hs.Requestage(method="POST", authority=None, path="/boot",
+                             query=None, headers=keriaHeaders(), body=b"")
+        with pytest.raises(hs.HttpSigModeMismatchError):
+            hs.verifyResponse(status=200, headers=headers, body=b"{}",
+                              request=kept, keyid=agent.pre,
+                              resolver=hs.keverResolver(agent.kevers))
+
+
+def test_response_now_must_be_a_finite_number():
+    """verifyResponse, like verifyRequest, refuses a clock that is not a
+    finite number as the caller's error."""
+    msg, kept = served()
+    rep = response(kept)
+    with pytest.raises(ValueError, match="now must be finite"):
+        verifyResp(rep, kept, now=float("nan"))
+    with pytest.raises(ValueError, match="now must be finite"):
+        verifyResp(rep, kept, now=float("inf"))
+    with pytest.raises(ValueError, match="now must be finite"):
+        verifyResp(rep, kept, now=float("-inf"))
+    with pytest.raises(TypeError, match="now must be a number"):
+        verifyResp(rep, kept, now="1618884473")
+    with pytest.raises(TypeError, match="now must be a number"):
+        verifyResp(rep, kept, now=True)
+    with pytest.raises(TypeError, match="now must be a number"):
+        verifyResp(rep, kept, now=False)
+    with pytest.raises(TypeError, match="now must be a number"):
+        verifyResp(rep, kept, now=b"1")
+
+
+def test_verified_request_answers_with_sign_response():
+    """Verified.request is ready for signResponse, and the client verifies
+    the response against the request it kept."""
+    msg, kept = served()
+    verified = verify(msg)
+    added = hs.signResponse(status=200, request=verified.request,
+                            body=b"{}", signer=ntSigner(AGENT_SEED),
+                            created=NOW)
+    rep = dict(status=200, headers=added, body=b"{}")
+    assert verifyResp(rep, kept).mode == "canonical"
+
+
+def test_verified_request_scheme_rebuilds_authority():
+    """A response binding "@authority";req, signed from Verified.request,
+    verifies against the authority the client sent, the default port
+    dropped by the scheme it carries."""
+    msg = signed(authority="keria.example:443", scheme="https")
+    verified = verify(msg)
+    covered = hs._responseDefault(verified.request, b'{"ok":true}')
+    rep = response(verified.request,
+                   sign=dict(covered=covered + ['"@authority";req']))
+    kept = hs.Requestage(method=msg["method"], authority="keria.example",
+                         path=msg["path"], query=msg["query"],
+                         headers=msg["headers"], body=msg["body"])
+    assert verifyResp(rep, kept).mode == "canonical"
+
+
+def keptRequest(msg):
+    """The request as its client kept it, to verify the response."""
+    kept = vectorRequest(msg)
+    if kept["body"] is hs.Deferred:
+        kept["body"] = b""
+    return hs.Requestage(**kept)
+
+
+def responseBody(body):
+    """A response's body is its content: null is none."""
+    return b"" if body is None else body.encode("utf-8")
+
+
+def verifyVectorResponse(data, case):
+    request = keptRequest(case["request"])
+    rep = case["response"]
+    verified = hs.verifyResponse(
+        status=rep["status"], headers=rep["headers"],
+        body=responseBody(rep["body"]), request=request,
+        resolver=vectorResolver(data),
+        keyid=case["policy"]["expected_keyid"],
+        policy=vectorPolicy(data, case), now=case["now"])
+    return verified, request
+
+
+@pytest.mark.parametrize("data,case", vectorCases("responses.json"))
+def test_response_vectors(data, case):
+    """Each responses.json case verifies, as does the request it answers,
+    with the keyid, covered list, base and signature it pins."""
+    verifyVectorRequest(data, case)
+    verified, request = verifyVectorResponse(data, case)
+    expected = case["expected"]
+    assert verified.mode == "canonical"
+    assert verified.bodyOwed is False
+    assert verified.keyid == expected["keyid"]
+    assert list(verified.covered) == expected["covered"]
+    base = hs.signatureBase(verified.covered, verified.params,
+                            status=case["response"]["status"],
+                            headers=case["response"]["headers"],
+                            request=request)
+    assert base == expected["base"]
+    assert signatureMember(case["response"]["headers"]) == \
+        expected["signature"]
+
+
+@pytest.mark.parametrize("data,case", vectorCases("refusals.json",
+                                                  "response"))
+def test_response_refusal_vectors(data, case):
+    """Each response case of refusals.json is refused with its code."""
+    with pytest.raises(kering.HttpSigError) as ex:
+        verifyVectorResponse(data, case)
+    assertRefusedAs(ex, case)
+
+
+@pytest.mark.parametrize("data,key", vectorKeys("responses.json"))
+def test_response_vector_key_states(data, key):
+    """Each key state in responses.json resolves to the effective key the
+    vectors name."""
+    assertVectorKeyState(data, key)

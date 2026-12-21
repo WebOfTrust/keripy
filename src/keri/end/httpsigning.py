@@ -49,7 +49,7 @@ from ..kering import (HttpSigError, HttpSigMissingSignatureError,
                       HttpSigMalformedSignatureLabelError,
                       HttpSigMissingSignatureLabelError,
                       HttpSigMalformedSignatureValueError,
-                      HttpSigDuplicateComponentError,
+                      HttpSigModeMismatchError, HttpSigDuplicateComponentError,
                       HttpSigUnsupportedComponentError,
                       HttpSigInsufficientCoverageError,
                       HttpSigMalformedKeyError, HttpSigUnknownKeyError,
@@ -57,10 +57,9 @@ from ..kering import (HttpSigError, HttpSigMissingSignatureError,
                       HttpSigUnsupportedAlgorithmError,
                       HttpSigMissingComponentError,
                       HttpSigSignatureMismatchError,
-                      HttpSigSignatureStaleError,
-                      HttpSigSignatureExpiredError,
+                      HttpSigSignatureStaleError, HttpSigSignatureExpiredError,
                       HttpSigMalformedDigestError, HttpSigDigestMismatchError,
-                      HttpSigUncoveredBodyError)
+                      HttpSigUncoveredBodyError, HttpSigUnauthenticatedError)
 from ..core.coring import MtrDex, PreDex, NonTransDex, Prefixer, Verfer
 from ..core import Cigar, Siger
 from ..help import helping
@@ -1391,6 +1390,109 @@ def checkBody(verified, headers, body):
         raise HttpSigMissingComponentError("Covered content-digest is absent.")
     verifyContentDigest(value, raw)
     return verified._replace(bodyOwed=False)
+
+
+def verifyResponse(*, status, headers, body, request, keyid, resolver=None,
+                   policy=None, now=None):
+    """
+    Verify the response to a canonical request this client signed. A legacy
+    response is mode-mismatch (profile section 8), so a client that still
+    signs in legacy mode does not use this.
+
+    Returns Verified.
+
+    Parameters:
+        status (int | str): response status code, or a line such as '200 OK'.
+            A status without a three digit code is signature-mismatch.
+        headers: response header fields
+        body (bytes): response content as received, b'' for none. A client
+            holds a response's content before it verifies it, and profile
+            section 9 judges it at the covered list (step 12), so None or
+            Deferred is a ValueError.
+        request (Requestage): the request as sent, with body the bytes sent
+            (b'' for none); None or Deferred is a ValueError
+        resolver (callable | None): keyid -> Verfer for a transferable
+            keyid; see KeverResolver. A canonical keyid that is not an AID is
+            malformed-key before any resolver is called, and a B keyid's key
+            is its prefix, so no resolver is consulted for it either. None
+            means no key state is known: a transferable keyid is unknown-key.
+            A custom resolver returns a Verfer, or None for unknown-key, or
+            raises an HttpSigError subclass; any other exception it raises
+            propagates unchanged.
+        keyid (str): AID the client expects to be talking to. Required; one
+            that is not a well-formed AID, or a B AID whose key is not a
+            point of the prime-order subgroup, is a ValueError (profile R1).
+            A response keyid that is well formed but different is
+            unknown-key, checked after malformed-key and before any resolver
+            or alg check.
+        policy (Policy): freshness settings; default Policy()
+        now (int | float): seconds since the epoch, rounded down; None is
+            now. As for verifyRequest, anything but a finite number is a
+            TypeError or ValueError.
+
+    When the response covers "content-digest";req, the request's
+    Content-Digest is recomputed over request.body.
+
+    Raises:
+        HttpSigUnauthenticatedError: unsigned 401
+        HttpSigError subclass for the first check that fails (section 9)
+    """
+    if body is None or body is Deferred:
+        raise ValueError("body is required: the response content as bytes "
+                         "(b'' for none).")
+    _checkRequestBody(request)
+    if not isinstance(keyid, str) or not keyid:
+        # without it the expected-AID check (profile R1) would be skipped
+        raise ValueError("keyid, the AID the client expects to be talking "
+                         "to, is required.")
+    try:
+        _checkAid(keyid)
+    except HttpSigMalformedKeyError as ex:
+        # the caller's expectation, not the peer's message
+        raise ValueError(f"Expected keyid is not usable: {ex}") from ex
+    now = _wholeSeconds(now)
+    policy = policy if policy is not None else DefaultPolicy
+    fields = _fieldLines(headers)
+    signature = _fieldValue(fields, "signature")
+    if not signature:
+        # an empty Signature header is no signature (section 8)
+        try:
+            unauthorized = _statusCode(status) == 401
+        except ValueError:
+            unauthorized = False
+        if unauthorized:
+            raise HttpSigUnauthenticatedError("Server refused the request's "
+                                              "authentication (unsigned 401).")
+        raise HttpSigMissingSignatureError("Response has no Signature.")
+    if _fieldValue(fields, "signature-input") is None:
+        raise HttpSigMissingSignatureInputError(
+            "Response has no Signature-Input.")
+
+    if _detectMode(signature) == Legacy:
+        raise HttpSigModeMismatchError(
+            "Legacy response to a canonical request.")
+
+    # A response's body is its content; its Content-Length is not evidence,
+    # since a HEAD or 304 response announces a length it does not send.
+    required = _responseMinimum(bool(_bodyBytes(request.body)))
+    if _bodyBytes(body):
+        required.append("content-digest")
+
+    verified = _verifyCanonical(
+        fields=fields, required=required, resolver=resolver, policy=policy,
+        now=now, response=True, expectKeyid=keyid,
+        baseKwa=dict(status=status, headers=fields, request=request))
+
+    # Body: parse every covered digest before comparing any, then recompute
+    # the request's over the body the client kept, then the response's own.
+    reqDigest = _RequestDigest in verified.covered
+    if '"content-digest"' in verified.covered:
+        _parseDigest(_fieldValue(fields, "content-digest"))
+    if reqDigest:
+        reqFields = _fieldLines(request.headers)
+        _compareDigest(_parseDigest(_fieldValue(reqFields, "content-digest")),
+                       request.body)
+    return checkBody(verified, fields, body)
 
 
 # Legacy mode
