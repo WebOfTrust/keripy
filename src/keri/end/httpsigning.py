@@ -34,13 +34,19 @@ from collections import namedtuple
 from collections.abc import Mapping
 
 import http_sfv
+import pysodium
 
+from .. import kering
 from ..kering import (HttpSigMalformedSignatureInputError,
                       HttpSigDuplicateComponentError,
                       HttpSigUnsupportedComponentError,
+                      HttpSigMalformedKeyError, HttpSigUnknownKeyError,
+                      HttpSigUnsupportedSignerError,
+                      HttpSigUnsupportedAlgorithmError,
                       HttpSigMissingComponentError,
                       HttpSigSignatureMismatchError,
                       HttpSigMalformedDigestError, HttpSigDigestMismatchError)
+from ..core.coring import MtrDex, PreDex, NonTransDex, Prefixer, Verfer
 
 
 # Content-Digest, RFC 9530
@@ -495,6 +501,14 @@ def signatureBase(covered, params, *, method=None, authority=None, path=None,
     return "\n".join(lines)
 
 
+# What keripy's parsers raise for input that does not parse: the legacy
+# header parsers of keri.end.ending raise ValueError (unpacking, a missing
+# field, http_sfv) or TypeError (a Signature-Input member that is not an
+# Inner List), and CESR primitives raise KeriError subclasses (and
+# ValueError for bad base64). Anything else is a bug and propagates.
+_ParseErrors = (kering.KeriError, ValueError, TypeError)
+
+
 _BareItemStart = frozenset(b"=,( \t")
 
 
@@ -540,3 +554,154 @@ def _parseDict(value):
     members = http_sfv.Dictionary()
     members.parse(_padByteSequences(value))
     return members
+
+
+def _sufficientVerfers(verfers, tholder):
+    """
+    Returns list of the current signing keys of a key state that each satisfy
+    the signing threshold alone, in key state order (profile section 8).
+    """
+    return [verfer for index, verfer in enumerate(verfers)
+            if tholder.satisfy(indices=[index])]
+
+
+def effectiveVerfer(verfers, tholder):
+    """
+    Returns the single effective signing key of a key state (profile section
+    7, R4): the one current key that satisfies the signing threshold on its
+    own. A canonical signature carries no key index, so exactly one key may
+    qualify. A plain single key state qualifies, and so does a Signify
+    controller after a passcode rotation (keys [new, prior-next], threshold
+    ['1', '0']). R4 applies to canonical mode only; legacy mode takes any key
+    that satisfies the threshold alone (KeverResolver.legacy).
+
+    Parameters:
+        verfers (list): current signing keys, Verfer instances
+        tholder (Tholder): current signing threshold
+
+    Raises:
+        HttpSigUnsupportedSignerError: no key, or more than one key,
+            satisfies the threshold alone, e.g. a 2-of-3 group or '1' over
+            two keys
+    """
+    alone = _sufficientVerfers(verfers, tholder)
+    if len(alone) != 1:
+        raise HttpSigUnsupportedSignerError(
+            "Key state has no single key that satisfies its signing threshold "
+            "alone.")
+    return alone[0]
+
+
+def _inPrimeOrderSubgroup(raw):
+    """Returns True when raw is the canonical encoding of an Ed25519 point
+    of the prime-order subgroup, as every key derived from a seed is (profile
+    R1). libsodium's check refuses a point of small order, under which a
+    signature verifies over any message, and one of mixed order, a subgroup
+    point plus a torsion component."""
+    return (len(raw) == 32
+            and pysodium.sodium.crypto_core_ed25519_is_valid_point(raw) == 1)
+
+
+# Resolvers
+
+def _checkAid(keyid):
+    """Returns Prefixer of keyid, or raises HttpSigMalformedKeyError when it
+    is not the canonical qb64 spelling of an AID under one of keripy's PreDex
+    codes, or is a B AID whose key is not a point of the prime-order subgroup
+    (profile R1, section 9 step 13). That key is in the keyid itself, so it
+    is refused before any resolver is consulted, as for a verifier with no
+    key state for it at all."""
+    if not isinstance(keyid, str):
+        raise HttpSigMalformedKeyError(f"keyid {keyid!r} is not an AID.")
+    try:
+        prefixer = Prefixer(qb64=keyid)
+    except _ParseErrors as ex:
+        raise HttpSigMalformedKeyError(
+            f"keyid {keyid!r} is not an AID.") from ex
+    if prefixer.qb64 != keyid or prefixer.code not in PreDex:
+        raise HttpSigMalformedKeyError(f"keyid {keyid!r} is not an AID.")
+    if (prefixer.code == PreDex.Ed25519N
+            and not _inPrimeOrderSubgroup(prefixer.raw)):
+        raise HttpSigMalformedKeyError(
+            f"keyid {keyid!r} is a key outside the prime-order subgroup, "
+            "under which a signature can be forged.")
+    return prefixer
+
+
+class KeverResolver:
+    """
+    Resolves keyids against key state kevers, e.g. hab.kevers or a Baser's
+    kevers.
+
+    Calling it resolves a canonical keyid (profile section 7, R1 and R4): the
+    keyid is an AID in qb64 resolved by its derivation code, never by its
+    first character alone. Every transferable code, including the basic
+    transferable Ed25519 prefix, must have key state in kevers, and the key
+    returned is that state's single effective signer (effectiveVerfer). The
+    verifiers of this module never call it for a B keyid, whose key is its
+    prefix; called directly, it returns that key. Another non-transferable
+    code is unsupported-algorithm.
+
+    .legacy(aid) is the legacy lookup (profile section 8): every current key
+    of kevers[aid] that alone satisfies its signing threshold, without
+    canonical mode's derivation-code rules. For a Signify controller with one
+    key, or after a passcode rotation, that is its first current key alone;
+    for '1' over two keys it is both. A key state in which no key alone
+    suffices, such as a 2-of-3 group, is unsupported-signer.
+
+    Both use in and [] on kevers, never get: Baser.kevers reads through to
+    the database on in and [] only, so get would miss key state that is
+    stored but not yet cached, as after a restart.
+
+    Attributes:
+        kevers (Mapping): prefix qb64 -> Kever
+    """
+
+    def __init__(self, kevers):
+        self.kevers = kevers
+
+    def __call__(self, keyid):
+        prefixer = _checkAid(keyid)
+
+        if prefixer.code == PreDex.Ed25519N:
+            return Verfer(raw=prefixer.raw, code=MtrDex.Ed25519N)
+        if prefixer.code in NonTransDex:
+            raise HttpSigUnsupportedAlgorithmError(
+                f"keyid {keyid} is a non-transferable key that is not "
+                "Ed25519.")
+
+        if keyid not in self.kevers:
+            raise HttpSigUnknownKeyError(f"No key state for {keyid}.")
+        kever = self.kevers[keyid]
+        return effectiveVerfer(kever.verfers, kever.tholder)
+
+    def legacy(self, aid):
+        """Returns list of the current keys of aid's key state that each
+        satisfy its signing threshold alone, in key state order.
+
+        Raises:
+            HttpSigUnknownKeyError: no key state for aid, with KERIA's legacy
+                message
+            HttpSigUnsupportedSignerError: no key satisfies the threshold
+                alone
+        """
+        if aid not in self.kevers:
+            raise HttpSigUnknownKeyError(
+                "Unknown or invalid controller (controller KEL not resolved)")
+        kever = self.kevers[aid]
+        verfers = _sufficientVerfers(kever.verfers, kever.tholder)
+        if not verfers:
+            raise HttpSigUnsupportedSignerError(
+                "No current key satisfies the signing threshold alone.")
+        return verfers
+
+
+def keverResolver(kevers):
+    """
+    Returns KeverResolver(kevers), the resolver verifyRequest and
+    verifyResponse take.
+
+    Parameters:
+        kevers (Mapping): AID to Kever, e.g. hab.kevers
+    """
+    return KeverResolver(kevers)

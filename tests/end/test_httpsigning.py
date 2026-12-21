@@ -20,12 +20,16 @@ response verification, and routing.
 import base64
 import json
 import pathlib
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
+import pysodium
 import pytest
 
 from keri import kering
-from keri.core import MtrDex
+from keri.core import MtrDex, eventing, parsing
+from keri.core.coring import Diger, Prefixer, Tholder, Verfer
+from keri.app import habbing
 from keri.core.signing import Signer
 from keri.end import httpsigning as hs
 
@@ -895,3 +899,276 @@ def test_rfc9421_vectors(data, case):
     assert signer.verfer.raw == b64url(case["public_key"])
     raw = signer.sign(base.encode("utf-8")).raw
     assert base64.b64encode(raw).decode() == case["expected"]["signature"]
+
+
+# Layer 4: who signs for an AID (profile section 7, R1 and R4).
+
+SEED = b"\x01" * 32
+SALT = b"0123456789abcdef"
+
+
+def ntSigner(seed=SEED):
+    """Non-transferable Ed25519 signer; its verfer qb64 is its own AID."""
+    return Signer(raw=seed, code=MtrDex.Ed25519_Seed, transferable=False)
+
+
+def test_resolver_gives_a_single_key_aid_its_key():
+    """A single key AID resolves to its current key."""
+    with habbing.openHab(name="ctrl", salt=SALT, temp=True) as (hby, hab):
+        resolve = hs.keverResolver(hby.kevers)
+        assert resolve(hab.pre).qb64 == hab.kever.verfers[0].qb64
+
+
+def test_resolver_gives_a_b_keyid_its_own_key():
+    """A B keyid's key is its prefix; no key state is needed."""
+    nt = ntSigner()
+    assert hs.keverResolver({})(nt.verfer.qb64).qb64 == nt.verfer.qb64
+
+
+def test_resolver_refuses_keyids_that_are_not_aids():
+    """A keyid that is not the qb64 of an AID is malformed-key (R1)."""
+    with habbing.openHab(name="ctrl", salt=SALT, temp=True) as (hby, hab):
+        resolve = hs.keverResolver(hby.kevers)
+
+        # empty
+        with pytest.raises(hs.HttpSigMalformedKeyError):
+            resolve("")
+        # not CESR
+        with pytest.raises(hs.HttpSigMalformedKeyError):
+            resolve("notanaid")
+        # an AID with a character too many
+        with pytest.raises(hs.HttpSigMalformedKeyError):
+            resolve(hab.pre + "A")
+        # an AID with a character too few
+        with pytest.raises(hs.HttpSigMalformedKeyError):
+            resolve(hab.pre[:-1])
+        # a signature, which is CESR but not an AID code
+        with pytest.raises(hs.HttpSigMalformedKeyError):
+            resolve(ntSigner().sign(b"x").qb64)
+
+
+def test_resolver_refuses_an_aid_without_key_state():
+    """A transferable AID the verifier holds no key state for is
+    unknown-key."""
+    with habbing.openHab(name="ctrl", salt=SALT, temp=True) as (hby, hab):
+        last = "A" if hab.pre[-1] != "A" else "B"
+        stranger = "E" + hab.pre[1:-1] + last  # well formed, never incepted
+        with pytest.raises(hs.HttpSigUnknownKeyError):
+            hs.keverResolver(hby.kevers)(stranger)
+
+
+def test_resolver_never_takes_a_d_prefix_as_a_key():
+    """A basic transferable D prefix is an AID to look up, never a raw key
+    (R1), so without key state it is unknown-key."""
+    dkey = Signer(raw=SEED, transferable=True).verfer.qb64
+    assert dkey.startswith("D")
+    with pytest.raises(hs.HttpSigUnknownKeyError):
+        hs.keverResolver({})(dkey)
+
+
+def test_resolver_refuses_hab_without_single_effective_signer():
+    """A hab whose threshold no single key, or more than one key, satisfies
+    alone is unsupported-signer (R4)."""
+    with habbing.openHab(name="ctrl", salt=SALT, temp=True) as (hby, hab):
+        resolve = hs.keverResolver(hby.kevers)
+
+        # 2-of-2: no key suffices alone
+        both = hby.makeHab(name="both", icount=2, isith="2", ncount=2,
+                           nsith="2")
+        with pytest.raises(hs.HttpSigUnsupportedSignerError):
+            resolve(both.pre)
+        # 1-of-2: either key suffices, so neither is the one
+        either = hby.makeHab(name="either", icount=2, isith="1", ncount=2,
+                             nsith="1")
+        with pytest.raises(hs.HttpSigUnsupportedSignerError):
+            resolve(either.pre)
+
+
+def test_resolver_reads_key_state_after_reopen(tmp_path):
+    """Key state in the database but not yet cached in memory, as after a
+    restart, still resolves (Baser.kevers reads through on in and [] but not
+    on get)."""
+    with habbing.openHab(name="ctrl", salt=SALT, temp=True) as (chby, ctrl):
+        icp = ctrl.msgOwnInception()
+        hby = habbing.Habery(name="verifier", temp=False,
+                             headDirPath=str(tmp_path))
+        try:
+            hby.makeHab(name="agent")
+            kvy = eventing.Kevery(db=hby.db, lax=True, local=False)
+            parsing.Parser().parse(ims=bytearray(icp), kvy=kvy)
+        finally:
+            hby.close()
+
+        hby = habbing.Habery(name="verifier", temp=False,
+                             headDirPath=str(tmp_path))
+        try:
+            assert not dict.__contains__(hby.kevers, ctrl.pre)  # not cached
+            verfer = hs.keverResolver(hby.kevers)(ctrl.pre)
+            assert verfer.qb64 == ctrl.kever.verfers[0].qb64
+        finally:
+            hby.close(clear=True)
+
+
+def syntheticAid(name):
+    """A well-formed transferable AID for a key state built by hand."""
+    return Diger(ser=name.encode()).qb64
+
+
+def keyState(verfers, sith):
+    """The two attributes of a Kever that resolution reads."""
+    return SimpleNamespace(verfers=verfers, tholder=Tholder(sith=sith))
+
+
+KEY_A, KEY_B, KEY_C = (ntSigner(bytes([i]) * 32).verfer for i in (7, 8, 9))
+
+
+def test_effective_signer_after_passcode_rotation():
+    """A Signify controller after a passcode rotation, keys [new,
+    prior-next] with threshold ['1', '0'], has the new key as its single
+    effective signer (R4)."""
+    aid = syntheticAid("PasscodeRotated")
+    resolve = hs.keverResolver({aid: keyState([KEY_A, KEY_B], ["1", "0"])})
+    assert resolve(aid).qb64 == KEY_A.qb64
+
+
+def test_effective_signer_may_be_a_later_key():
+    """With threshold ['0', '1'] the second key is the effective signer."""
+    aid = syntheticAid("SecondKeyOnly")
+    resolve = hs.keverResolver({aid: keyState([KEY_A, KEY_B], ["0", "1"])})
+    assert resolve(aid).qb64 == KEY_B.qb64
+
+
+def test_effective_signer_of_one_key():
+    """A plain single key state has that key as its effective signer."""
+    aid = syntheticAid("Plain")
+    resolve = hs.keverResolver({aid: keyState([KEY_A], "1")})
+    assert resolve(aid).qb64 == KEY_A.qb64
+
+
+def test_no_single_effective_signer():
+    """A key state where no key, or more than one key, satisfies the
+    threshold alone has no effective signer: unsupported-signer (R4)."""
+    kevers = {
+        syntheticAid("EitherKey"): keyState([KEY_A, KEY_B], "1"),
+        syntheticAid("TwoOfThree"): keyState([KEY_A, KEY_B, KEY_C], "2"),
+        syntheticAid("Halves"): keyState([KEY_A, KEY_B], ["1/2", "1/2"]),
+        syntheticAid("BothWhole"): keyState([KEY_A, KEY_B], ["1", "1"]),
+    }
+    resolve = hs.keverResolver(kevers)
+
+    # '1' over two keys: either alone suffices
+    with pytest.raises(hs.HttpSigUnsupportedSignerError):
+        resolve(syntheticAid("EitherKey"))
+    # 2 of 3: none alone suffices
+    with pytest.raises(hs.HttpSigUnsupportedSignerError):
+        resolve(syntheticAid("TwoOfThree"))
+    # weighted halves: none alone suffices
+    with pytest.raises(hs.HttpSigUnsupportedSignerError):
+        resolve(syntheticAid("Halves"))
+    # two whole weights: either alone suffices
+    with pytest.raises(hs.HttpSigUnsupportedSignerError):
+        resolve(syntheticAid("BothWhole"))
+
+
+def padded(keyid):
+    """keyid with a non-zero pad bit: same length and code, but re-encoding
+    the decoded value does not give it back."""
+    raw = bytearray(base64.urlsafe_b64decode("A" + keyid[1:]))
+    raw[0] |= 0x01  # the two bits after the code character are pad
+    bad = keyid[0] + base64.urlsafe_b64encode(bytes(raw)).decode()[1:]
+    assert len(bad) == len(keyid) and bad != keyid
+    return bad
+
+
+def test_resolver_refuses_nonzero_pad_bits():
+    """A keyid whose pad bits are not zero is malformed-key, even when key
+    state is filed under that exact string (profile section 9)."""
+    nt = ntSigner().verfer.qb64
+    with habbing.openHab(name="ctrl", salt=SALT, temp=True) as (hby, hab):
+        # a B keyid
+        bad = padded(nt)
+        with pytest.raises(hs.HttpSigMalformedKeyError):
+            hs.keverResolver({bad: hab.kever, nt: hab.kever})(bad)
+        # an E keyid
+        bad = padded(hab.pre)
+        with pytest.raises(hs.HttpSigMalformedKeyError):
+            hs.keverResolver({bad: hab.kever, hab.pre: hab.kever})(bad)
+
+
+# A point of order 8, whose B keyid is small-order, and the mixed-order key
+# of the shared vectors' weak_key entry: an honest key plus a point of order
+# 8 (profile R1).
+TORSION = bytes.fromhex(
+    "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa")
+MIXED = Verfer(qb64="DE_UoJ5rOdBFciLjTX96aNC50vLaB83stZdYselOv9HD").raw
+SMALL_AID = Prefixer(raw=TORSION, code=MtrDex.Ed25519N).qb64
+MIXED_AID = Prefixer(raw=MIXED, code=MtrDex.Ed25519N).qb64
+
+
+def test_mixed_key_is_outside_the_subgroup():
+    """MIXED is a valid curve point that libsodium refuses as outside the
+    prime-order subgroup, which is what makes it a test of R1."""
+    assert pysodium.sodium.crypto_core_ed25519_is_valid_point(MIXED) == 0
+
+
+def test_resolver_refuses_small_order_b_keyid():
+    """A B keyid whose key is a point of small order is malformed-key
+    (R1)."""
+    with pytest.raises(hs.HttpSigMalformedKeyError, match="subgroup"):
+        hs.keverResolver({})(SMALL_AID)
+
+
+def test_resolver_refuses_mixed_order_b_keyid():
+    """A B keyid whose key is of mixed order is malformed-key (R1)."""
+    with pytest.raises(hs.HttpSigMalformedKeyError, match="subgroup"):
+        hs.keverResolver({})(MIXED_AID)
+
+
+def test_resolver_refuses_other_non_transferable_keyids():
+    """A non-transferable keyid other than B is unsupported-algorithm."""
+    secp = Prefixer(raw=b"\x02" + bytes(range(32)),
+                    code=MtrDex.ECDSA_256k1N).qb64
+    with pytest.raises(hs.HttpSigUnsupportedAlgorithmError):
+        hs.keverResolver({})(secp)
+
+
+def test_legacy_lookup_refuses_a_group():
+    """A 2-of-2 group has no key that suffices alone, for the legacy lookup
+    as for canonical resolution (profile section 8)."""
+    with habbing.openHab(name="ctrl", salt=SALT, temp=True) as (hby, hab):
+        resolver = hs.keverResolver(hby.kevers)
+        group = hby.makeHab(name="group", icount=2, isith="2", ncount=2,
+                            nsith="2")
+        with pytest.raises(hs.HttpSigUnsupportedSignerError):
+            resolver.legacy(group.pre)
+
+
+def test_legacy_lookup_takes_every_sufficient_key():
+    """With threshold '1' over two keys the legacy lookup returns both, in
+    key state order, though canonical resolution has no single effective
+    signer (profile section 8)."""
+    with habbing.openHab(name="ctrl", salt=SALT, temp=True) as (hby, hab):
+        resolver = hs.keverResolver(hby.kevers)
+        either = hby.makeHab(name="either", icount=2, isith="1", ncount=2,
+                             nsith="1")
+        keys = [v.qb64 for v in resolver.legacy(either.pre)]
+        assert keys == [v.qb64 for v in either.kever.verfers]
+
+
+def test_legacy_lookup_skips_a_key_without_weight():
+    """With threshold ['0', '1'] the legacy lookup returns the second key
+    only."""
+    with habbing.openHab(name="ctrl", salt=SALT, temp=True) as (hby, hab):
+        resolver = hs.keverResolver(hby.kevers)
+        second = hby.makeHab(name="second", icount=2, isith=["0", "1"],
+                             ncount=2, nsith="1")
+        keys = [v.qb64 for v in resolver.legacy(second.pre)]
+        assert keys == [second.kever.verfers[1].qb64]
+
+
+def test_legacy_lookup_refuses_unknown_aid_with_kerias_message():
+    """An AID without key state is unknown-key, with KERIA's message."""
+    with pytest.raises(hs.HttpSigUnknownKeyError) as ex:
+        hs.keverResolver({}).legacy(syntheticAid("nobody"))
+    assert str(ex.value) == ("Unknown or invalid controller (controller KEL "
+                             "not resolved)")
