@@ -30,23 +30,28 @@ import base64
 import hashlib
 import hmac
 import re
+import secrets
 from collections import namedtuple
 from collections.abc import Mapping
+from contextlib import contextmanager
 
 import http_sfv
 import pysodium
 
 from .. import kering
-from ..kering import (HttpSigMalformedSignatureInputError,
+from ..kering import (HttpSigError, HttpSigMalformedSignatureInputError,
                       HttpSigDuplicateComponentError,
                       HttpSigUnsupportedComponentError,
+                      HttpSigInsufficientCoverageError,
                       HttpSigMalformedKeyError, HttpSigUnknownKeyError,
                       HttpSigUnsupportedSignerError,
                       HttpSigUnsupportedAlgorithmError,
                       HttpSigMissingComponentError,
                       HttpSigSignatureMismatchError,
-                      HttpSigMalformedDigestError, HttpSigDigestMismatchError)
+                      HttpSigMalformedDigestError, HttpSigDigestMismatchError,
+                      HttpSigUncoveredBodyError)
 from ..core.coring import MtrDex, PreDex, NonTransDex, Prefixer, Verfer
+from ..help import helping
 
 
 # Content-Digest, RFC 9530
@@ -501,6 +506,289 @@ def signatureBase(covered, params, *, method=None, authority=None, path=None,
     return "\n".join(lines)
 
 
+# Sign
+
+# Minimum covered components of a request (profile section 3), besides
+# content-digest when there is a body. No policy may go below it.
+RequestMinimum = ("@method", "@path", "@query")
+
+# Default covered components of a signed request (profile section 3), plus
+# content-digest when there is a body.
+_RequestDefault = ("@method", "@authority", "@path", "@query")
+
+# Signature algorithm of this profile version, and the key codes it covers.
+_Alg = "ed25519"
+_Ed25519KeyCodes = (MtrDex.Ed25519N, MtrDex.Ed25519)
+
+# The two modes a Signature header selects (profile section 8), as peekMode
+# and Verified.mode report them.
+Canonical = "canonical"
+Legacy = "legacy"
+
+
+def _now():
+    return int(helping.nowUTC().timestamp())
+
+
+def _nonce():
+    """128 random bits, unpadded base64url (profile section 4)."""
+    return base64.urlsafe_b64encode(secrets.token_bytes(16)).rstrip(b"=").decode()
+
+
+def _plainNames(items):
+    """Names of covered components that carry no parameters."""
+    return {item.value for item in items if not item.params}
+
+
+# Refusals a signer reports by their profile code (sections 3 and 9), shared
+# with the vectors' signer cases. Any other failure while signing is the
+# caller's own mistake, not a peer's message, so it is a ValueError rather
+# than an AuthNError a server would turn into a 401.
+_SignerRefusals = ("uncovered-body", "insufficient-coverage")
+
+
+@contextmanager
+def _signerErrors():
+    try:
+        yield
+    except HttpSigError as ex:
+        if ex.code in _SignerRefusals:
+            raise
+        raise ValueError(f"Cannot sign ({ex.code}): {ex}") from ex
+
+
+def _sign(items, *, signer, hab, keyid, label, created, expires, nonce, tag,
+          alg, baseKwa):
+    """
+    Returns dict with Signature-Input and Signature for covered items over the
+    message described by baseKwa (keyword arguments of signatureBase).
+    """
+    if (signer is None) == (hab is None):
+        raise ValueError("Exactly one of signer or hab is required.")
+    if hab is not None:
+        verfer = effectiveVerfer(hab.kever.verfers, hab.kever.tholder)
+        keyid = keyid if keyid is not None else hab.pre
+    else:
+        verfer = signer.verfer
+        if keyid is None:
+            if verfer.transferable:
+                raise ValueError("A transferable key is not its own keyid; "
+                                 "supply keyid, the signer's AID.")
+            keyid = verfer.qb64
+    if alg is not None and alg != _Alg:
+        raise ValueError(f"Unsupported signature algorithm {alg!r}.")
+    if verfer.code not in _Ed25519KeyCodes:
+        raise HttpSigUnsupportedAlgorithmError(
+            f"Key code {verfer.code} is not Ed25519.")
+
+    params = _signatureParams(
+        created=created if created is not None else _now(),
+        expires=expires,
+        nonce=_nonce() if nonce is None else (nonce or None),
+        alg=alg, keyid=keyid, tag=tag)
+    base = signatureBase(items, params, **baseKwa).encode("utf-8")
+
+    if hab is not None:
+        raw = hab.sign(ser=base, verfers=[verfer], indexed=False)[0].raw
+    else:
+        raw = signer.sign(base).raw
+
+    inputs = http_sfv.Dictionary()
+    inputs[label] = _innerList(items, params)
+    signatures = http_sfv.Dictionary()
+    signatures[label] = raw
+    return {"Signature-Input": str(inputs), "Signature": str(signatures)}
+
+
+def signRequest(*, method, path, query=None, authority=None, headers=None,
+                body=None, signer=None, hab=None, keyid=None, label="signify",
+                covered=None, created=None, expires=None, nonce=None, tag=None,
+                alg=_Alg, scheme=None):
+    """
+    Sign a request in canonical mode.
+
+    Returns dict of header fields to add to the request: Content-Digest when
+    content-digest is covered, then Signature-Input and Signature.
+
+    Parameters:
+        method (str): method exactly as it will be sent
+        path (str): path as sent, percent-encoding included
+        query (str): query as sent without the leading '?'; None if none
+        authority (str): target authority, host[:port]; None uses Host
+        headers: request header fields, mapping or iterable of pairs
+        body (bytes | str | None): content as sent
+        signer (Signer): signing key. Exactly one of signer or hab.
+        hab (Hab): single key habitat to sign with
+        keyid (str): signer's AID. Defaults to hab.pre, or to the verfer of a
+            non-transferable signer.
+        label (str): signature label
+        covered (list): components to cover. Default @method @authority @path
+            @query, plus content-digest when body is non-empty.
+        created (int): seconds since the epoch; None is now
+        expires (int): optional expiry, seconds since the epoch
+        nonce (str): None generates 128 random bits; False omits it
+        tag (str): optional application tag
+        alg (str): 'ed25519', or None to omit the parameter
+        scheme (str): scheme of the target URI, whose default port @authority
+            drops (profile section 2); None drops none
+
+    Raises:
+        HttpSigInsufficientCoverageError: covered falls short of
+            RequestMinimum
+        HttpSigUncoveredBodyError: non-empty body without covered
+            content-digest
+        ValueError: anything else that stops signing, such as an unsupported
+            or duplicate component, a covered field that is absent or not
+            ASCII, a hab without a single effective signer (R4), a key that
+            is not Ed25519, or bad arguments. The message names the profile
+            code, and the HttpSigError is chained as its cause.
+    """
+    with _signerErrors():
+        raw = _bodyBytes(body)
+        if covered is None:
+            covered = _RequestDefault + (("content-digest",) if raw else ())
+        items = _components(covered, response=False)
+        _checkCoverage(items, RequestMinimum)
+        added, fields = _digestFields(items, headers, raw, "request")
+
+        added.update(_sign(items, signer=signer, hab=hab, keyid=keyid,
+                           label=label, created=created, expires=expires,
+                           nonce=nonce, tag=tag, alg=alg,
+                           baseKwa=dict(method=method, authority=authority,
+                                        path=path, query=query,
+                                        headers=fields, scheme=scheme)))
+    return added
+
+
+def _digestFields(items, headers, raw, kind):
+    """
+    Returns (added, fields): the Content-Digest header to add when items cover
+    content-digest, and the header fields to build the base from, carrying
+    that value. A non-empty body without covered content-digest is
+    HttpSigUncoveredBodyError.
+    """
+    added = {}
+    fields = list(_fieldLines(headers).items())
+    if "content-digest" in _plainNames(items):
+        added["Content-Digest"] = contentDigest(raw)
+        fields = [(n, v) for n, v in fields if n != "content-digest"]
+        fields.append(("content-digest", added["Content-Digest"]))
+    elif raw:
+        raise HttpSigUncoveredBodyError(
+            f"A {kind} with a body must cover content-digest.")
+    return added, fields
+
+
+_RequestDigest = '"content-digest";req'
+
+
+def _responseMinimum(requestHadBody):
+    """
+    Returns the minimum covered components of a response (profile section 3),
+    besides its own content-digest when it has a body: @status and the
+    request's @method, @path, @query and, when it had a body,
+    content-digest, each marked req.
+    """
+    minimum = ["@status", '"@method";req', '"@path";req', '"@query";req']
+    if requestHadBody:
+        minimum.append('"content-digest";req')
+    return minimum
+
+
+def _responseDefault(request, body):
+    """
+    Returns default covered components of a response to request (profile
+    section 3): @status, content-digest when body is non-empty, and the
+    request's @method, @path, @query and, when it had a body, content-digest,
+    each marked req.
+    """
+    minimum = _responseMinimum(bool(_bodyBytes(request.body)))
+    if _bodyBytes(body):
+        minimum.insert(1, "content-digest")
+    return minimum
+
+
+def signResponse(*, status, request, headers=None, body=None, signer=None,
+                 hab=None, keyid=None, label="signify", covered=None,
+                 created=None, expires=None, nonce=None, tag=None, alg=_Alg):
+    """
+    Sign a response to a canonical request. Never use it to answer a legacy
+    request: that is answered in legacy mode with ending.siginput and
+    ending.signature (profile section 8), and a canonical response to it is
+    refused by the client as mode-mismatch.
+
+    Returns dict of header fields to add to the response, as signRequest.
+
+    Parameters:
+        status (int | str): response status code, or a line such as '200 OK'
+        request (Requestage): the request being answered, as received, with
+            body the bytes received (b'' for none); None or Deferred is a
+            ValueError
+        headers, body, signer, hab, keyid, label, created, expires, nonce, tag,
+        alg: as for signRequest
+        covered (list): default _responseDefault(request, body); must include
+            _responseMinimum(request had a body)
+
+    Raises:
+        as signRequest, with the response minimum set; a request that has no
+        Content-Digest, or one that does not match request.body, when
+        "content-digest";req is covered, is a ValueError
+    """
+    _statusCode(status)  # a caller's bad status is a ValueError, up front
+    _checkRequestBody(request)
+    with _signerErrors():
+        raw = _bodyBytes(body)
+        if covered is None:
+            covered = _responseDefault(request, raw)
+        items = _components(covered, response=True)
+        _checkCoverage(items, _responseMinimum(bool(_bodyBytes(request.body))))
+        if _RequestDigest in {_serialize(item) for item in items}:
+            # never bind a request digest that the request body contradicts
+            value = _fieldValue(_fieldLines(request.headers), "content-digest")
+            if value is None:
+                raise HttpSigMissingComponentError(
+                    "The request has no Content-Digest.")
+            verifyContentDigest(value, request.body)
+        added, fields = _digestFields(items, headers, raw, "response")
+
+        added.update(_sign(items, signer=signer, hab=hab, keyid=keyid,
+                           label=label, created=created, expires=expires,
+                           nonce=nonce, tag=tag, alg=alg,
+                           baseKwa=dict(status=status, headers=fields,
+                                        request=request)))
+    return added
+
+
+class _DeferredType:
+    """Type of Deferred, the body argument meaning "not read yet"."""
+    _instance = None
+
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+
+    def __repr__(self):
+        return "Deferred"
+
+    def __reduce__(self):
+        return (_DeferredType, ())
+
+
+# Pass as body to verifyRequest to verify the headers before the body is read.
+# A canonical result then has bodyOwed True, and the caller MUST call
+# checkBody with the body before the message reaches application code. A
+# legacy result has bodyOwed False, because legacy mode covers no body.
+Deferred = _DeferredType()
+
+
+def _checkRequestBody(request):
+    """The Requestage a response answers must carry the request as sent."""
+    if request.body is None or request.body is Deferred:
+        raise ValueError("request.body must be the request content as sent, "
+                         "bytes (b'' for none), not None or Deferred.")
+
+
 # What keripy's parsers raise for input that does not parse: the legacy
 # header parsers of keri.end.ending raise ValueError (unpacking, a missing
 # field, http_sfv) or TypeError (a Signature-Input member that is not an
@@ -554,6 +842,15 @@ def _parseDict(value):
     members = http_sfv.Dictionary()
     members.parse(_padByteSequences(value))
     return members
+
+
+def _checkCoverage(items, required):
+    covered = {_componentIdentity(item) for item in items}
+    for component in required:
+        item = _component(component)
+        if _componentIdentity(item) not in covered:
+            raise HttpSigInsufficientCoverageError(f"Policy requires covering "
+                                                   f"{_serialize(item)}.")
 
 
 def _sufficientVerfers(verfers, tholder):

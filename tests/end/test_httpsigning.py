@@ -20,9 +20,11 @@ response verification, and routing.
 import base64
 import json
 import pathlib
+from contextlib import contextmanager
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
+import http_sfv
 import pysodium
 import pytest
 
@@ -1172,3 +1174,427 @@ def test_legacy_lookup_refuses_unknown_aid_with_kerias_message():
         hs.keverResolver({}).legacy(syntheticAid("nobody"))
     assert str(ex.value) == ("Unknown or invalid controller (controller KEL "
                              "not resolved)")
+
+
+# Layer 5: signing requests and responses in canonical mode.
+
+def test_http_sig_error_is_keris():
+    """The module's refusal base class is the one defined in keri.kering.
+    Signing is the first code that names it, to tell a signer's own refusals
+    from the caller's mistakes."""
+    assert hs.HttpSigError is kering.HttpSigError
+
+
+# A fixed clock keeps signatures reproducible.
+NOW = 1618884473
+
+
+def request(**kwa):
+    """Keyword arguments of a canonical test request."""
+    msg = dict(method="POST", authority="keria.example",
+               path="/identifiers/aid1/events", query="type=rot",
+               headers={"Content-Type": "application/json",
+                        "Content-Length": "7"},
+               body=b'{"a":1}')
+    msg.update(kwa)
+    return msg
+
+
+def test_sign_request_adds_headers_in_order():
+    """signRequest returns Content-Digest, Signature-Input and Signature, in
+    that order, for a request with a body."""
+    added = hs.signRequest(signer=ntSigner(), created=NOW, nonce="n1",
+                           **request())
+    assert list(added) == ["Content-Digest", "Signature-Input", "Signature"]
+
+
+def test_sign_request_content_digest():
+    """The Content-Digest added is the sha-256 digest of the body."""
+    added = hs.signRequest(signer=ntSigner(), created=NOW, nonce="n1",
+                           **request())
+    assert added["Content-Digest"] == hs.contentDigest(b'{"a":1}')
+
+
+def test_sign_request_signature_input():
+    """By default a request covers @method, @authority, @path, @query and,
+    with a body, content-digest, with created, nonce, alg and keyid."""
+    signer = ntSigner()
+    added = hs.signRequest(signer=signer, created=NOW, nonce="n1",
+                           **request())
+    assert added["Signature-Input"] == (
+        'signify=("@method" "@authority" "@path" "@query" "content-digest")'
+        f';created={NOW};nonce="n1";alg="ed25519"'
+        f';keyid="{signer.verfer.qb64}"')
+
+
+def test_sign_request_signature_is_over_the_base():
+    """The Signature is the signer's signature over the request's base."""
+    signer = ntSigner()
+    msg = request()
+    added = hs.signRequest(signer=signer, created=NOW, nonce="n1", **msg)
+    base = hs.signatureBase(
+        ["@method", "@authority", "@path", "@query", "content-digest"],
+        hs._signatureParams(created=NOW, nonce="n1", alg="ed25519",
+                            keyid=signer.verfer.qb64),
+        method="POST", authority="keria.example",
+        path="/identifiers/aid1/events", query="type=rot",
+        headers={**msg["headers"], **added})
+    sig = signer.sign(base.encode()).raw
+    assert added["Signature"] == \
+        f"signify=:{base64.b64encode(sig).decode()}:"
+
+
+def test_sign_request_without_body():
+    """A request without a body covers no content-digest and gets none, and
+    the optional parameters are emitted as given."""
+    signer = ntSigner()
+    added = hs.signRequest(signer=signer, created=NOW, nonce=False, alg=None,
+                           tag="t", label="sig1", expires=NOW + 10,
+                           **request(method="GET", body=None, headers={}))
+    assert list(added) == ["Signature-Input", "Signature"]
+    # nonce False and alg None omit them
+    assert added["Signature-Input"] == (
+        'sig1=("@method" "@authority" "@path" "@query")'
+        f';created={NOW};expires={NOW + 10};keyid="{signer.verfer.qb64}"'
+        ';tag="t"')
+
+
+def sfvDict(value):
+    d = http_sfv.Dictionary()
+    d.parse(value.encode())
+    return d
+
+
+def test_sign_request_created_defaults_to_now(mockHelpingNowUTC):
+    """created defaults to the clock."""
+    added = hs.signRequest(signer=ntSigner(), **request())
+    inner = sfvDict(added["Signature-Input"])["signify"]
+    assert inner.params["created"] == 1609459200  # the mocked clock
+
+
+def test_sign_request_nonce_is_128_random_bits(mockHelpingNowUTC):
+    """nonce defaults to 128 random bits, base64url, fresh each time
+    (profile section 4)."""
+    one = hs.signRequest(signer=ntSigner(), **request())
+    two = hs.signRequest(signer=ntSigner(), **request())
+    nonce1 = sfvDict(one["Signature-Input"])["signify"].params["nonce"]
+    nonce2 = sfvDict(two["Signature-Input"])["signify"].params["nonce"]
+    assert len(b64url(nonce1)) == 16  # 128 bits
+    assert nonce1 != nonce2
+
+
+def test_sign_request_refuses_uncovered_body():
+    """A body without covered content-digest is uncovered-body (profile
+    section 3)."""
+    with pytest.raises(hs.HttpSigUncoveredBodyError):
+        hs.signRequest(signer=ntSigner(), covered=["@method", "@path",
+                                                   "@query"], **request())
+
+
+def test_sign_request_transferable_signer_needs_keyid():
+    """A transferable key is never its own keyid (profile R1)."""
+    with pytest.raises(ValueError, match="A transferable key is not its "
+                                         "own keyid"):
+        hs.signRequest(signer=Signer(raw=SEED, transferable=True),
+                       **request())
+
+
+def test_sign_request_needs_a_signer():
+    """Exactly one of signer or hab is required."""
+    with pytest.raises(ValueError, match="Exactly one of signer or hab"):
+        hs.signRequest(**request())
+
+
+def test_sign_request_refuses_other_algorithms():
+    """alg is ed25519 or None (profile section 4)."""
+    with pytest.raises(ValueError, match="Unsupported signature algorithm "
+                                         "'rsa-pss-sha512'"):
+        hs.signRequest(signer=ntSigner(), alg="rsa-pss-sha512", **request())
+
+
+@contextmanager
+def signerError(code):
+    """A signer's own failure is a ValueError whose cause carries the
+    profile code; only uncovered-body and insufficient-coverage are raised as
+    refusals."""
+    with pytest.raises(ValueError) as ex:
+        yield
+    assert not isinstance(ex.value, kering.HttpSigError)
+    assert ex.value.__cause__.code == code
+    assert f"({code})" in str(ex.value)
+
+
+def test_sign_request_refuses_unsupported_component():
+    """Covering an unsupported component is a ValueError carrying
+    unsupported-component."""
+    with signerError("unsupported-component"):
+        hs.signRequest(signer=ntSigner(), covered=["@method", "@target-uri"],
+                       **request(body=None))
+
+
+def test_sign_request_refuses_unsupported_component_parameters():
+    """Covering a component with a parameter is a ValueError carrying
+    unsupported-component (profile section 2)."""
+    get = request(method="GET", body=None, headers={"X-Foo": "1"})
+    # key, on a derived component
+    with signerError("unsupported-component"):
+        hs.signRequest(signer=ntSigner(), covered=[
+            '"@method"', '"@path";key="x"', '"@query"'], **get)
+    # sf
+    with signerError("unsupported-component"):
+        hs.signRequest(signer=ntSigner(), covered=[
+            "@method", "@path", "@query", '"x-foo";sf'], **get)
+    # bs
+    with signerError("unsupported-component"):
+        hs.signRequest(signer=ntSigner(), covered=[
+            "@method", "@path", "@query", '"x-foo";bs'], **get)
+
+
+def test_sign_request_refuses_duplicate_component():
+    """Covering a component twice is a ValueError carrying
+    duplicate-component."""
+    with signerError("duplicate-component"):
+        hs.signRequest(signer=ntSigner(), covered=[
+            "@method", "@path", "@query", "@path"], **request(body=None))
+
+
+def test_sign_request_refuses_uppercase_wire_name():
+    """A serialized component name that is not lowercase is a ValueError
+    carrying malformed-signature-input."""
+    with signerError("malformed-signature-input"):
+        hs.signRequest(signer=ntSigner(), covered=[
+            "@method", "@path", "@query", '"X-Foo"'], **request(body=None))
+
+
+def test_sign_request_refuses_absent_component():
+    """Covering @authority with neither an authority nor Host is a
+    ValueError carrying missing-component."""
+    with signerError("missing-component"):
+        hs.signRequest(signer=ntSigner(), **request(authority=None))
+
+
+def test_sign_request_refuses_unbuildable_base():
+    """A covered value that cannot be built into a base is a ValueError
+    carrying signature-mismatch."""
+    with signerError("signature-mismatch"):
+        hs.signRequest(signer=ntSigner(), covered=[
+            "@method", "@path", "@query", "x-foo"],
+            **request(body=None, headers={"X-Foo": "caf\xe9"}))
+
+
+def test_sign_request_refuses_a_key_that_is_not_ed25519():
+    """A signer whose key is not Ed25519 is a ValueError carrying
+    unsupported-algorithm."""
+    k1 = Signer(code=MtrDex.ECDSA_256k1_Seed, transferable=False)
+    with signerError("unsupported-algorithm"):
+        hs.signRequest(signer=k1, **request())
+
+
+def test_sign_request_refuses_below_minimum():
+    """A covered list below @method @path @query is insufficient-coverage
+    (profile section 3)."""
+    get = request(method="GET", body=None, headers={})
+    # no @query
+    with pytest.raises(hs.HttpSigInsufficientCoverageError):
+        hs.signRequest(signer=ntSigner(), covered=["@method", "@path"],
+                       **get)
+    # no @method
+    with pytest.raises(hs.HttpSigInsufficientCoverageError):
+        hs.signRequest(signer=ntSigner(), covered=["@path", "@query"],
+                       **get)
+    # no @path
+    with pytest.raises(hs.HttpSigInsufficientCoverageError):
+        hs.signRequest(signer=ntSigner(), covered=[
+            "@method", "@authority", "@query"], **get)
+
+
+def test_sign_request_with_hab_uses_its_aid():
+    """A hab signs with its AID as keyid."""
+    with habbing.openHab(name="ctrl", salt=SALT, temp=True) as (hby, hab):
+        added = hs.signRequest(hab=hab, created=NOW, nonce="n1",
+                               **request())
+        inner = sfvDict(added["Signature-Input"])["signify"]
+        assert inner.params["keyid"] == hab.pre
+
+
+def test_sign_request_refuses_hab_without_single_effective_signer():
+    """A hab with no single effective signer is a ValueError carrying
+    unsupported-signer (R4)."""
+    with habbing.openHab(name="ctrl", salt=SALT, temp=True) as (hby, hab):
+        either = hby.makeHab(name="either", icount=2, isith="1", ncount=2,
+                             nsith="1")
+        with signerError("unsupported-signer"):
+            hs.signRequest(hab=either, **request())
+
+
+def test_deferred_is_one_named_value():
+    """Deferred, the body not read yet, is a singleton that names itself."""
+    assert repr(hs.Deferred) == "Deferred"
+    assert hs._DeferredType() is hs.Deferred
+
+
+def signed(signer=None, *, sign=None, **kwa):
+    """Returns request kwargs with the signature headers added."""
+    msg = request(**kwa)
+    signer = signer if signer is not None else ntSigner()
+    sign = {**dict(created=NOW, nonce="n1"), **(sign or {})}
+    added = hs.signRequest(signer=signer, **msg, **sign)
+    msg["headers"] = {**msg["headers"], **added}
+    if msg["body"] is None:
+        msg["body"] = b""  # a verifier is handed the empty content
+    return msg
+
+
+def served():
+    """A signed canonical request, and the Requestage its client kept."""
+    msg = signed()
+    kept = hs.Requestage(method=msg["method"], authority=msg["authority"],
+                         path=msg["path"], query=msg["query"],
+                         headers=msg["headers"], body=msg["body"])
+    return msg, kept
+
+
+AGENT_SEED = b"\x02" * 32
+
+
+def response(kept, *, signer=None, sign=None, status=200,
+             headers=None, body=b'{"ok":true}'):
+    """A response to kept, signed by the agent unless signer is given."""
+    headers = dict(headers if headers is not None
+                   else {"Content-Type": "application/json"})
+    signer = signer or ntSigner(AGENT_SEED)
+    sign = {**dict(created=NOW, nonce="r1"), **(sign or {})}
+    added = hs.signResponse(status=status, request=kept, headers=headers,
+                            body=body, signer=signer, **sign)
+    headers.update(added)
+    return dict(status=status, headers=headers, body=body)
+
+
+def test_sign_response_default_coverage():
+    """By default a response covers @status, its content-digest, and the
+    request's @method, @path, @query and content-digest, each marked req
+    (profile section 3)."""
+    msg, kept = served()
+    rep = response(kept)
+    agent = ntSigner(AGENT_SEED).verfer.qb64
+    assert rep["headers"]["Signature-Input"] == (
+        'signify=("@status" "content-digest" "@method";req "@path";req '
+        '"@query";req "content-digest";req)'
+        f';created={NOW};nonce="r1";alg="ed25519";keyid="{agent}"')
+
+
+def test_sign_response_without_bodies():
+    """With no body on either side, a response covers no content-digest."""
+    msg, kept = served()
+    kept = kept._replace(body=b"", headers={}, method="GET")
+    rep = response(kept, body=b"", status=204, headers={})
+    assert rep["headers"]["Signature-Input"].startswith(
+        'signify=("@status" "@method";req "@path";req "@query";req);')
+
+
+def test_sign_response_refuses_invalid_status():
+    """A status that is not a three digit code, or a line beginning with
+    one, is the caller's ValueError."""
+    msg, kept = served()
+    # no code
+    with pytest.raises(ValueError, match="Invalid response status"):
+        response(kept, status="OK")
+    # two digits
+    with pytest.raises(ValueError, match="Invalid response status"):
+        response(kept, status="20")
+    # four digits
+    with pytest.raises(ValueError, match="Invalid response status"):
+        response(kept, status="2000")
+    # empty
+    with pytest.raises(ValueError, match="Invalid response status"):
+        response(kept, status="")
+    # a bool, though True == 1
+    with pytest.raises(ValueError, match="Invalid response status"):
+        response(kept, status=True)
+    # below 100
+    with pytest.raises(ValueError, match="Invalid response status"):
+        response(kept, status=99)
+    # above 999
+    with pytest.raises(ValueError, match="Invalid response status"):
+        response(kept, status=1000)
+    # a float
+    with pytest.raises(ValueError, match="Invalid response status"):
+        response(kept, status=200.0)
+
+
+def test_sign_response_needs_the_request_body():
+    """signResponse needs the request as sent: request.body None or Deferred
+    is the caller's ValueError, whatever the response covers."""
+    msg, kept = served()
+    bare = kept._replace(body=b"", headers={}, method="GET")
+    # a request that had a body, kept as None
+    with pytest.raises(ValueError, match="request.body must be"):
+        response(kept._replace(body=None))
+    # kept as Deferred
+    with pytest.raises(ValueError, match="request.body must be"):
+        response(kept._replace(body=hs.Deferred))
+    # a request without a body, kept as None
+    with pytest.raises(ValueError, match="request.body must be"):
+        response(bare._replace(body=None), body=b"", status=204, headers={})
+    # kept as Deferred
+    with pytest.raises(ValueError, match="request.body must be"):
+        response(bare._replace(body=hs.Deferred), body=b"", status=204,
+                 headers={})
+    # with an explicit covered list
+    with pytest.raises(ValueError, match="request.body must be"):
+        response(kept._replace(body=None), sign=dict(
+            covered=hs._responseDefault(kept, b'{"ok":true}')))
+
+
+def test_sign_response_refuses_below_minimum():
+    """A response covered list below the minimum set is
+    insufficient-coverage (profile section 3)."""
+    msg, kept = served()
+    # no "@query";req
+    with pytest.raises(hs.HttpSigInsufficientCoverageError):
+        response(kept, sign=dict(covered=[
+            "@status", "content-digest", '"@method";req', '"@path";req',
+            '"content-digest";req']))
+    # no "content-digest";req, though the request had a body
+    with pytest.raises(hs.HttpSigInsufficientCoverageError):
+        response(kept, sign=dict(covered=[
+            "@status", "content-digest", '"@method";req', '"@path";req',
+            '"@query";req']))
+    # no @status
+    with pytest.raises(hs.HttpSigInsufficientCoverageError):
+        response(kept, sign=dict(covered=[
+            "content-digest", '"@method";req', '"@path";req', '"@query";req',
+            '"content-digest";req']))
+
+
+def test_sign_response_refuses_uncovered_body():
+    """A response body without covered content-digest is uncovered-body."""
+    msg, kept = served()
+    with pytest.raises(hs.HttpSigUncoveredBodyError):
+        response(kept, sign=dict(covered=[
+            "@status", '"@method";req', '"@path";req', '"@query";req',
+            '"content-digest";req']))
+
+
+def test_sign_response_refuses_contradicted_request_digest():
+    """The signer will not bind a request digest that the request body
+    contradicts."""
+    msg, kept = served()
+    with signerError("digest-mismatch"):
+        response(kept._replace(body=b'{"a":2}'))
+
+
+def test_sign_response_refuses_malformed_request_digest():
+    """The signer will not bind a request digest that does not parse."""
+    msg, kept = served()
+    badReq = kept._replace(headers={**kept.headers,
+                                    "Content-Digest": "garbage"})
+    with signerError("malformed-digest"):
+        response(badReq)
+
+
+def test_sign_response_refuses_request_without_digest():
+    """Binding "content-digest";req needs the request's Content-Digest."""
+    msg, kept = served()
+    with signerError("missing-component"):
+        response(kept._replace(headers={}))
