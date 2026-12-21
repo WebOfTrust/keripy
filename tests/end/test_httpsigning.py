@@ -32,8 +32,11 @@ from keri import kering
 from keri.core import MtrDex, eventing, parsing
 from keri.core.coring import Diger, Prefixer, Tholder, Verfer
 from keri.app import habbing
+from keri.kering import Vrsn_1_0, Kinds
 from keri.core.signing import Signer
+from keri.end import ending
 from keri.end import httpsigning as hs
+from keri.end.ending import desiginput
 
 
 # Layer 1: refusal codes. Each refusal of profile section 9 is one class in
@@ -1598,3 +1601,386 @@ def test_sign_response_refuses_request_without_digest():
     msg, kept = served()
     with signerError("missing-component"):
         response(kept._replace(headers={}))
+
+
+# Layer 6: legacy verification. Signatures pinned by KERIA's and keripy's own
+# tests: the verifier must accept today's traffic byte for byte.
+
+KERIA_SIG_GOOD = ("0BDBVr5ape8f9nV60ThhWOKvu5HKXQc5798Sz95FIoqXQ9vvL8HoYsLRp5"
+                  "aN86MIXr0GqH37SowsmTP-k9UhYSkN")
+KERIA_SIG_BAD = KERIA_SIG_GOOD[:-1] + "M"
+KERIA_CONTROLLER = "EPwUOBk9QkxPM20JBaf_pFXPytSjTUoyxbx95uZJE1Hq"
+V1 = dict(version=Vrsn_1_0, kind=Kinds.json)
+
+
+def keriaHeaders(sig=KERIA_SIG_GOOD, label="signify"):
+    """Request headers of keria tests/core/test_authing.py
+    test_signed_header_authenticator."""
+    return {
+        "Content-Type": "application/json",
+        "Content-Length": "256",
+        "Connection": "close",
+        "Signify-Resource": KERIA_CONTROLLER,
+        "Signify-Timestamp": "2022-09-24T00:05:48.196795+00:00",
+        "Signature-Input": f'{label}=("signify-resource" "@method" "@path" '
+                           '"signify-timestamp");created=1609459200;keyid'
+                           f'="{KERIA_CONTROLLER}";alg="ed25519"',
+        "Signature": f'indexed="?0";signify="{sig}"',
+    }
+
+
+def keriaController():
+    # KERIA pins keri 1.2.x, whose KELs are KERI v1 JSON
+    return habbing.openHab(name="caid", salt=b"1111456789abcdef", temp=True,
+                           **V1)
+
+
+def test_verify_legacy_keria_request():
+    """KERIA's pinned legacy request verifies under its controller's key,
+    and the result says what legacy mode covered."""
+    with keriaController() as (hby, controller):
+        assert controller.pre == KERIA_CONTROLLER
+        verfer = controller.kever.verfers[0]
+        verified = hs.verifyLegacy(method="POST", path="/boot",
+                                   headers=keriaHeaders(), verfer=verfer)
+        assert verified.mode == "legacy"
+        assert verified.keyid == KERIA_CONTROLLER  # Signify-Resource
+        assert verified.label == "signify"
+        assert verified.params == {"created": 1609459200,
+                                   "keyid": KERIA_CONTROLLER,
+                                   "alg": "ed25519"}
+        assert verified.covered == ("signify-resource", "@method", "@path",
+                                    "signify-timestamp")
+        assert verified.verfer.qb64 == verfer.qb64
+        assert verified.bodyOwed is False  # legacy mode covers no body
+        assert verified.request is None  # verifyLegacy is given no request
+
+
+def test_verify_legacy_reads_uppercase_names():
+    """falcon hands KERIA uppercase header names, which verify."""
+    with keriaController() as (hby, controller):
+        upper = {k.upper(): v for k, v in keriaHeaders().items()}
+        verified = hs.verifyLegacy(method="POST", path="/boot",
+                                   headers=upper,
+                                   verfer=controller.kever.verfers[0])
+        assert verified.keyid == KERIA_CONTROLLER
+
+
+def test_verify_legacy_reads_bytes_headers():
+    """Header names and values given as bytes verify in legacy mode."""
+    with keriaController() as (hby, controller):
+        raw = {k.encode(): v.encode() for k, v in keriaHeaders().items()}
+        verified = hs.verifyLegacy(method="POST", path="/boot", headers=raw,
+                                   verfer=controller.kever.verfers[0])
+        assert verified.keyid == KERIA_CONTROLLER
+
+
+def test_verify_legacy_refuses_bad_signature_with_kerias_message():
+    """A signature that does not verify is signature-mismatch, with KERIA's
+    message unchanged."""
+    with keriaController() as (hby, controller):
+        with pytest.raises(hs.HttpSigSignatureMismatchError) as ex:
+            hs.verifyLegacy(method="POST", path="/boot",
+                            headers=keriaHeaders(KERIA_SIG_BAD),
+                            verfer=controller.kever.verfers[0])
+        assert str(ex.value) == (
+            "Signature for Inputage(name='signify', fields=['signify-resource'"
+            ", '@method', '@path', 'signify-timestamp'], created=1609459200, "
+            "keyid='EPwUOBk9QkxPM20JBaf_pFXPytSjTUoyxbx95uZJE1Hq', "
+            "alg='ed25519', expires=None, nonce=None, context=None) invalid")
+
+
+def test_verify_legacy_refuses_other_label_with_kerias_message():
+    """A Signature-Input without the expected label is
+    missing-signature-label, with KERIA's message."""
+    with keriaController() as (hby, controller):
+        with pytest.raises(hs.HttpSigMissingSignatureLabelError) as ex:
+            hs.verifyLegacy(method="POST", path="/boot",
+                            headers=keriaHeaders(label="notsignify"),
+                            verfer=controller.kever.verfers[0])
+        assert str(ex.value) == "Missing signify inputs in signature"
+
+
+def test_verify_legacy_covers_method_and_path():
+    """Another method or path breaks a legacy signature."""
+    with keriaController() as (hby, controller):
+        verfer = controller.kever.verfers[0]
+        # method
+        with pytest.raises(hs.HttpSigSignatureMismatchError):
+            hs.verifyLegacy(method="GET", path="/boot",
+                            headers=keriaHeaders(), verfer=verfer)
+        # path
+        with pytest.raises(hs.HttpSigSignatureMismatchError):
+            hs.verifyLegacy(method="POST", path="/boot2",
+                            headers=keriaHeaders(), verfer=verfer)
+
+
+def test_verify_legacy_skips_an_absent_covered_field():
+    """As in KERIA, a covered field that is absent is left out of the base
+    rather than refused, so the signature no longer verifies."""
+    with keriaController() as (hby, controller):
+        headers = keriaHeaders()
+        del headers["Signify-Timestamp"]
+        with pytest.raises(hs.HttpSigSignatureMismatchError):
+            hs.verifyLegacy(method="POST", path="/boot", headers=headers,
+                            verfer=controller.kever.verfers[0])
+
+
+def test_verify_legacy_needs_signature():
+    """A legacy message without Signature is missing-signature."""
+    with keriaController() as (hby, controller):
+        headers = keriaHeaders()
+        del headers["Signature"]
+        with pytest.raises(hs.HttpSigMissingSignatureError):
+            hs.verifyLegacy(method="POST", path="/boot", headers=headers,
+                            verfer=controller.kever.verfers[0])
+
+
+def test_verify_legacy_needs_signature_input():
+    """A legacy message without Signature-Input is
+    missing-signature-input."""
+    with keriaController() as (hby, controller):
+        headers = keriaHeaders()
+        del headers["Signature-Input"]
+        with pytest.raises(hs.HttpSigMissingSignatureInputError):
+            hs.verifyLegacy(method="POST", path="/boot", headers=headers,
+                            verfer=controller.kever.verfers[0])
+
+
+def test_verify_legacy_refuses_input_without_created():
+    """A legacy Signature-Input the legacy parser refuses, here one without
+    created, is malformed-signature-input."""
+    with keriaController() as (hby, controller):
+        headers = keriaHeaders()
+        headers["Signature-Input"] = 'signify=("@method");keyid="x"'
+        with pytest.raises(hs.HttpSigMalformedSignatureInputError):
+            hs.verifyLegacy(method="POST", path="/boot", headers=headers,
+                            verfer=controller.kever.verfers[0])
+
+
+def test_verify_legacy_needs_signature_for_the_label():
+    """A legacy Signature with no member for the label is
+    missing-signature-label."""
+    with keriaController() as (hby, controller):
+        headers = keriaHeaders()
+        headers["Signature"] = f'indexed="?0";other="{KERIA_SIG_GOOD}"'
+        with pytest.raises(hs.HttpSigMissingSignatureLabelError):
+            hs.verifyLegacy(method="POST", path="/boot", headers=headers,
+                            verfer=controller.kever.verfers[0])
+
+
+# A key of mixed order, an honest key (seed 0x05 * 32) plus TORSION, and a
+# legacy signature over KERIA's pinned request that verifies under it, made
+# by trying nonces until the challenge was a multiple of 8.
+MIXED_LEGACY_KEY = "DKNYJhN8SyDqzqY1DQjTA7Z-Da1tw36qMkQSk3QPZNsn"
+MIXED_LEGACY_SIG = ("0BBbp1ImKYj0GaZjB8nPbmZIkdjHIW01_waU_ax6KeVgvUrcGsLVgVf7"
+                    "NP6Jx-MeVqTMAKVz0fLdu-3n8imWhXQN")
+
+
+def test_verify_legacy_skips_a_key_outside_the_subgroup():
+    """Legacy mode never accepts a signature under a key outside the
+    prime-order subgroup, though the signature verifies under it (profile
+    R1)."""
+    verfer = Verfer(qb64=MIXED_LEGACY_KEY)
+    headers = keriaHeaders(MIXED_LEGACY_SIG)
+    assert pysodium.sodium.crypto_core_ed25519_is_valid_point(
+        verfer.raw) == 0  # mixed order
+
+    # the signature verifies under the key
+    inputage = desiginput(headers["Signature-Input"].encode())[0]
+    fields = {k.lower(): [v] for k, v in headers.items()}
+    base = hs._legacyBase(inputage, method="POST", path="/boot",
+                          fields=fields)
+    sig = ending.designature(headers["Signature"])[0].markers["signify"].raw
+    assert verfer.verify(sig=sig, ser=base)
+    # legacy mode refuses it
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        hs.verifyLegacy(method="POST", path="/boot", headers=headers,
+                        verfer=verfer)
+
+
+# tests/end/test_ending.py test_siginput: label sig0, and a Signify-Resource
+# that is not the signer.
+KERIPY_LEGACY_HEADERS = {
+    "Content-Type": "application/json",
+    "Content-Length": "256",
+    "Connection": "close",
+    "Signify-Resource": "EWJkQCFvKuyxZi582yJPb0wcwuW3VXmFNuvbQuBpgmIs",
+    "Signify-Timestamp": "2022-09-24T00:05:48.196795+00:00",
+    "Signature": 'indexed="?0";sig0="0BCF-Qc9q1YrNOP5Np4fy9mz0o8HQALA'
+                 'NKP8ZjvItfjjmpYKYL_FSj4bcLZKFSd81bo9SeQn36bLt3dpbEz'
+                 't2GgN"',
+    "Signature-Input": 'sig0=("signify-resource" "@method" "@path" '
+                       '"signify-timestamp");created=1609459200;keyid'
+                       '="EIaGMMWJFPmtXznY1IIiKDIrg-vIyge6mBl2QV8dDjI3"'
+                       ';alg="ed25519"',
+}
+
+
+def keripyLegacySigner():
+    return habbing.openHab(name="test", base="test", temp=True, salt=SALT,
+                           **V1)
+
+
+def test_verify_legacy_keripy_vector():
+    """keripy's pinned legacy signature verifies under label sig0, and the
+    keyid reported is Signify-Resource, not the signer."""
+    with keripyLegacySigner() as (hby, hab):
+        assert hab.pre == "EIaGMMWJFPmtXznY1IIiKDIrg-vIyge6mBl2QV8dDjI3"
+        verified = hs.verifyLegacy(method="POST", path="/signify",
+                                   headers=KERIPY_LEGACY_HEADERS,
+                                   label="sig0", verfer=hab.kever.verfers[0])
+        assert verified.keyid == "EWJkQCFvKuyxZi582yJPb0wcwuW3VXmFNuvbQuBpgmIs"
+        assert verified.label == "sig0"
+
+
+def test_verify_legacy_label_defaults_to_signify():
+    """Without a label, verifyLegacy looks for 'signify'."""
+    with keripyLegacySigner() as (hby, hab):
+        with pytest.raises(hs.HttpSigMissingSignatureLabelError):
+            hs.verifyLegacy(method="POST", path="/signify",
+                            headers=KERIPY_LEGACY_HEADERS,
+                            verfer=hab.kever.verfers[0])
+
+
+def test_detect_mode_canonical():
+    """A Signature whose every member is a Byte Sequence is canonical
+    (profile section 8)."""
+    # a short Byte Sequence
+    assert hs._detectMode("sig=:AAAA:") == "canonical"
+    # a 64 byte one
+    assert hs._detectMode(f"signify=:{'A' * 86}==:") == "canonical"
+
+
+def test_detect_mode_legacy():
+    """KERIA's pinned legacy Signature is legacy."""
+    assert hs._detectMode(keriaHeaders()["Signature"]) == "legacy"
+
+
+def test_detect_mode_refuses_neither():
+    """A Signature in neither form is malformed-signature."""
+    # empty
+    with pytest.raises(hs.HttpSigMalformedSignatureError):
+        hs._detectMode("")
+    # not a Dictionary
+    with pytest.raises(hs.HttpSigMalformedSignatureError):
+        hs._detectMode("garbage")
+    # a canonical member beside one that is not a Byte Sequence
+    with pytest.raises(hs.HttpSigMalformedSignatureError):
+        hs._detectMode("sig=:AAAA:, x=1")
+    # legacy, with a member that is not a CESR signature
+    with pytest.raises(hs.HttpSigMalformedSignatureError):
+        hs._detectMode('indexed="?0";x="1"')
+
+
+def test_detect_mode_accepts_unpadded_signature():
+    """A canonical Signature without its '=' padding is still canonical
+    (profile section 5)."""
+    value = f"signify=:{'A' * 86}:"
+    assert hs._detectMode(value) == "canonical"
+
+
+def test_unexpected_parser_errors_propagate(monkeypatch):
+    """Input that does not parse is a refusal, but an unexpected exception
+    from a parser is a bug and propagates rather than becoming one."""
+
+    def broken(value):
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr(ending, "designature", broken)
+    # mode detection
+    with pytest.raises(RuntimeError, match="bug"):
+        hs._detectMode("not canonical")
+    # legacy verification
+    with pytest.raises(RuntimeError, match="bug"):
+        hs.verifyLegacy(method="POST", path="/boot", headers=keriaHeaders(),
+                        verfer=ntSigner().verfer)
+
+    # the same input with the real parser is a refusal
+    monkeypatch.undo()
+    with pytest.raises(hs.HttpSigMalformedSignatureError):
+        hs._detectMode("not canonical")
+
+
+RAW_KIND_SIGNATURE = 'indexed="?0";kind="RAW";signify="bogus"'
+
+
+def test_verify_legacy_refuses_raw_kind():
+    """The legacy parser accepts kind="RAW" and leaves the member a string,
+    which carries no signature to verify: malformed-signature, never a
+    crash (profile sections 8 and 9)."""
+    headers = {**keriaHeaders(), "Signature": RAW_KIND_SIGNATURE}
+    with pytest.raises(hs.HttpSigMalformedSignatureError):
+        hs.verifyLegacy(method="POST", path="/boot", headers=headers,
+                        verfer=ntSigner().verfer)
+
+
+# Legacy codes a generated case gets from its key state, which
+# test_legacy_vectors does not hold; test_legacy_vector_requests checks them.
+LEGACY_KEY_CODES = ("unknown-key", "unsupported-signer", "signature-mismatch")
+
+
+@pytest.mark.parametrize("data,case", vectorCases("legacy.json"))
+def test_legacy_vectors(data, case):
+    """Each legacy.json case verifies under its key with the base it pins, or
+    is refused before any key with the code it pins."""
+    verfer = Verfer(qb64=case["key"])
+    if case.get("error") not in (None,) + LEGACY_KEY_CODES:
+        # a header refused before any key is tried
+        with pytest.raises(kering.HttpSigError) as ex:
+            hs.verifyLegacy(method=case["method"], path=case["path"],
+                            headers=case["headers"], verfer=verfer)
+        assert ex.value.code == case["error"], str(ex.value)
+        assert type(ex.value) is ERRORS[case["error"]]
+        return
+    verified = hs.verifyLegacy(method=case["method"], path=case["path"],
+                               headers=case["headers"], verfer=verfer)
+    assert verified.mode == "legacy"
+    assert verified.params["keyid"] == case["keyid"]
+    assert verified.params["created"] == case["created"]
+    inputage = desiginput(case["headers"]["Signature-Input"].encode())[0]
+    fields = {k.lower(): [v] for k, v in case["headers"].items()}
+    assert hs._legacyBase(inputage, method=case["method"], path=case["path"],
+                          fields=fields).decode() == case["base"]
+    # and a canonical verifier detects it as legacy
+    assert hs._detectMode(case["headers"]["Signature"]) == "legacy"
+
+
+def legacyKeyStateCases():
+    """Returns pytest params for legacy.json's generated cases, which carry
+    the key state the verifier holds for Signify-Resource, or null for
+    none."""
+    data = readVectors("legacy.json")
+    return [pytest.param(case, id=case["id"]) for case in data["cases"]
+            if "key_state" in case]
+
+
+def legacyResolver(case):
+    """KeverResolver holding the case's key state for Signify-Resource."""
+    state = case["key_state"]
+    kevers = {}
+    if state is not None:
+        kevers[case["headers"]["Signify-Resource"]] = keyState(
+            [Verfer(qb64=k) for k in state["keys"]], state["threshold"])
+    return hs.keverResolver(kevers)
+
+
+@pytest.mark.parametrize("case", legacyKeyStateCases())
+def test_legacy_vector_key_states(case):
+    """The legacy lookup reduces each generated case's key state, by
+    keripy's own Tholder, to the sufficient keys the case names, refusing a
+    key state with none as unsupported-signer and one it does not hold as
+    unknown-key (profile section 8)."""
+    signer = Signer(raw=bytes.fromhex(case["seed_hex"]),
+                    code=MtrDex.Ed25519_Seed, transferable=True)
+    assert signer.verfer.qb64 == case["key"]
+    resolver = legacyResolver(case)
+    if case["key_state"] is None:
+        with pytest.raises(hs.HttpSigUnknownKeyError):
+            resolver.legacy(case["keyid"])
+    elif not case["sufficient_keys"]:
+        with pytest.raises(hs.HttpSigUnsupportedSignerError):
+            resolver.legacy(case["keyid"])
+    else:
+        keys = [v.raw for v in resolver.legacy(case["keyid"])]
+        assert keys == [b64url(k) for k in case["sufficient_keys"]]

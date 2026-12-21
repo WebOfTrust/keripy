@@ -38,8 +38,13 @@ from contextlib import contextmanager
 import http_sfv
 import pysodium
 
+from . import ending
 from .. import kering
-from ..kering import (HttpSigError, HttpSigMalformedSignatureInputError,
+from ..kering import (HttpSigError, HttpSigMissingSignatureError,
+                      HttpSigMissingSignatureInputError,
+                      HttpSigMalformedSignatureError,
+                      HttpSigMalformedSignatureInputError,
+                      HttpSigMissingSignatureLabelError,
                       HttpSigDuplicateComponentError,
                       HttpSigUnsupportedComponentError,
                       HttpSigInsufficientCoverageError,
@@ -51,6 +56,7 @@ from ..kering import (HttpSigError, HttpSigMalformedSignatureInputError,
                       HttpSigMalformedDigestError, HttpSigDigestMismatchError,
                       HttpSigUncoveredBodyError)
 from ..core.coring import MtrDex, PreDex, NonTransDex, Prefixer, Verfer
+from ..core import Cigar, Siger
 from ..help import helping
 
 
@@ -759,6 +765,34 @@ def signResponse(*, status, request, headers=None, body=None, signer=None,
     return added
 
 
+# Verify
+
+# Result of a successful verification.
+#   mode (str): 'canonical' or 'legacy'
+#   keyid (str): the signer's AID; in legacy mode the Signify-Resource value
+#   label (str): signature label
+#   params (dict): signature parameters in wire order
+#   covered (tuple): serialized covered component identifiers
+#   verfer (Verfer): key that verified the signature
+#   bodyOwed (bool): True when the body was Deferred in canonical mode and
+#       checkBody has not yet run. A Verified with bodyOwed True is NOT a
+#       completed verification. False does not mean the body is
+#       authenticated: legacy mode covers no body, so there bodyOwed is
+#       always False. Only mode 'canonical' with bodyOwed False authenticates
+#       the query and the body. Legacy mode authenticates method, path,
+#       Signify-Resource and Signify-Timestamp, with no freshness check, so a
+#       caller that relies on the query or body must check mode.
+#   request (Requestage): the verified request, from verifyRequest; None from
+#       verifyResponse and verifyLegacy. Only when mode is 'canonical' is it
+#       ready to pass to signResponse. A legacy request is answered in legacy
+#       mode (profile section 8): sign the response with ending.siginput and
+#       ending.signature over the request's method and path, as KERIA's
+#       SignedHeaderAuthenticator.outbound does. signResponse would produce a
+#       canonical response, which the client refuses as mode-mismatch.
+Verified = namedtuple("Verified",
+                      "mode keyid label params covered verfer bodyOwed request")
+
+
 class _DeferredType:
     """Type of Deferred, the body argument meaning "not read yet"."""
     _instance = None
@@ -844,6 +878,54 @@ def _parseDict(value):
     return members
 
 
+def _detectMode(value):
+    """
+    Returns 'canonical' or 'legacy' for a Signature field value (profile
+    section 8): canonical when it parses as an RFC 8941 Dictionary whose every
+    member is a Byte Sequence, legacy when keri.end.ending.designature accepts
+    it.
+
+    Raises:
+        HttpSigMalformedSignatureError: neither
+    """
+    try:
+        members = _parseDict(value)
+    except ValueError:
+        members = None
+    if members and all(isinstance(m, http_sfv.Item) and isinstance(m.value, bytes)
+                       for m in members.values()):
+        return Canonical
+
+    try:
+        if _legacySignatures(value):
+            return Legacy
+    except _ParseErrors:
+        pass
+    raise HttpSigMalformedSignatureError(
+        "Signature is neither an RFC 9421 Byte Sequence nor the legacy KERI "
+        "form.")
+
+
+def _legacySignatures(value):
+    """
+    Returns the signages keri.end.ending.designature parses from a legacy
+    Signature value, refusing one whose members are not CESR signatures. The
+    legacy parser accepts any kind and leaves the members of a kind other than
+    CESR as strings, which carry no signature to verify, so such a header is
+    not the legacy form of profile section 8.
+
+    Raises:
+        ValueError: a member that is not a CESR signature
+    """
+    signages = ending.designature(value)
+    for signage in signages:
+        for name, marker in signage.markers.items():
+            if not isinstance(marker, (Siger, Cigar)):
+                raise ValueError(f"Signature member {name} is not a CESR "
+                                 f"signature (kind {signage.kind}).")
+    return signages
+
+
 def _checkCoverage(items, required):
     covered = {_componentIdentity(item) for item in items}
     for component in required:
@@ -897,6 +979,187 @@ def _inPrimeOrderSubgroup(raw):
     point plus a torsion component."""
     return (len(raw) == 32
             and pysodium.sodium.crypto_core_ed25519_is_valid_point(raw) == 1)
+
+
+# Legacy mode
+
+def _legacyBase(inputage, *, method, path, fields):
+    """
+    Returns the legacy KERI signature base for inputage, bytes, exactly as
+    KERIA's SignedHeaderAuthenticator.inbound builds it: derived components
+    other than @method and @path are dropped, covered fields that are absent
+    are skipped, and the final line keeps the legacy quote placement and
+    unquoted parameter values.
+    """
+    method, path = _text(method), _text(path)
+    items = []
+    for field in inputage.fields:
+        if field.startswith("@"):
+            if field == "@method":
+                items.append(f'"{field}": {method}')
+            elif field == "@path":
+                items.append(f'"{field}": {path}')
+        else:
+            field = field.lower()
+            if field not in fields:
+                continue
+            value = ending.normalize(",".join(fields[field]))
+            items.append(f'"{field}": {value}')
+
+    values = [f"({' '.join(inputage.fields)})", f"created={inputage.created}"]
+    if inputage.expires is not None:
+        values.append(f"expires={inputage.expires}")
+    if inputage.nonce is not None:
+        values.append(f"nonce={inputage.nonce}")
+    if inputage.keyid is not None:
+        values.append(f"keyid={inputage.keyid}")
+    if inputage.context is not None:
+        values.append(f"context={inputage.context}")
+    if inputage.alg is not None:
+        values.append(f"alg={inputage.alg}")
+
+    params = ";".join(values)
+    items.append(f'"@signature-params: {params}"')
+    return "\n".join(items).encode("utf-8")
+
+
+def verifyLegacy(*, method, path, headers, verfer=None, verfers=None,
+                 label="signify"):
+    """
+    Verify a message signed in legacy mode (keri.end.ending.siginput and
+    signature), exactly as KERIA's SignedHeaderAuthenticator.inbound does, so
+    that today's traffic keeps verifying byte for byte. No freshness check, and
+    neither query nor body is covered (profile sections 6 and 8).
+
+    Resolving the signer is the caller's business; KERIA looks the controller
+    up by Signify-Resource. A legacy signature is not indexed, so nothing on
+    the wire says which key made it: the caller passes every current key that
+    alone satisfies the controller's signing threshold (KeverResolver.legacy,
+    profile section 8), and the signature is accepted when it verifies under
+    any of them. A response is verified with the method and path of the
+    request it answers.
+
+    Returns Verified with mode 'legacy'; keyid is the Signify-Resource value
+    (the AID the message claims), or the keyid parameter when that field is
+    absent; verfer is the key the signature verified under.
+
+    Parameters:
+        method (str): request method
+        path (str): request path, as KERIA passes it
+        headers: message header fields, mapping or iterable of pairs
+        verfer (Verfer): the one key to verify with; or
+        verfers (list): the keys to try, in order. Exactly one of verfer and
+            verfers; an empty verfers is unsupported-signer.
+        label (str): signature label; legacy Signify uses 'signify'
+
+    Raises:
+        HttpSigMissingSignatureError, HttpSigMissingSignatureInputError,
+        HttpSigUnsupportedSignerError, HttpSigMalformedSignatureInputError
+        (including a covered item that is not a String),
+        HttpSigMalformedSignatureError, HttpSigMissingSignatureLabelError,
+        HttpSigSignatureMismatchError (verifies under none of the keys)
+    """
+    if (verfer is None) == (verfers is None):
+        raise ValueError("Exactly one of verfer or verfers is required.")
+    verfers = [verfer] if verfer is not None else list(verfers)
+    fields = _fieldLines(headers)
+    signature = _fieldValue(fields, "signature")
+    siginput = _fieldValue(fields, "signature-input")
+    if siginput is None:
+        raise HttpSigMissingSignatureInputError(
+            "Missing SIGNATURE-INPUT header")
+    if signature is None:
+        raise HttpSigMissingSignatureError("Missing SIGNATURE header")
+    if not verfers:
+        raise HttpSigUnsupportedSignerError(
+            "No current key satisfies the signing threshold alone.")
+
+    try:
+        inputs = ending.desiginput(siginput.encode("utf-8"))
+    except _ParseErrors as ex:
+        raise HttpSigMalformedSignatureInputError(
+            f"Legacy Signature-Input does not parse: {ex}.") from ex
+    for inputage in inputs:
+        if not all(isinstance(field, str) for field in inputage.fields):
+            raise HttpSigMalformedSignatureInputError(
+                f"Legacy Signature-Input {inputage.name} covers an item that "
+                "is not a String.")
+    inputs = [i for i in inputs if i.name == label]
+    if not inputs:
+        raise HttpSigMissingSignatureLabelError(
+            f"Missing {label} inputs in signature")
+
+    try:
+        signages = _legacySignatures(signature)
+    except _ParseErrors as ex:
+        raise HttpSigMalformedSignatureError(
+            f"Legacy Signature does not parse: {ex}.") from ex
+
+    signed = []
+    for inputage in inputs:
+        marker = signages[0].markers.get(inputage.name)
+        if marker is None:
+            raise HttpSigMissingSignatureLabelError(
+                f"Signature has no member for label {inputage.name}.")
+        signed.append((_legacyBase(inputage, method=method, path=path,
+                                   fields=fields), marker.raw))
+
+    for candidate in verfers:
+        if (candidate.code in _Ed25519KeyCodes
+                and not _inPrimeOrderSubgroup(candidate.raw)):
+            continue  # under such a key a signature verifies over anything
+        if all(candidate.verify(sig=raw, ser=ser) for ser, raw in signed):
+            break
+    else:
+        raise HttpSigSignatureMismatchError(
+            f"Signature for {inputs[0]} invalid")
+
+    inputage = inputs[0]
+    params = {name: getattr(inputage, name)
+              for name in ("created", "expires", "nonce", "keyid", "context",
+                           "alg")
+              if getattr(inputage, name) is not None}
+    resource = _fieldValue(fields, "signify-resource")
+    return Verified(mode=Legacy, bodyOwed=False, request=None,
+                    keyid=resource if resource is not None else inputage.keyid,
+                    label=inputage.name, params=params,
+                    covered=tuple(inputage.fields), verfer=candidate)
+
+
+def _legacyVerfers(resolver, aid):
+    """
+    Legacy key lookup (profile section 8): returns the list of keys to try,
+    from resolver.legacy(aid) when the resolver has it, else from
+    resolver(aid) itself. A lookup may return a Verfer, which is one key, or
+    a list of them; None is unknown-key. Legacy mode never takes a key from a
+    prefix: without key state even a B AID is unknown-key.
+    """
+    if resolver is None:
+        raise HttpSigUnknownKeyError(
+            "Unknown or invalid controller (controller KEL not resolved)")
+    lookup = getattr(resolver, "legacy", resolver)
+    found = lookup(aid)
+    if found is None:
+        raise HttpSigUnknownKeyError(
+            "Unknown or invalid controller (controller KEL not resolved)")
+    if isinstance(found, Verfer):
+        return [found]
+    found = list(found)
+    if not found:
+        raise HttpSigUnsupportedSignerError(
+            "No current key satisfies the signing threshold alone.")
+    return found
+
+
+def _verifyLegacyRequest(*, method, path, fields, resolver):
+    """Legacy request: the signer is the AID named by Signify-Resource, in
+    the order of profile section 9's legacy list."""
+    resource = _fieldValue(fields, "signify-resource")
+    if resource is None:
+        raise HttpSigMissingComponentError("Missing SIGNIFY-RESOURCE header")
+    verfers = _legacyVerfers(resolver, resource)
+    return verifyLegacy(method=method, path=path, headers=fields,
+                        verfers=verfers)
 
 
 # Resolvers
