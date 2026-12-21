@@ -1984,3 +1984,1395 @@ def test_legacy_vector_key_states(case):
     else:
         keys = [v.raw for v in resolver.legacy(case["keyid"])]
         assert keys == [b64url(k) for k in case["sufficient_keys"]]
+
+
+# Layer 7: verifying a canonical request, and the dispatch of verifyRequest
+# to legacy mode.
+
+def verify(msg, **kwa):
+    """verifyRequest of msg, with no key state and the fixed clock."""
+    kwa.setdefault("resolver", hs.keverResolver({}))
+    kwa.setdefault("now", NOW)
+    return hs.verifyRequest(**msg, **kwa)
+
+
+def test_verify_request_result():
+    """A signed request verifies, and the result says what was
+    authenticated."""
+    signer = ntSigner()
+    verified = verify(signed(signer))
+    assert verified.mode == "canonical"
+    assert verified.keyid == signer.verfer.qb64
+    assert verified.label == "signify"
+    assert verified.params == {"created": NOW, "nonce": "n1",
+                               "alg": "ed25519",
+                               "keyid": signer.verfer.qb64}
+    assert verified.covered == ('"@method"', '"@authority"', '"@path"',
+                                '"@query"', '"content-digest"')
+    assert verified.verfer.qb64 == signer.verfer.qb64
+    assert verified.bodyOwed is False  # the body was checked
+
+
+def test_verify_request_reads_any_case_and_pairs():
+    """Header names may arrive in any case, and as pairs."""
+    msg = signed()
+    pairs = [(k.upper(), v) for k, v in msg["headers"].items()]
+    assert verify({**msg, "headers": pairs}).keyid == ntSigner().verfer.qb64
+
+
+def test_verify_request_reads_bytes_headers():
+    """Header names and values given as bytes verify."""
+    msg = signed()
+    raw = {k.encode(): v.encode() for k, v in msg["headers"].items()}
+    assert verify({**msg, "headers": raw}).mode == "canonical"
+
+
+def test_verify_request_reads_bytes_derived_inputs():
+    """method, authority, path and query given as bytes verify, the
+    authority compared after decoding."""
+    msg = signed()
+    raw = {**msg, **{k: msg[k].encode() for k in
+                     ("method", "authority", "path", "query")}}
+    policy = hs.Policy(requireAuthority=True, authorities=["keria.example"])
+    assert verify(raw, policy=policy).keyid == ntSigner().verfer.qb64
+
+
+def test_verify_request_without_alg():
+    """A Signature-Input without alg is fine: the key's code implies
+    ed25519 (profile section 4)."""
+    verified = verify(signed(sign=dict(alg=None)))
+    assert "alg" not in verified.params
+
+
+def test_verify_request_minimum_without_authority():
+    """The minimum set without @authority passes the default policy."""
+    msg = signed(sign=dict(covered=["@method", "@path", "@query",
+                                    "content-digest"]))
+    assert verify(msg).covered == ('"@method"', '"@path"', '"@query"',
+                                   '"content-digest"')
+
+
+def test_verify_request_covers_derived_components():
+    """A change to any covered derived component is signature-mismatch."""
+    msg = signed()
+    # method
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        verify({**msg, "method": "PUT"})
+    # method case
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        verify({**msg, "method": "post"})
+    # path
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        verify({**msg, "path": "/identifiers/aid2/events"})
+    # query
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        verify({**msg, "query": "type=ixn"})
+    # query removed
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        verify({**msg, "query": None})
+    # authority
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        verify({**msg, "authority": "evil.example"})
+
+
+def test_verify_request_refuses_appended_nel():
+    """A byte an intermediary appends that Python's strip() would remove
+    still breaks the signature."""
+    msg = signed(headers={"Content-Length": "7", "X-Foo": "abc"},
+                 sign=dict(covered=["@method", "@path", "@query", "x-foo",
+                                    "content-digest"]))
+    assert verify(msg).mode == "canonical"
+    msg["headers"]["X-Foo"] = "abc\x85"
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        verify(msg)
+
+
+def test_verify_request_refuses_other_body():
+    """A body other than the one signed is digest-mismatch."""
+    msg = signed()
+    with pytest.raises(hs.HttpSigDigestMismatchError):
+        verify({**msg, "body": b'{"a":2}'})
+
+
+def test_check_body_after_deferred_verification():
+    """A request verified before its body is read is completed by checkBody,
+    which recomputes the digest."""
+    msg = signed()
+    owed = verify({**msg, "body": hs.Deferred})
+    # the body signed
+    assert hs.checkBody(owed, msg["headers"], msg["body"]).bodyOwed is False
+    # another body
+    with pytest.raises(hs.HttpSigDigestMismatchError):
+        hs.checkBody(owed, msg["headers"], b'{"a":2}')
+
+
+def test_body_where_headers_announced_none():
+    """A body that arrives on a request whose headers announced none is
+    insufficient-coverage, at verification or after the read."""
+    msg = signed(method="GET", body=None, headers={})
+    verified = verify(msg)
+    # no body: nothing to cover
+    assert hs.checkBody(verified, msg["headers"], b"").bodyOwed is False
+    # a body after the read
+    with pytest.raises(hs.HttpSigInsufficientCoverageError):
+        hs.checkBody(verified, msg["headers"], b"sneaky")
+    # a body handed to verifyRequest
+    with pytest.raises(hs.HttpSigInsufficientCoverageError):
+        verify({**msg, "body": b"sneaky"})
+
+
+def test_covered_digest_of_empty_content():
+    """A covered content-digest on empty content is checked against the
+    digest of empty content (profile section 5)."""
+    msg = signed(method="GET", body=None, headers={},
+                 sign=dict(covered=["@method", "@path", "@query",
+                                    "content-digest"]))
+    assert msg["headers"]["Content-Digest"] == hs.contentDigest(b"")
+    # empty
+    assert verify({**msg, "body": b""}).bodyOwed is False
+    # not empty
+    with pytest.raises(hs.HttpSigDigestMismatchError):
+        verify({**msg, "body": b"x"})
+
+
+def test_verify_request_needs_body():
+    """body is required, so a caller cannot forget it: omitted is a
+    TypeError and None a ValueError (profile section 5)."""
+    msg = signed()
+    args = {k: v for k, v in msg.items() if k != "body"}
+    # omitted
+    with pytest.raises(TypeError, match="body"):
+        hs.verifyRequest(**args, resolver=hs.keverResolver({}), now=NOW)
+    # None
+    with pytest.raises(ValueError, match="body is required"):
+        verify({**msg, "body": None})
+
+
+def test_deferred_body_is_owed():
+    """Verified with the body Deferred says the body check is owed, and
+    checkBody clears it (profile section 5)."""
+    msg = signed()
+    owed = verify({**msg, "body": hs.Deferred})
+    assert owed.bodyOwed is True
+    done = hs.checkBody(owed, msg["headers"], msg["body"])
+    assert done.bodyOwed is False
+
+
+def test_check_body_changes_only_body_owed_and_the_body():
+    """checkBody returns the same result with bodyOwed False and the body
+    read filled into its request."""
+    msg = signed()
+    owed = verify({**msg, "body": hs.Deferred})
+    done = hs.checkBody(owed, msg["headers"], msg["body"])
+    assert done._replace(bodyOwed=True, request=owed.request) == owed
+    assert done.request.body == msg["body"]
+
+
+def test_check_body_needs_the_body():
+    """checkBody refuses Deferred: it is the check of the body read."""
+    msg = signed()
+    owed = verify({**msg, "body": hs.Deferred})
+    with pytest.raises(ValueError, match="checkBody needs the body"):
+        hs.checkBody(owed, msg["headers"], hs.Deferred)
+
+
+def test_verify_request_with_body_owes_none():
+    """A request verified with its body owes no body check."""
+    assert verify(signed()).bodyOwed is False
+
+
+def test_content_length_zero_is_no_body():
+    """A plain decimal Content-Length of zero is evidence of no body."""
+    # 0
+    verify(signed(method="GET", body=None, headers={"Content-Length": "0"}))
+    # 00
+    verify(signed(method="GET", body=None, headers={"Content-Length": "00"}))
+
+
+def assertAnnouncesBody(length):
+    """A request with Content-Length length and no covered content-digest is
+    refused before its body is read."""
+    msg = signed(method="GET", body=None, headers={"Content-Length": length})
+    with pytest.raises(hs.HttpSigInsufficientCoverageError):
+        verify({**msg, "body": hs.Deferred})
+
+
+def test_content_length_not_plain_decimal_announces_a_body():
+    """Any Content-Length but a plain decimal zero fails closed: a body is
+    assumed (profile section 3)."""
+    assertAnnouncesBody("-1")  # signed
+    assertAnnouncesBody("+5")  # signed
+    assertAnnouncesBody(" 5")  # trimmed to 5, which is not zero
+    assertAnnouncesBody("5_0")  # Python's int() would read 50
+    assertAnnouncesBody("0x5")  # hexadecimal
+    assertAnnouncesBody("1e3")  # exponent
+    assertAnnouncesBody("")  # empty
+    assertAnnouncesBody("5, 5")  # two field lines
+
+
+def test_huge_content_length_is_a_body():
+    """A Content-Length too long for int() still announces a body, never an
+    exception from outside the profile's codes."""
+    msg = signed(sign=dict(covered=["@method", "@path", "@query"]),
+                 body=None, headers={"Content-Length": "1" * 5000})
+    with pytest.raises(hs.HttpSigInsufficientCoverageError):
+        verify(msg)
+
+
+def test_huge_zero_content_length_is_no_body():
+    """A Content-Length of 5000 zeros is zero."""
+    msg = signed(sign=dict(covered=["@method", "@path", "@query"]),
+                 body=None, headers={"Content-Length": "0" * 5000})
+    assert verify(msg).mode == "canonical"
+
+
+def test_verify_request_transferable():
+    """A request a single key hab signs verifies under its AID's key
+    state."""
+    with habbing.openHab(name="ctrl", salt=SALT, temp=True) as (hby, hab):
+        msg = request()
+        added = hs.signRequest(hab=hab, created=NOW, nonce="n1", **msg)
+        msg["headers"] = {**msg["headers"], **added}
+        verified = verify(msg, resolver=hs.keverResolver(hab.kevers))
+        assert verified.keyid == hab.pre
+        assert verified.verfer.qb64 == hab.kever.verfers[0].qb64
+
+
+def test_verify_request_uses_current_key_state():
+    """The key state used is the one current at verification time, so a
+    signature by a rotated-out key is signature-mismatch (profile R3)."""
+    with habbing.openHab(name="ctrl", salt=SALT, temp=True) as (hby, hab):
+        msg = request()
+        added = hs.signRequest(hab=hab, created=NOW, nonce="n1", **msg)
+        msg["headers"] = {**msg["headers"], **added}
+        hab.rotate()
+        with pytest.raises(hs.HttpSigSignatureMismatchError):
+            verify(msg, resolver=hs.keverResolver(hab.kevers))
+
+
+def test_passcode_rotated_hab_signs_and_verifies():
+    """A real hab in the passcode-rotated shape signs, and verifies under
+    its effective key (R4)."""
+    with habbing.openHab(name="ctrl", salt=SALT, temp=True) as (hby, hab):
+        rotated = hby.makeHab(name="rotated", icount=2, isith=["1", "0"],
+                              ncount=2, nsith=["1", "0"])
+        msg = request()
+        added = hs.signRequest(hab=rotated, created=NOW, nonce="n1", **msg)
+        msg["headers"] = {**msg["headers"], **added}
+        verified = verify(msg, resolver=hs.keverResolver(hby.kevers))
+        assert verified.verfer.qb64 == rotated.kever.verfers[0].qb64
+
+
+def craft(covered, params, *, label="signify", signer=None, sigLabel=None,
+          sig=None, msg=None):
+    """Hand-built canonical request, for refusals signRequest will not
+    produce. params values are serialized verbatim."""
+    msg = msg or request(headers={
+        "Content-Type": "application/json", "Content-Length": "7",
+        "Content-Digest": hs.contentDigest(b'{"a":1}')})
+    signer = signer or ntSigner()
+    inner = "(" + " ".join(covered) + ")" + "".join(f";{k}={v}"
+                                                   for k, v in params.items())
+    headers = dict(msg["headers"])
+    headers["Signature-Input"] = f"{label}={inner}"
+    if sig is None:
+        try:
+            lines = hs.signatureBase(covered, {}, method=msg["method"],
+                                     authority=msg["authority"],
+                                     path=msg["path"], query=msg["query"],
+                                     headers=headers).split("\n")[:-1]
+        except kering.HttpSigError:  # refused before the base is built
+            raw = b"x" * 64
+        else:
+            base = "\n".join(lines + [f'"@signature-params": {inner}'])
+            raw = signer.sign(base.encode()).raw
+        sig = f"{sigLabel or label}=:{base64.b64encode(raw).decode()}:"
+    headers["Signature"] = sig
+    return {**msg, "headers": headers}
+
+
+COVERED = ['"@method"', '"@path"', '"@query"', '"content-digest"']
+
+
+def params(**kwa):
+    """Wire parameters of a crafted request; None leaves one out."""
+    out = dict(created=NOW, keyid=f'"{ntSigner().verfer.qb64}"')
+    out.update(kwa)
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def refused(msg, code, **kwa):
+    """Asserts that verify(msg) refuses with code, and its one class."""
+    with pytest.raises(kering.HttpSigError) as ex:
+        verify(msg, **kwa)
+    assert ex.value.code == code, str(ex.value)
+    assert isinstance(ex.value, ERRORS[code])
+
+
+def without(msg, *names):
+    headers = {k: v for k, v in msg["headers"].items() if k not in names}
+    return {**msg, "headers": headers}
+
+
+def test_crafted_request_verifies():
+    """The hand-built request verifies, so a refusal of a variant is caused
+    by the variation."""
+    # without alg
+    assert verify(craft(COVERED, params())).mode == "canonical"
+    # with alg
+    assert verify(craft(COVERED, params(alg='"ed25519"'))).mode == \
+        "canonical"
+
+
+def test_refuses_missing_signature_headers():
+    """A request without Signature or Signature-Input is refused, Signature
+    checked first."""
+    good = craft(COVERED, params())
+    refused(without(good, "Signature"), "missing-signature")
+    refused(without(good, "Signature", "Signature-Input"),
+            "missing-signature")
+    refused(without(good, "Signature-Input"), "missing-signature-input")
+
+
+def test_refuses_malformed_signature():
+    """A Signature in neither form is malformed-signature."""
+    # not a Dictionary
+    refused(craft(COVERED, params(), sig="!!"), "malformed-signature")
+    # an empty member
+    refused(craft(COVERED, params(), sig="signify="), "malformed-signature")
+    # a member that is not a Byte Sequence
+    refused(craft(COVERED, params(), sig="signify=:AAAA:, x=1"),
+            "malformed-signature")
+    # a bare word
+    refused(craft(COVERED, params(), sig="indexed"), "malformed-signature")
+
+
+def withInput(msg, value):
+    """msg with Signature-Input replaced by value."""
+    return {**msg, "headers": {**msg["headers"], "Signature-Input": value}}
+
+
+def test_refuses_signature_input_that_does_not_parse():
+    """A Signature-Input that is not a Dictionary of Inner Lists is
+    malformed-signature-input."""
+    good = craft(COVERED, params())
+    # an unclosed Inner List
+    refused(withInput(good, "signify=("), "malformed-signature-input")
+    # a String member
+    refused(withInput(good, 'signify="x"'), "malformed-signature-input")
+    # a Boolean member
+    refused(withInput(good, "signify"), "malformed-signature-input")
+    # no label
+    refused(withInput(good, '("@method")'), "malformed-signature-input")
+    # a Token in the Inner List
+    refused(withInput(good, 'signify=("@method" x)'),
+            "malformed-signature-input")
+
+
+def test_refuses_uppercase_covered_name():
+    """A covered field name that is not lowercase is
+    malformed-signature-input."""
+    refused(craft(COVERED + ['"Content-Type"'], params()),
+            "malformed-signature-input")
+
+
+def test_refuses_unknown_or_ill_typed_parameters():
+    """An unknown parameter, a required one missing, or one of the wrong
+    type is malformed-signature-input (profile section 4)."""
+    # context is not a parameter of the profile
+    refused(craft(COVERED, params(context='"x"')),
+            "malformed-signature-input")
+    # created missing
+    refused(craft(COVERED, params(created=None)),
+            "malformed-signature-input")
+    # created a String
+    refused(craft(COVERED, params(created='"1618884473"')),
+            "malformed-signature-input")
+    # created a Boolean
+    refused(craft(COVERED, params(created="?1")),
+            "malformed-signature-input")
+    # created a Decimal
+    refused(craft(COVERED, params(created="1618884473.5")),
+            "malformed-signature-input")
+    # keyid missing
+    refused(craft(COVERED, params(keyid=None)), "malformed-signature-input")
+    # keyid a Token, not a String
+    refused(craft(COVERED, params(keyid="abc")), "malformed-signature-input")
+    # expires a String
+    refused(craft(COVERED, params(expires='"x"')),
+            "malformed-signature-input")
+    # nonce an Integer
+    refused(craft(COVERED, params(nonce="1")), "malformed-signature-input")
+    # alg a Token
+    refused(craft(COVERED, params(alg="ed25519")),
+            "malformed-signature-input")
+    # tag a Boolean
+    refused(craft(COVERED, params(tag="?0")), "malformed-signature-input")
+
+
+def test_refuses_more_than_one_label():
+    """Signature-Input or Signature with two labels is
+    malformed-signature-label."""
+    # two in Signature-Input
+    two = craft(COVERED, params())
+    two["headers"]["Signature-Input"] += ", other=" + \
+        two["headers"]["Signature-Input"].split("=", 1)[1]
+    refused(two, "malformed-signature-label")
+    # two in Signature
+    two = craft(COVERED, params())
+    two["headers"]["Signature"] += ", other=:" + "A" * 86 + "==:"
+    refused(two, "malformed-signature-label")
+
+
+def test_refuses_signature_for_another_label():
+    """A Signature for a label Signature-Input does not name is
+    missing-signature-label."""
+    refused(craft(COVERED, params(), sigLabel="other"),
+            "missing-signature-label")
+
+
+def test_refuses_short_signature():
+    """A signature that is not 64 bytes is malformed-signature-value."""
+    short = f"signify=:{base64.b64encode(b'x' * 32).decode()}:"
+    refused(craft(COVERED, params(), sig=short), "malformed-signature-value")
+
+
+def test_verify_request_accepts_unpadded_signature():
+    """A Signature without its '=' padding verifies (profile section 5)."""
+    msg = signed()
+    headers = dict(msg["headers"])
+    headers["Signature"] = headers["Signature"].rstrip(":").rstrip("=") + ":"
+    assert not headers["Signature"].endswith("=:")
+    assert verify({**msg, "headers": headers}).mode == "canonical"
+
+
+BAD_SIG = f"signify=:{base64.b64encode(b'x' * 64).decode()}:"
+
+
+def test_precedence_header_group_first():
+    """A defect in the headers is reported before one in the covered list
+    (profile section 9)."""
+    # created missing, and @method twice
+    refused(craft(['"@method"', '"@method"'], params(created=None)),
+            "malformed-signature-input")
+    # a 1 byte signature, and @method twice
+    refused(craft(['"@method"', '"@method"'], params(), sig="signify=:AA==:"),
+            "malformed-signature-value")
+
+
+def test_precedence_within_covered_list():
+    """Within the covered list: duplicate, then unsupported, then
+    insufficient (profile section 9)."""
+    # duplicate beside unsupported
+    refused(craft(['"@target-uri"', '"@method"', '"@method"'], params()),
+            "duplicate-component")
+    # unsupported beside insufficient
+    refused(craft(['"@target-uri"', '"@method"'], params()),
+            "unsupported-component")
+    # req on a request
+    refused(craft(['"@method";req'] + COVERED, params()),
+            "unsupported-component")
+
+
+def test_precedence_coverage_before_key():
+    """Insufficient coverage is reported before the key group."""
+    # no @query, and a keyid that is not an AID
+    refused(craft(['"@method"', '"@path"', '"content-digest"'],
+                  params(keyid='"bad"')), "insufficient-coverage")
+
+
+def test_body_announced_needs_covered_digest():
+    """A body announced by Content-Length or Transfer-Encoding without
+    covered content-digest is insufficient-coverage."""
+    # Content-Length 7
+    refused(craft(['"@method"', '"@path"', '"@query"'], params()),
+            "insufficient-coverage")
+    # chunked
+    chunked = request(headers={"Transfer-Encoding": "chunked"})
+    refused(craft(['"@method"', '"@path"', '"@query"'], params(),
+                  msg=chunked), "insufficient-coverage")
+
+
+def test_precedence_within_key_group():
+    """Within the key group: malformed-key, then unknown-key, then
+    unsupported-algorithm, each before the base is built (profile section
+    9)."""
+    # not an AID, and a covered field absent
+    refused(craft(COVERED + ['"x-missing"'], params(keyid='"bad"')),
+            "malformed-key")
+    # a transferable AID without key state
+    refused(craft(COVERED, params(keyid=f'"{UNKNOWN_AID}"')), "unknown-key")
+    # alg not ed25519, and a covered field absent
+    refused(craft(COVERED + ['"x-missing"'],
+                  params(alg='"rsa-pss-sha512"')), "unsupported-algorithm")
+    # a secp256k1 key
+    k1 = Signer(code=MtrDex.ECDSA_256k1_Seed, transferable=False)
+    refused(craft(COVERED, params(keyid=f'"{k1.verfer.qb64}"'), signer=k1),
+            "unsupported-algorithm")
+
+
+def test_precedence_base_before_signature():
+    """A covered component that is absent is reported before the signature
+    is checked."""
+    # absent and a bad signature
+    refused(craft(COVERED + ['"x-missing"'], params(), sig=BAD_SIG),
+            "missing-component")
+    # a bad signature alone
+    refused(craft(COVERED, params(), sig=BAD_SIG), "signature-mismatch")
+
+
+def test_precedence_signature_before_freshness():
+    """Freshness is checked after the signature, so an unauthenticated
+    message never learns the clock policy."""
+    # stale with a bad signature
+    refused(craft(COVERED, params(created=NOW - 10000), sig=BAD_SIG),
+            "signature-mismatch")
+    # stale
+    refused(craft(COVERED, params(created=NOW - 10000)), "signature-stale")
+    # stale and expired: stale first
+    refused(craft(COVERED, params(created=NOW - 10000, expires=NOW - 10000)),
+            "signature-stale")
+    # expired
+    refused(craft(COVERED, params(expires=NOW - 10000)), "signature-expired")
+
+
+def test_precedence_body_last():
+    """The body is checked last, after freshness."""
+    # another body
+    refused({**craft(COVERED, params()), "body": b"other"},
+            "digest-mismatch")
+    # a digest that does not parse
+    garbage = request(headers={"Content-Length": "7",
+                               "Content-Digest": "garbage"})
+    refused(craft(COVERED, params(), msg=garbage), "malformed-digest")
+    # that, and stale
+    refused(craft(COVERED, params(created=NOW - 10000), msg=garbage),
+            "signature-stale")
+
+
+def test_signature_fresh_at_the_edge_of_the_window():
+    """created up to maxAge plus skew in the past, or skew in the future,
+    is fresh (profile section 6, defaults 300 and 60)."""
+    # 360 seconds old
+    assert verify(signed(sign=dict(created=NOW - 360))).mode == "canonical"
+    # 60 seconds ahead
+    assert verify(signed(sign=dict(created=NOW + 60))).mode == "canonical"
+
+
+def test_signature_stale_beyond_the_window():
+    """created a second beyond the window is signature-stale."""
+    # 361 seconds old
+    with pytest.raises(hs.HttpSigSignatureStaleError):
+        verify(signed(sign=dict(created=NOW - 361)))
+    # 61 seconds ahead
+    with pytest.raises(hs.HttpSigSignatureStaleError):
+        verify(signed(sign=dict(created=NOW + 61)))
+
+
+def test_signature_expired_beyond_skew():
+    """expires is honored with skew: expired by 60 seconds is fine, by 61
+    signature-expired."""
+    # within skew
+    assert verify(signed(sign=dict(expires=NOW - 60))).mode == "canonical"
+    # beyond it
+    with pytest.raises(hs.HttpSigSignatureExpiredError):
+        verify(signed(sign=dict(expires=NOW - 61)))
+
+
+def test_policy_widens_freshness_window():
+    """A policy's maxAge and skew replace the defaults."""
+    policy = hs.Policy(maxAge=1000, skew=1000)
+    # 361 seconds old
+    verify(signed(sign=dict(created=NOW - 361)), policy=policy)
+    # 61 seconds ahead
+    verify(signed(sign=dict(created=NOW + 61)), policy=policy)
+    # expired by 61 seconds
+    verify(signed(sign=dict(expires=NOW - 61)), policy=policy)
+
+
+def test_now_is_rounded_down():
+    """A fractional clock is floored to whole seconds, so it moves no
+    boundary (profile section 6)."""
+    old = signed(sign=dict(created=NOW - 360))
+    # floors to NOW
+    assert verify(old, now=NOW + 0.999).mode == "canonical"
+    # NOW + 1
+    with pytest.raises(hs.HttpSigSignatureStaleError):
+        verify(old, now=NOW + 1.0)
+    ahead = signed(sign=dict(created=NOW + 61))
+    # floors to NOW - 1
+    with pytest.raises(hs.HttpSigSignatureStaleError):
+        verify(ahead, now=NOW - 0.5)
+    # NOW + 1
+    assert verify(ahead, now=NOW + 1).mode == "canonical"
+
+
+def test_request_now_must_be_a_finite_number():
+    """now is the caller's clock, so one that is not a finite number is the
+    caller's error, never a refusal or a pass: a NaN makes every freshness
+    comparison false (profile section 6)."""
+    msg = signed()
+    with pytest.raises(ValueError, match="now must be finite"):
+        verify(msg, now=float("nan"))
+    with pytest.raises(ValueError, match="now must be finite"):
+        verify(msg, now=float("inf"))
+    with pytest.raises(ValueError, match="now must be finite"):
+        verify(msg, now=float("-inf"))
+    with pytest.raises(TypeError, match="now must be a number"):
+        verify(msg, now="1618884473")
+    with pytest.raises(TypeError, match="now must be a number"):
+        verify(msg, now=True)
+    with pytest.raises(TypeError, match="now must be a number"):
+        verify(msg, now=False)
+    with pytest.raises(TypeError, match="now must be a number"):
+        verify(msg, now=b"1")
+
+
+def test_policy_needs_authorities_to_require_authority():
+    """requireAuthority without authorities is a configuration error."""
+    with pytest.raises(ValueError, match="requireAuthority needs"):
+        hs.Policy(requireAuthority=True)
+
+
+def test_policy_refuses_a_single_str_of_authorities():
+    """authorities is a collection: a str would make membership a substring
+    test."""
+    # str
+    with pytest.raises(ValueError, match="not a single str"):
+        hs.Policy(requireAuthority=True, authorities="keria.example")
+    # bytes
+    with pytest.raises(ValueError, match="not a single str"):
+        hs.Policy(requireAuthority=True, authorities=b"keria.example")
+
+
+def test_policy_lowercases_authorities():
+    """Authorities are lowercased, and keep any port as configured."""
+    # case
+    policy = hs.Policy(requireAuthority=True,
+                       authorities=["Keria.Example", "other.example"])
+    assert policy.authorities == frozenset(["keria.example", "other.example"])
+    # a port, which no scheme here lets it drop
+    policy = hs.Policy(requireAuthority=True,
+                       authorities=["Keria.Example:443"])
+    assert policy.authorities == frozenset(["keria.example:443"])
+
+
+AUTHORITY = hs.Policy(requireAuthority=True, authorities=["keria.example"])
+
+
+def test_require_authority_accepts_an_authority_served():
+    """A request signed for an authority the verifier serves verifies."""
+    # as configured
+    assert verify(signed(), policy=AUTHORITY).mode == "canonical"
+    # configured in another case
+    policy = hs.Policy(requireAuthority=True,
+                       authorities=["Keria.Example", "other.example"])
+    assert verify(signed(), policy=policy).mode == "canonical"
+
+
+def test_require_authority_refuses_another_service():
+    """A request signed for another service verifies by default, but is
+    signature-mismatch where the verifier compares the authority."""
+    msg = signed(authority="other.example")
+    # valid signature
+    assert verify(msg).mode == "canonical"
+    # wrong service
+    with pytest.raises(hs.HttpSigSignatureMismatchError,
+                       match="does not serve"):
+        verify(msg, policy=AUTHORITY)
+    # a name that is a substring of one served
+    with pytest.raises(hs.HttpSigSignatureMismatchError,
+                       match="does not serve"):
+        verify(signed(authority="example"), policy=AUTHORITY)
+
+
+def test_require_authority_needs_authority_covered():
+    """Under requireAuthority a request that does not cover @authority is
+    insufficient-coverage."""
+    msg = signed(sign=dict(covered=["@method", "@path", "@query",
+                                    "content-digest"]))
+    with pytest.raises(hs.HttpSigInsufficientCoverageError,
+                       match="@authority"):
+        verify(msg, policy=AUTHORITY)
+
+
+def test_policy_requires_more_components():
+    """A policy may require more than the minimum set."""
+    policy = hs.Policy(request=("@method", "@path", "@query",
+                                "content-type"))
+    # content-type not covered
+    with pytest.raises(hs.HttpSigInsufficientCoverageError,
+                       match="content-type"):
+        verify(signed(), policy=policy)
+    # covered
+    msg = signed(sign=dict(covered=["@method", "@path", "@query",
+                                    "content-type", "content-digest"]))
+    assert verify(msg, policy=policy).mode == "canonical"
+
+
+def test_authority_port_from_host():
+    """Signed for keria.example and received with Host keria.example:443,
+    a request verifies only where the verifier knows the scheme was https
+    (profile section 2)."""
+    msg = signed(authority=None,
+                 headers={"Host": "keria.example", "Content-Length": "7"})
+    msg["headers"]["Host"] = "KERIA.example:443"
+    # a Host-only verifier keeps the port, so the base differs
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        verify(msg)
+    # one that knows the request came over https removes it
+    assert verify({**msg, "scheme": "https"}).mode == "canonical"
+    # and compares the result with the authorities served
+    assert verify({**msg, "scheme": "https"}, policy=AUTHORITY).mode == \
+        "canonical"
+
+
+def test_policy_floor():
+    """A policy cannot be configured below the profile's minimum set, and
+    its clock window must be positive (profile section 3)."""
+    # empty
+    with pytest.raises(ValueError, match="must include @method"):
+        hs.Policy(request=())
+    # no @query
+    with pytest.raises(ValueError, match="must include @query"):
+        hs.Policy(request=("@method", "@path"))
+    # no @path
+    with pytest.raises(ValueError, match="must include @path"):
+        hs.Policy(request=("@method", "@query", "content-type"))
+    # maxAge zero
+    with pytest.raises(ValueError, match="maxAge must be a positive int"):
+        hs.Policy(maxAge=0)
+    # maxAge negative
+    with pytest.raises(ValueError, match="maxAge must be a positive int"):
+        hs.Policy(maxAge=-1)
+    # skew zero
+    with pytest.raises(ValueError, match="skew must be a positive int"):
+        hs.Policy(skew=0)
+    # skew negative
+    with pytest.raises(ValueError, match="skew must be a positive int"):
+        hs.Policy(skew=-5)
+
+
+def test_policy_beyond_the_floor():
+    """More than the minimum, in any order and case, is a valid policy."""
+    policy = hs.Policy(request=("@query", "Content-Type", "@path", "@method"))
+    assert policy.request == ("@query", "Content-Type", "@path", "@method")
+
+
+def test_policy_refuses_components_no_request_can_cover():
+    """A component no request can cover would refuse every request, so it is
+    a configuration error."""
+    minimum = ("@method", "@path", "@query")
+    # unsupported
+    with pytest.raises(ValueError, match="request set is invalid"):
+        hs.Policy(request=minimum + ("@target-uri",))
+    # a response component
+    with pytest.raises(ValueError, match="request set is invalid"):
+        hs.Policy(request=minimum + ("@status",))
+    # req
+    with pytest.raises(ValueError, match="request set is invalid"):
+        hs.Policy(request=minimum + ('"@path";req',))
+    # a parameter
+    with pytest.raises(ValueError, match="request set is invalid"):
+        hs.Policy(request=minimum + ('"x";bs',))
+    # not a name
+    with pytest.raises(ValueError, match="request set is invalid"):
+        hs.Policy(request=minimum + (12,))
+    # uppercase in wire form
+    with pytest.raises(ValueError, match="request set is invalid"):
+        hs.Policy(request=minimum + ('"Content-Type"',))
+    # a duplicate
+    with pytest.raises(ValueError, match="request set is invalid"):
+        hs.Policy(request=minimum + ("@method",))
+
+
+def test_policy_authority_only_with_comparison():
+    """Requiring @authority without comparing it with the authorities served
+    would let a request signed for one service replay to another (profile
+    section 3), so @authority in the request set needs requireAuthority."""
+    withAuthority = ("@method", "@path", "@query", "@authority")
+    # plain name
+    with pytest.raises(ValueError, match="Require @authority with "
+                                         "requireAuthority"):
+        hs.Policy(request=withAuthority)
+    # wire form
+    with pytest.raises(ValueError, match="Require @authority with "
+                                         "requireAuthority"):
+        hs.Policy(request=("@method", "@path", "@query", '"@authority"'))
+
+
+def test_policy_with_authority_and_comparison():
+    """With requireAuthority, @authority may also be in the request set,
+    and a request replayed to another service is refused."""
+    policy = hs.Policy(request=("@method", "@path", "@query", "@authority"),
+                       requireAuthority=True, authorities=["keria.example"])
+    assert verify(signed(), policy=policy).mode == "canonical"
+    replayed = signed(authority=None,
+                      headers={"Host": "evil.example", "Content-Length": "7"})
+    with pytest.raises(hs.HttpSigSignatureMismatchError):
+        verify(replayed, policy=policy)
+
+
+def test_refuses_nonzero_pad_bits():
+    """A keyid whose pad bits are not zero is malformed-key, before any key
+    state is consulted (profile section 9)."""
+    nt = ntSigner().verfer.qb64
+    with habbing.openHab(name="ctrl", salt=SALT, temp=True) as (hby, hab):
+        # a B keyid, no resolver
+        badB = padded(nt)
+        msg = craft(COVERED, params(keyid=f'"{badB}"'))
+        refused(msg, "malformed-key", resolver=None)
+        # with key state filed under the bad string, never reached
+        kevers = {badB: hab.kever, nt: hab.kever}
+        refused(msg, "malformed-key", resolver=hs.keverResolver(kevers))
+
+        # an E keyid, no resolver
+        badE = padded(hab.pre)
+        msg = craft(COVERED, params(keyid=f'"{badE}"'))
+        refused(msg, "malformed-key", resolver=None)
+        # with key state filed under the bad string, never reached
+        kevers = {badE: hab.kever, hab.pre: hab.kever}
+        refused(msg, "malformed-key", resolver=hs.keverResolver(kevers))
+
+
+# A well-formed transferable AID no test holds key state for.
+UNKNOWN_AID = Diger(ser=b"no key state").qb64
+
+
+def test_verify_b_keyid_without_resolver():
+    """resolver=None means no key state is known: a B keyid still verifies,
+    since its key is its prefix (profile R1)."""
+    assert verify(craft(COVERED, params()), resolver=None).mode == \
+        "canonical"
+
+
+def test_without_resolver_transferable_keyid_is_unknown():
+    """resolver=None refuses a transferable keyid as unknown-key."""
+    refused(craft(COVERED, params(keyid=f'"{UNKNOWN_AID}"')), "unknown-key",
+            resolver=None)
+
+
+def test_without_resolver_keyid_must_be_an_aid():
+    """resolver=None still refuses a keyid that is not an AID as
+    malformed-key, after the covered list (profile section 9)."""
+    # malformed
+    refused(craft(COVERED, params(keyid='"bad"')), "malformed-key",
+            resolver=None)
+    # and below the minimum: coverage first
+    refused(craft(['"@method"', '"@path"', '"content-digest"'],
+                  params(keyid='"bad"')), "insufficient-coverage",
+            resolver=None)
+
+
+def test_custom_resolver_sees_only_transferable_aids():
+    """A custom resolver is never asked about a keyid that is not an AID, nor
+    about a B keyid, whose key is its prefix (profile section 9)."""
+    asked = []
+
+    def resolver(keyid):
+        asked.append(keyid)
+        return None
+
+    # not an AID
+    refused(craft(COVERED, params(keyid='"garbage"')), "malformed-key",
+            resolver=resolver)
+    assert asked == []
+    # a B keyid
+    assert verify(craft(COVERED, params()), resolver=resolver).mode == \
+        "canonical"
+    assert asked == []
+    # a transferable AID, for which None is unknown-key
+    refused(craft(COVERED, params(keyid=f'"{UNKNOWN_AID}"')), "unknown-key",
+            resolver=resolver)
+    assert asked == [UNKNOWN_AID]
+
+
+def test_refuses_small_or_mixed_order_b_keyid():
+    """A B keyid whose key is of small or mixed order is malformed-key
+    without any key state (profile R1)."""
+    # small order
+    refused(craft(COVERED, params(keyid=f'"{SMALL_AID}"')), "malformed-key",
+            resolver=None)
+    # mixed order
+    refused(craft(COVERED, params(keyid=f'"{MIXED_AID}"')), "malformed-key",
+            resolver=None)
+
+
+def test_refuses_resolved_key_of_mixed_order():
+    """A key resolved from key state that is of mixed order is
+    malformed-key (profile section 9, step 16)."""
+    kever = keyState([Verfer(raw=MIXED, code=MtrDex.Ed25519)], "1")
+    refused(craft(COVERED, params(keyid=f'"{UNKNOWN_AID}"')),
+            "malformed-key", resolver=hs.keverResolver({UNKNOWN_AID: kever}))
+
+
+def test_refuses_other_non_transferable_keyids():
+    """A non-transferable keyid other than B is unsupported-algorithm."""
+    secp = Prefixer(raw=b"\x02" + bytes(range(32)),
+                    code=MtrDex.ECDSA_256k1N).qb64
+    refused(craft(COVERED, params(keyid=f'"{secp}"')),
+            "unsupported-algorithm", resolver=None)
+
+
+def test_verified_request_is_the_request():
+    """Verified.request carries the request verified."""
+    msg = signed()
+    verified = verify(msg)
+    assert verified.request.method == "POST"
+    assert verified.request.path == msg["path"]
+    assert verified.request.query == msg["query"]
+    assert verified.request.authority == "keria.example"
+    assert verified.request.body == msg["body"]
+
+
+def test_verified_request_scheme():
+    """Verified.request carries the scheme, so a response binding
+    "@authority";req can rebuild it as the request's verifier did."""
+    msg = signed(authority="keria.example:443", scheme="https")
+    assert verify(msg).request.scheme == "https"
+
+
+def test_verified_request_authority_from_host():
+    """Without an authority argument, Verified.request's authority is
+    Host."""
+    msg = signed(authority=None,
+                 headers={"Host": "keria.example", "Content-Length": "7"})
+    assert verify(msg).request.authority == "keria.example"
+
+
+def test_verified_request_body_after_check_body():
+    """A deferred body is Deferred in Verified.request until checkBody fills
+    it in."""
+    msg = signed()
+    owed = verify({**msg, "body": hs.Deferred})
+    assert owed.request.body is hs.Deferred
+    done = hs.checkBody(owed, msg["headers"], msg["body"])
+    assert done.request.body == msg["body"]
+
+
+def test_verify_request_dispatches_legacy():
+    """verifyRequest verifies KERIA's legacy request in legacy mode, under
+    the key state of Signify-Resource."""
+    with keriaController() as (hby, controller):
+        verified = hs.verifyRequest(
+            method="POST", path="/boot", query=None, headers=keriaHeaders(),
+            body=b"", resolver=hs.keverResolver(controller.kevers))
+        assert verified.mode == "legacy"
+        assert verified.keyid == KERIA_CONTROLLER
+
+
+def legacyRequest(headers=None, **kwa):
+    """verifyRequest arguments of KERIA's legacy request."""
+    msg = dict(method="POST", path="/boot", query=None,
+               headers=headers if headers is not None else keriaHeaders(),
+               body=b"")
+    msg.update(kwa)
+    return msg
+
+
+def test_legacy_mode_has_no_freshness_check():
+    """Legacy mode performs no freshness check (profile section 6)."""
+    with keriaController() as (hby, controller):
+        resolver = hs.keverResolver(controller.kevers)
+        verified = hs.verifyRequest(**legacyRequest(), resolver=resolver,
+                                    now=NOW + 10 ** 9)
+        assert verified.mode == "legacy"
+
+
+def test_legacy_mode_covers_neither_query_nor_body():
+    """Legacy mode covers neither query nor body, so it owes no body
+    check."""
+    with keriaController() as (hby, controller):
+        resolver = hs.keverResolver(controller.kevers)
+        msg = legacyRequest(query="type=rot", body=b"anything")
+        verified = hs.verifyRequest(**msg, resolver=resolver)
+        assert verified.bodyOwed is False
+        checked = hs.checkBody(verified, msg["headers"], b"anything")
+        assert checked.bodyOwed is False
+
+
+def test_legacy_mode_deferred_body_is_not_owed():
+    """A legacy request verified with the body Deferred owes no body check,
+    and checkBody changes nothing but the body."""
+    with keriaController() as (hby, controller):
+        resolver = hs.keverResolver(controller.kevers)
+        legacy = hs.verifyRequest(**legacyRequest(body=hs.Deferred),
+                                  resolver=resolver)
+        assert legacy.bodyOwed is False
+        checked = hs.checkBody(legacy, keriaHeaders(), b"x")
+        assert checked._replace(request=legacy.request) == legacy
+
+
+def test_legacy_mode_refuses_bad_signature():
+    """A legacy signature that does not verify is signature-mismatch."""
+    with keriaController() as (hby, controller):
+        with pytest.raises(hs.HttpSigSignatureMismatchError):
+            hs.verifyRequest(**legacyRequest(keriaHeaders(KERIA_SIG_BAD)),
+                             resolver=hs.keverResolver(controller.kevers))
+
+
+def test_legacy_mode_can_be_turned_off():
+    """acceptLegacy False refuses a legacy request as malformed-signature."""
+    with keriaController() as (hby, controller):
+        with pytest.raises(hs.HttpSigMalformedSignatureError,
+                           match="Legacy signatures are not accepted"):
+            hs.verifyRequest(**legacyRequest(), acceptLegacy=False,
+                             resolver=hs.keverResolver(controller.kevers))
+
+
+def test_legacy_mode_needs_signify_resource():
+    """A legacy request without Signify-Resource is missing-component."""
+    with keriaController() as (hby, controller):
+        headers = keriaHeaders()
+        del headers["Signify-Resource"]
+        with pytest.raises(hs.HttpSigMissingComponentError,
+                           match="SIGNIFY-RESOURCE"):
+            hs.verifyRequest(**legacyRequest(headers),
+                             resolver=hs.keverResolver(controller.kevers))
+
+
+def test_legacy_mode_needs_key_state():
+    """A Signify-Resource the verifier holds no key state for is
+    unknown-key."""
+    # an empty resolver
+    with pytest.raises(hs.HttpSigUnknownKeyError):
+        hs.verifyRequest(**legacyRequest(), resolver=hs.keverResolver({}))
+    # no resolver: legacy mode never takes a key from a prefix
+    with pytest.raises(hs.HttpSigUnknownKeyError):
+        hs.verifyRequest(**legacyRequest(), resolver=None)
+
+
+def test_legacy_mode_reads_bytes_inputs():
+    """A legacy request verifies with method and path as bytes."""
+    with keriaController() as (hby, controller):
+        verified = hs.verifyRequest(
+            **legacyRequest(method=b"POST", path=b"/boot"),
+            resolver=hs.keverResolver(controller.kevers))
+        assert verified.mode == "legacy"
+
+
+def test_legacy_request_authority():
+    """A legacy request's authority, too, is the argument or Host."""
+    with keriaController() as (hby, controller):
+        resolver = hs.keverResolver(controller.kevers)
+        # neither
+        legacy = hs.verifyRequest(**legacyRequest(), resolver=resolver)
+        assert legacy.request.path == "/boot"
+        assert legacy.request.authority is None
+        # Host
+        headers = [("Host", "keria.example"), *keriaHeaders().items()]
+        legacy = hs.verifyRequest(**legacyRequest(headers),
+                                  resolver=resolver)
+        assert legacy.request.authority == "keria.example"
+
+
+def test_modes_never_cross_verify():
+    """A legacy signature presented in canonical form, by the same key, is
+    signature-mismatch: the two bases differ."""
+    with keriaController() as (hby, controller):
+        legacy = keriaHeaders()
+        raw = ending.designature(legacy["Signature"])[0].markers["signify"].raw
+        canon = dict(legacy)
+        canon["Signature"] = f"signify=:{base64.b64encode(raw).decode()}:"
+        del canon["Content-Length"]
+        canon["Signature-Input"] = canon["Signature-Input"].replace(
+            '"signify-timestamp")', '"signify-timestamp" "@query")')
+        with pytest.raises(hs.HttpSigSignatureMismatchError):
+            hs.verifyRequest(**legacyRequest(canon), now=1609459200,
+                             resolver=hs.keverResolver(controller.kevers))
+
+
+def test_legacy_mode_refuses_raw_kind():
+    """A legacy Signature of kind RAW is malformed-signature at mode
+    detection."""
+    with keriaController() as (hby, controller):
+        headers = {**keriaHeaders(), "Signature": RAW_KIND_SIGNATURE}
+        with pytest.raises(hs.HttpSigMalformedSignatureError):
+            hs.verifyRequest(**legacyRequest(headers),
+                             resolver=hs.keverResolver(controller.kevers))
+
+
+def legacySigned(hab, method="POST", path="/boot", resource=None,
+                 signers=None):
+    """Headers of a legacy request signed as Signify does today, by hab's
+    first key, or by the first of signers when given."""
+    headers = {"Content-Type": "application/json",
+               "Signify-Resource": resource or hab.pre,
+               "Signify-Timestamp": "2022-09-24T00:05:48.196795+00:00"}
+    header, qsig = ending.siginput(
+        "signify", method, path, headers,
+        fields=["Signify-Resource", "@method", "@path", "Signify-Timestamp"],
+        hab=None if signers else hab, signers=signers, alg="ed25519",
+        keyid=hab.pre)
+    headers.update(header)
+    headers.update(ending.signature([ending.Signage(
+        markers=dict(signify=qsig), indexed=False, signer=None, ordinal=None,
+        digest=None, kind=None)]))
+    return headers
+
+
+def keySigner(hby, verfer):
+    """The Signer of one of hby's keys."""
+    return hby.mgr.ks.pris.get(verfer.qb64, decrypter=hby.mgr.decrypter)
+
+
+def test_legacy_mode_refuses_a_group():
+    """A legacy request from a 2-of-2 group is unsupported-signer: no key
+    suffices alone."""
+    with habbing.openHab(name="ctrl", salt=SALT, temp=True) as (hby, hab):
+        group = hby.makeHab(name="group", icount=2, isith="2", ncount=2,
+                            nsith="2")
+        with pytest.raises(hs.HttpSigUnsupportedSignerError):
+            hs.verifyRequest(**legacyRequest(legacySigned(group)),
+                             resolver=hs.keverResolver(hby.kevers))
+
+
+def test_legacy_mode_accepts_either_sufficient_key():
+    """With threshold '1' over two keys a legacy request signed by either
+    key verifies, as signify-ts's createSignedRequest signs with the
+    first."""
+    with habbing.openHab(name="ctrl", salt=SALT, temp=True) as (hby, hab):
+        resolver = hs.keverResolver(hby.kevers)
+        either = hby.makeHab(name="either", icount=2, isith="1", ncount=2,
+                             nsith="1")
+        first, second = either.kever.verfers
+        # the first key
+        headers = legacySigned(either, signers=[keySigner(hby, first)])
+        verified = hs.verifyRequest(**legacyRequest(headers),
+                                    resolver=resolver)
+        assert verified.verfer.qb64 == first.qb64
+        # the second key
+        headers = legacySigned(either, signers=[keySigner(hby, second)])
+        verified = hs.verifyRequest(**legacyRequest(headers),
+                                    resolver=resolver)
+        assert verified.verfer.qb64 == second.qb64
+
+
+def test_legacy_mode_takes_only_weighted_keys():
+    """With threshold ['0', '1'] a legacy request verifies under the second
+    key, and one signed by the first, which carries no weight, is
+    signature-mismatch."""
+    with habbing.openHab(name="ctrl", salt=SALT, temp=True) as (hby, hab):
+        resolver = hs.keverResolver(hby.kevers)
+        second = hby.makeHab(name="second", icount=2, isith=["0", "1"],
+                             ncount=2, nsith="1")
+        effective = second.kever.verfers[1]
+        # the second key
+        headers = legacySigned(second, signers=[keySigner(hby, effective)])
+        verified = hs.verifyRequest(**legacyRequest(headers),
+                                    resolver=resolver)
+        assert verified.mode == "legacy"
+        assert verified.keyid == second.pre
+        assert verified.verfer.qb64 == effective.qb64
+        # the first key
+        with pytest.raises(hs.HttpSigSignatureMismatchError):
+            hs.verifyRequest(**legacyRequest(legacySigned(second)),
+                             resolver=resolver)
+
+
+def test_legacy_mode_unknown_resource_has_kerias_message():
+    """A Signify-Resource without key state is unknown-key, with KERIA's
+    message."""
+    with habbing.openHab(name="ctrl", salt=SALT, temp=True) as (hby, hab):
+        headers = {**legacySigned(hab), "Signify-Resource": "nope"}
+        with pytest.raises(hs.HttpSigUnknownKeyError) as ex:
+            hs.verifyRequest(**legacyRequest(headers),
+                             resolver=hs.keverResolver(hby.kevers))
+        assert str(ex.value) == ("Unknown or invalid controller (controller "
+                                 "KEL not resolved)")
+
+
+def test_legacy_mode_plain_callable_resolver():
+    """A resolver without .legacy is called itself for the legacy lookup
+    (profile section 8), and None from it is unknown-key."""
+    with habbing.openHab(name="ctrl", salt=SALT, temp=True) as (hby, hab):
+        resolver = hs.keverResolver(hby.kevers)
+        headers = legacySigned(hab)
+        # a callable returning the keys
+        verified = hs.verifyRequest(**legacyRequest(headers),
+                                    resolver=lambda aid: resolver.legacy(aid))
+        assert verified.mode == "legacy"
+        # a callable returning None
+        with pytest.raises(hs.HttpSigUnknownKeyError):
+            hs.verifyRequest(**legacyRequest(headers),
+                             resolver=lambda aid: None)
+
+
+def vectorResolver(data):
+    """KeverResolver over key state built from the vector's keys table: each
+    transferable keyid's current keys and signing threshold, reduced by
+    keripy's own Tholder (profile R4)."""
+    kevers = {}
+    for key in data.get("keys", []):
+        if key["kind"] != "transferable":
+            continue
+        state = key["key_state"]
+        kevers[key["keyid"]] = keyState(
+            [Verfer(qb64=k) for k in state["keys"]], state["threshold"])
+    return hs.keverResolver(kevers)
+
+
+def vectorPolicy(data, case):
+    policy = data["policy"]
+    authorities = case.get("policy", {}).get("authorities")
+    return hs.Policy(request=tuple(policy["request_minimum"]),
+                     maxAge=policy["max_age"], skew=policy["skew"],
+                     requireAuthority=bool(authorities),
+                     authorities=frozenset(authorities or ()))
+
+
+def vectorRequest(msg):
+    """A request as its verifier sees it. body null means none is handed
+    over, so the verifier checks the headers and the body check is owed."""
+    scheme, authority, path, query = vectorTarget(msg["url"])
+    body = hs.Deferred if msg["body"] is None else msg["body"].encode("utf-8")
+    return dict(method=msg["method"], scheme=scheme, authority=authority,
+                path=path, query=query, headers=msg["headers"], body=body)
+
+
+def verifyVectorRequest(data, case):
+    msg = vectorRequest(case["request"])
+    verified = hs.verifyRequest(**msg, resolver=vectorResolver(data),
+                                policy=vectorPolicy(data, case),
+                                now=case["now"])
+    if msg["body"] is hs.Deferred:
+        assert verified.bodyOwed is True
+        verified = hs.checkBody(verified, msg["headers"], b"")
+    return verified, msg
+
+
+def signatureMember(headers):
+    value = next(v for k, v in headers.items() if k.lower() == "signature")
+    return value.split("=:", 1)[1].rstrip(":")
+
+
+@pytest.mark.parametrize("data,case", vectorCases("requests.json"))
+def test_request_vectors(data, case):
+    """Each requests.json case verifies, with the keyid, covered list, base
+    and signature it pins."""
+    verified, msg = verifyVectorRequest(data, case)
+    expected = case["expected"]
+    assert verified.mode == "canonical"
+    assert verified.bodyOwed is False
+    assert verified.keyid == expected["keyid"]
+    assert list(verified.covered) == expected["covered"]
+    base = hs.signatureBase(verified.covered, verified.params,
+                            **{k: v for k, v in msg.items() if k != "body"})
+    assert base == expected["base"]
+    assert signatureMember(msg["headers"]) == expected["signature"]
+
+
+def assertRefusedAs(ex, case):
+    """The refusal raised is the case's code, and its one class."""
+    assert ex.value.code == case["error"], str(ex.value)
+    assert type(ex.value) is ERRORS[case["error"]]
+
+
+@pytest.mark.parametrize("data,case", vectorCases("refusals.json",
+                                                  "request"))
+def test_request_refusal_vectors(data, case):
+    """Each request case of refusals.json is refused with its code."""
+    with pytest.raises(kering.HttpSigError) as ex:
+        verifyVectorRequest(data, case)
+    assertRefusedAs(ex, case)
+
+
+@pytest.mark.parametrize("data,case", vectorCases("refusals.json",
+                                                  "sign-request"))
+def test_sign_request_refusal_vectors(data, case):
+    """Each sign-request case of refusals.json is refused by the signer with
+    its code."""
+    msg = vectorRequest(case["request"])
+    msg["body"] = None if msg["body"] is hs.Deferred else msg["body"]
+    signer = Signer(raw=bytes.fromhex(case["seed_hex"]),
+                    code=MtrDex.Ed25519_Seed, transferable=False)
+    with pytest.raises(kering.HttpSigError) as ex:
+        hs.signRequest(**msg, signer=signer, keyid=case["keyid"],
+                       covered=case["covered"])
+    assertRefusedAs(ex, case)
+
+
+def test_refusal_vectors_cover_every_code():
+    """Every section 9 code refusals.json lists is exercised by a case, and
+    each has its class."""
+    data = readVectors("refusals.json")
+    used = {case["error"] for case in data["cases"]}
+    assert set(data["codes"]) == used
+    assert used <= set(ERRORS)
+
+
+def test_refusal_vector_kinds():
+    """Every refusals.json case is of a kind some test runs."""
+    data = readVectors("refusals.json")
+    kinds = {case["kind"] for case in data["cases"]}
+    assert kinds == {"request", "response", "sign-request"}
+
+
+def vectorKeys(filename):
+    """Returns pytest params (data, key), one per entry of filename's keys
+    table, with the keyid as the test id."""
+    data = readVectors(filename)
+    return [pytest.param(data, key, id=key["keyid"]) for key in data["keys"]]
+
+
+def assertVectorKeyState(data, key):
+    """keripy reduces the key's key state to the effective key the vectors
+    name, or refuses it when they name none. A B keyid's key is its
+    prefix."""
+    resolve = vectorResolver(data)
+    if key["effective_key"] is None:
+        with pytest.raises(hs.HttpSigUnsupportedSignerError):
+            resolve(key["keyid"])
+    else:
+        assert resolve(key["keyid"]).raw == b64url(key["effective_key"])
+
+
+@pytest.mark.parametrize("data,key", vectorKeys("requests.json"))
+def test_request_vector_key_states(data, key):
+    """Each key state in requests.json resolves to the effective key the
+    vectors name."""
+    assertVectorKeyState(data, key)
+
+
+@pytest.mark.parametrize("data,key", vectorKeys("refusals.json"))
+def test_refusal_vector_key_states(data, key):
+    """Each key state in refusals.json resolves to the effective key the
+    vectors name, or is refused when they name none."""
+    assertVectorKeyState(data, key)
+
+
+def test_small_order_keyid_refused_without_key_state():
+    """A B keyid whose key is a point of small order is malformed-key before
+    any resolver is consulted, so a verifier with no key state for it at all,
+    as KERIA is for a keyid it serves no agent for, refuses it the same way
+    (profile section 9)."""
+    data = readVectors("refusals.json")
+    case = next(c for c in data["cases"] if c["id"] == "small-order-b-keyid")
+    msg = vectorRequest(case["request"])
+    # no resolver
+    with pytest.raises(hs.HttpSigMalformedKeyError):
+        hs.verifyRequest(**msg, resolver=None,
+                         policy=vectorPolicy(data, case), now=case["now"])
+    # the vectors' key state
+    with pytest.raises(hs.HttpSigMalformedKeyError):
+        hs.verifyRequest(**msg, resolver=vectorResolver(data),
+                         policy=vectorPolicy(data, case), now=case["now"])
+
+
+@pytest.mark.parametrize("case", legacyKeyStateCases())
+def test_legacy_vector_requests(case):
+    """Each generated legacy.json case, verified as a request against the
+    key state it carries, is accepted under its key or refused with its
+    code (profile sections 8 and 9)."""
+    msg = dict(method=case["method"], path=case["path"], query=None,
+               headers=case["headers"], body=b"",
+               resolver=legacyResolver(case))
+    if "error" in case:
+        with pytest.raises(kering.HttpSigError) as ex:
+            hs.verifyRequest(**msg)
+        assertRefusedAs(ex, case)
+    else:
+        verified = hs.verifyRequest(**msg)
+        assert verified.mode == "legacy"
+        assert verified.keyid == case["keyid"]
+        assert verified.verfer.qb64 == case["key"]

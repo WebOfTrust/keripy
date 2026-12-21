@@ -29,11 +29,13 @@ The legacy functions in keri.end.ending are deliberately left untouched.
 import base64
 import hashlib
 import hmac
+import math
 import re
 import secrets
 from collections import namedtuple
 from collections.abc import Mapping
 from contextlib import contextmanager
+from dataclasses import dataclass
 
 import http_sfv
 import pysodium
@@ -44,7 +46,9 @@ from ..kering import (HttpSigError, HttpSigMissingSignatureError,
                       HttpSigMissingSignatureInputError,
                       HttpSigMalformedSignatureError,
                       HttpSigMalformedSignatureInputError,
+                      HttpSigMalformedSignatureLabelError,
                       HttpSigMissingSignatureLabelError,
+                      HttpSigMalformedSignatureValueError,
                       HttpSigDuplicateComponentError,
                       HttpSigUnsupportedComponentError,
                       HttpSigInsufficientCoverageError,
@@ -53,6 +57,8 @@ from ..kering import (HttpSigError, HttpSigMissingSignatureError,
                       HttpSigUnsupportedAlgorithmError,
                       HttpSigMissingComponentError,
                       HttpSigSignatureMismatchError,
+                      HttpSigSignatureStaleError,
+                      HttpSigSignatureExpiredError,
                       HttpSigMalformedDigestError, HttpSigDigestMismatchError,
                       HttpSigUncoveredBodyError)
 from ..core.coring import MtrDex, PreDex, NonTransDex, Prefixer, Verfer
@@ -823,6 +829,83 @@ def _checkRequestBody(request):
                          "bytes (b'' for none), not None or Deferred.")
 
 
+def _checkBodyArg(body):
+    if body is None:
+        raise ValueError("body is required: the content as bytes (b'' for "
+                         "none), or Deferred when it has not been read yet.")
+
+
+@dataclass(frozen=True)
+class Policy:
+    """
+    Verifier policy (profile sections 3 and 6).
+
+    Attributes:
+        request (tuple): minimum covered components of a request, besides
+            content-digest when there is a body. Must include RequestMinimum.
+            @authority is not listed here: requireAuthority adds it, together
+            with the comparison against authorities.
+        requireAuthority (bool): also require @authority, compared with
+            authorities
+        authorities (frozenset): authorities this verifier serves, compared
+            with the covered @authority as built (profile section 2): lowercase,
+            without the default port of the request's scheme when the verifier
+            passes one, and with whatever port Host carries when it does not.
+            Lowercased here; required when requireAuthority. Applies to
+            canonical requests only; a legacy request covers no authority.
+        maxAge (int): seconds a signature stays fresh after created; positive
+        skew (int): tolerated clock skew in seconds; positive
+
+    Raises ValueError for a policy below the profile's floor.
+    """
+    request: tuple = RequestMinimum
+    requireAuthority: bool = False
+    authorities: frozenset = frozenset()
+    maxAge: int = 300
+    skew: int = 60
+
+    def __post_init__(self):
+        if isinstance(self.authorities, (str, bytes)):
+            raise ValueError("authorities must be a collection of authorities, "
+                             "not a single str.")
+        object.__setattr__(self, "authorities",
+                           frozenset(_normalizeAuthority(a)
+                                     for a in self.authorities))
+        try:
+            # a component no request can cover would refuse every request
+            items = _components(self.request, response=False)
+        except HttpSigError as ex:
+            raise ValueError(f"Policy request set is invalid: {ex}") from ex
+        given = {_componentIdentity(item) for item in items}
+        for component in RequestMinimum:
+            if _componentIdentity(_component(component)) not in given:
+                raise ValueError(f"Policy request set must include "
+                                 f"{component} (profile section 3).")
+        if (_componentIdentity(_component("@authority")) in given
+                and not self.requireAuthority):
+            # covering @authority without comparing it with the authorities
+            # served would let a request signed for one service replay to
+            # another (profile section 3)
+            raise ValueError("Require @authority with requireAuthority and "
+                             "authorities, not in the request set.")
+        for name in ("maxAge", "skew"):
+            value = getattr(self, name)
+            if type(value) is not int or value <= 0:
+                raise ValueError(f"Policy {name} must be a positive int.")
+        if self.requireAuthority and not self.authorities:
+            raise ValueError("requireAuthority needs the configured authorities "
+                             "this verifier serves.")
+
+
+# The profile's defaults, used by verifyRequest and verifyResponse when policy
+# is None.
+DefaultPolicy = Policy()
+
+# Signature parameters of the profile, and their types (section 4)
+_ParamTypes = dict(created=int, expires=int, nonce=str, alg=str, keyid=str,
+                   tag=str)
+
+
 # What keripy's parsers raise for input that does not parse: the legacy
 # header parsers of keri.end.ending raise ValueError (unpacking, a missing
 # field, http_sfv) or TypeError (a Signature-Input member that is not an
@@ -926,6 +1009,82 @@ def _legacySignatures(value):
     return signages
 
 
+def _parseSignatureInput(value):
+    """
+    Returns (label, items, params) from Signature-Input field value.
+
+    Raises HttpSigMalformedSignatureInputError, then
+    HttpSigMalformedSignatureLabelError.
+    """
+    try:
+        members = _parseDict(value)
+    except ValueError as ex:
+        raise HttpSigMalformedSignatureInputError(
+            f"Signature-Input does not parse: {ex}.") from ex
+    if not members:
+        raise HttpSigMalformedSignatureInputError("Signature-Input is empty.")
+    parsed = []
+    for label, member in members.items():
+        if not isinstance(member, http_sfv.InnerList):
+            raise HttpSigMalformedSignatureInputError(
+                f"Signature-Input member {label} is not an Inner List.")
+        items = [_component(item) for item in member]
+        for name, val in member.params.items():
+            kind = _ParamTypes.get(name)
+            if kind is None:
+                raise HttpSigMalformedSignatureInputError(
+                    f"Unknown signature parameter {name}.")
+            if type(val) is not kind:  # excludes bool, Token, Decimal
+                raise HttpSigMalformedSignatureInputError(
+                    f"Signature parameter {name} has the wrong type.")
+        for name in ("created", "keyid"):
+            if name not in member.params:
+                raise HttpSigMalformedSignatureInputError(
+                    f"Signature parameter {name} is required.")
+        parsed.append((label, items, dict(member.params)))
+    if len(parsed) != 1:
+        raise HttpSigMalformedSignatureLabelError(
+            "Signature-Input must carry exactly one label.")
+    return parsed[0]
+
+
+def _parseSignature(value, label):
+    """
+    Returns raw signature bytes for label from canonical Signature value.
+
+    Raises HttpSigMalformedSignatureLabelError,
+    HttpSigMissingSignatureLabelError, HttpSigMalformedSignatureValueError.
+    """
+    members = _parseDict(value)  # _detectMode has already parsed it
+    if len(members) != 1:
+        raise HttpSigMalformedSignatureLabelError(
+            "Signature must carry exactly one label.")
+    if label not in members:
+        raise HttpSigMissingSignatureLabelError(
+            f"Signature has no member for label {label}.")
+    raw = members[label].value
+    if len(raw) != 64:
+        raise HttpSigMalformedSignatureValueError(
+            f"Signature is {len(raw)} bytes, not 64.")
+    return raw
+
+
+_PlainDecimal = re.compile(r"\A[0-9]+\Z")
+
+
+def _hasBody(fields):
+    """Header-time body test of a request (profile section 3): Content-Length
+    greater than zero or not a plain decimal, or any Transfer-Encoding."""
+    if fields.get("transfer-encoding"):
+        return True
+    length = _fieldValue(fields, "content-length")
+    if length is None:
+        return False
+    if not _PlainDecimal.match(length):
+        return True  # not a plain decimal: fail closed, assume a body
+    return length.strip("0") != ""  # never int(), which refuses 4301 digits
+
+
 def _checkCoverage(items, required):
     covered = {_componentIdentity(item) for item in items}
     for component in required:
@@ -979,6 +1138,259 @@ def _inPrimeOrderSubgroup(raw):
     point plus a torsion component."""
     return (len(raw) == 32
             and pysodium.sodium.crypto_core_ed25519_is_valid_point(raw) == 1)
+
+
+def _resolve(resolver, prefixer, alg):
+    """
+    Returns the verfer for a well-formed keyid (profile R1), checking alg
+    against the key (section 4), with section 9's steps 14 to 17 in order.
+
+    A B keyid's key is its prefix, whose subgroup check _checkAid has made,
+    and no resolver is consulted for it. Any other non-transferable code is
+    unsupported-algorithm. Every transferable code resolves through resolver;
+    resolver None means no key state for any keyid.
+    """
+    keyid = prefixer.qb64
+    if prefixer.code == PreDex.Ed25519N:
+        verfer = Verfer(raw=prefixer.raw, code=MtrDex.Ed25519N)
+    elif prefixer.code in NonTransDex:
+        raise HttpSigUnsupportedAlgorithmError(
+            f"keyid {keyid} is a non-transferable key that is not Ed25519.")
+    else:
+        verfer = resolver(keyid) if resolver is not None else None
+        if verfer is None:  # step 14; a resolver raises step 15 itself
+            raise HttpSigUnknownKeyError(f"No key state for {keyid}.")
+        if (verfer.code in _Ed25519KeyCodes
+                and not _inPrimeOrderSubgroup(verfer.raw)):
+            raise HttpSigMalformedKeyError(  # step 16
+                f"Key {keyid} is not an Ed25519 key an honest signer holds: a "
+                "signature can be forged for any message under a point "
+                "outside the prime-order subgroup, so none is checked against "
+                "it.")
+        if verfer.code not in _Ed25519KeyCodes:  # step 17
+            raise HttpSigUnsupportedAlgorithmError(
+                f"Key {keyid} is not an Ed25519 key.")
+    if alg is not None and alg != _Alg:
+        raise HttpSigUnsupportedAlgorithmError(
+            f"Signature algorithm {alg} is not supported.")
+    return verfer
+
+
+def _wholeSeconds(now):
+    """
+    Returns now as whole seconds, rounded down (profile section 6), or None.
+
+    now is the caller's clock, not a peer's input, so a value that is not a
+    finite number is the caller's mistake: a NaN would make every freshness
+    comparison false and pass a stale message.
+
+    Raises:
+        TypeError: now is not an int or float, or is a bool
+        ValueError: now is a NaN or an infinity
+    """
+    if now is None:
+        return None
+    if isinstance(now, bool) or not isinstance(now, (int, float)):
+        raise TypeError(f"now must be a number of seconds since the epoch, or "
+                        f"None for the system clock, not {now!r}.")
+    if isinstance(now, float) and not math.isfinite(now):
+        raise ValueError(f"now must be finite, not {now!r}.")
+    return math.floor(now)
+
+
+def _checkFreshness(params, policy, now):
+    now = _now() if now is None else now
+    created = params["created"]
+    if created < now - policy.maxAge - policy.skew or created > now + policy.skew:
+        raise HttpSigSignatureStaleError(
+            f"Signature created at {created} is outside the freshness window.")
+    expires = params.get("expires")
+    if expires is not None and expires < now - policy.skew:
+        raise HttpSigSignatureExpiredError(f"Signature expired at {expires}.")
+
+
+def _verifyCanonical(*, fields, required, resolver, policy, now, baseKwa,
+                     response, expectKeyid=None, served=None):
+    """Header, covered list, key, base, signature and freshness checks, in the
+    order of profile section 9, steps 6 to 21. served, when not None, is the
+    set of authorities a covered @authority must be in."""
+    label, items, params = _parseSignatureInput(
+        _fieldValue(fields, "signature-input"))
+    raw = _parseSignature(_fieldValue(fields, "signature"), label)
+
+    items = _components(items, response=response)
+    _checkCoverage(items, required)
+
+    keyid = params["keyid"]
+    prefixer = _checkAid(keyid)  # step 13
+    if expectKeyid is not None and keyid != expectKeyid:
+        # step 14, before any key state is read
+        raise HttpSigUnknownKeyError(
+            f"Signed by {keyid}, not by {expectKeyid}.")
+    verfer = _resolve(resolver, prefixer, params.get("alg"))
+
+    base = signatureBase(items, params, **baseKwa)
+    if served is not None and "@authority" in _plainNames(items):
+        authority = _authorityValue(baseKwa.get("authority"), fields,
+                                    baseKwa.get("scheme"))
+        if authority not in served:
+            raise HttpSigSignatureMismatchError(
+                f"Signature is for authority {authority}, which this verifier "
+                "does not serve.")
+    if not verfer.verify(sig=raw, ser=base.encode("utf-8")):
+        raise HttpSigSignatureMismatchError("Signature does not verify.")
+
+    _checkFreshness(params, policy, now)
+    return Verified(mode=Canonical, keyid=keyid, label=label, params=params,
+                    bodyOwed=False, request=None,
+                    covered=tuple(_serialize(item) for item in items),
+                    verfer=verfer)
+
+
+def verifyRequest(*, method, path, query=None, authority=None, headers,
+                  body, resolver=None, policy=None, now=None,
+                  acceptLegacy=True, scheme=None):
+    """
+    Verify a signed request in either mode (profile section 8).
+
+    Returns Verified.
+
+    The body check may be deferred, but never forgotten. Pass the body as
+    bytes and the returned Verified is complete (bodyOwed False). Pass
+    body=Deferred to verify on headers alone, before reading the body, which
+    rejects forgeries cheaply; a canonical Verified then has bodyOwed True
+    and is NOT a completed verification: read the body, call
+    checkBody(verified, headers, body), and use the Verified it returns. A
+    request must not reach application code while bodyOwed is True
+    (profile section 5). A legacy Verified has bodyOwed False whatever the
+    body argument, because legacy mode covers no body: bodyOwed False does
+    not mean the body is authenticated, and only mode 'canonical' covers the
+    query and the body. Either way the body stage, steps 22 to 24 of profile
+    section 9, runs after the signature and freshness checks, so a verifier
+    that holds the body and one that reads it later report the same code.
+
+    Parameters:
+        method (str): method as received
+        path (str): path as received, percent-encoding included
+        query (str): raw query without the leading '?'; None if none
+        authority (str): authority of the target URI, host[:port]; None uses
+            Host, from which only SP and HTAB are trimmed
+        scheme (str): scheme the request was sent with, 'http' or 'https',
+            when the verifier knows it; @authority then drops that scheme's
+            default port. None, as for a verifier that has only Host, drops
+            no port (profile section 2).
+        headers: request header fields, mapping or iterable of pairs
+        body (bytes | Deferred): content as received, b'' for none, or
+            Deferred when not yet read. Required; None is a ValueError.
+        resolver (callable | None): keyid -> Verfer for a transferable
+            canonical keyid, with a .legacy(aid) lookup for legacy mode
+            (without one, legacy mode calls the resolver itself); see
+            KeverResolver. A canonical keyid that is not an AID is
+            malformed-key before any resolver is called, and a B keyid's key
+            is its prefix, so no resolver is consulted for it either. None
+            means no key state is known: a transferable keyid is unknown-key.
+            A custom resolver returns a Verfer, or None for unknown-key, or
+            raises an HttpSigError subclass; any other exception it raises
+            propagates unchanged. Its .legacy(aid) returns the keys that each
+            satisfy the threshold alone, a list (a single Verfer is one key).
+        policy (Policy): default Policy()
+        now (int | float): seconds since the epoch, rounded down to whole
+            seconds; None is now. Anything but a finite int or float (a bool
+            included) is a TypeError or ValueError, since it is the caller's
+            clock and not the peer's message.
+        acceptLegacy (bool): False refuses legacy mode as malformed-signature
+
+    Raises:
+        HttpSigError subclass for the first check that fails (section 9)
+    """
+    _checkBodyArg(body)
+    now = _wholeSeconds(now)
+    policy = policy if policy is not None else DefaultPolicy
+    fields = _fieldLines(headers)
+    signature = _fieldValue(fields, "signature")
+    if signature is None:
+        raise HttpSigMissingSignatureError("Request has no Signature.")
+    if _fieldValue(fields, "signature-input") is None:
+        raise HttpSigMissingSignatureInputError(
+            "Request has no Signature-Input.")
+
+    if authority is None:
+        authority = _fieldValue(fields, "host")
+
+    if _detectMode(signature) == Legacy:
+        if not acceptLegacy:
+            raise HttpSigMalformedSignatureError(
+                "Legacy signatures are not accepted.")
+        verified = _verifyLegacyRequest(method=method, path=path,
+                                        fields=fields, resolver=resolver)
+        return verified._replace(request=Requestage(
+            method=method, authority=authority, path=path, query=query,
+            headers=fields, body=body, scheme=scheme))
+
+    required = list(policy.request)
+    if policy.requireAuthority:
+        required.append("@authority")
+    if _hasBody(fields):  # by the headers alone (profile section 3)
+        required.append("content-digest")
+
+    verified = _verifyCanonical(
+        fields=fields, required=required, resolver=resolver, policy=policy,
+        now=now, response=False,
+        served=policy.authorities if policy.requireAuthority else None,
+        baseKwa=dict(method=method, authority=authority, path=path,
+                     query=query, headers=fields, scheme=scheme))
+    verified = verified._replace(request=Requestage(
+        method=method, authority=authority, path=path, query=query,
+        headers=fields, body=body, scheme=scheme))
+    return _bodyStage(verified, fields, body)
+
+
+def _bodyStage(verified, fields, body):
+    if body is Deferred:
+        return verified._replace(bodyOwed=verified.mode == Canonical)
+    return checkBody(verified, fields, body)
+
+
+def checkBody(verified, headers, body):
+    """
+    Post-read body check of a verified message (profile sections 3 and 5): a
+    non-empty body without covered content-digest is refused, and a covered
+    Content-Digest is recomputed over the content received. Both must pass
+    before the message reaches application code. Legacy mode covers no body,
+    so there it checks nothing.
+
+    Returns the Verified with bodyOwed False. Use the returned value; the
+    one passed in still says the body check is owed.
+
+    Parameters:
+        verified (Verified): result of verifyRequest
+        headers: the message's header fields
+        body (bytes): content as received, b'' for none
+
+    Raises:
+        HttpSigInsufficientCoverageError, HttpSigMalformedDigestError,
+        HttpSigDigestMismatchError, and ValueError for a body that is None or
+        Deferred
+    """
+    _checkBodyArg(body)
+    if body is Deferred:
+        raise ValueError("checkBody needs the body that was read.")
+    if verified.request is not None:
+        verified = verified._replace(
+            request=verified.request._replace(body=body))
+    if verified.mode != Canonical:
+        return verified._replace(bodyOwed=False)
+    raw = _bodyBytes(body)
+    if '"content-digest"' not in verified.covered:
+        if raw:
+            raise HttpSigInsufficientCoverageError(
+                "Body is not covered by content-digest.")
+        return verified._replace(bodyOwed=False)
+    value = _fieldValue(_fieldLines(headers), "content-digest")
+    if value is None:
+        raise HttpSigMissingComponentError("Covered content-digest is absent.")
+    verifyContentDigest(value, raw)
+    return verified._replace(bodyOwed=False)
 
 
 # Legacy mode
