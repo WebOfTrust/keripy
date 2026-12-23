@@ -252,7 +252,7 @@ def _coreSedi(issuerAid, regid, issueeAid, agentSaid, *, primary,
         salter = Salter(qb64=salt)
         path = f"{index:x}"
 
-        # Paths follow the ACDC structure: k, k/0, k/0/j, k/1, k/1/0.
+        # The spec fixes k and k/0; nested paths here follow block order.
         paths = [path, f"{path}/0"]
         paths.extend(f"{path}/0/{slot:x}" for slot in range(9))
         paths.extend((f"{path}/1", f"{path}/1/0"))
@@ -4152,7 +4152,7 @@ def test_gal_and_wyn_bespoke_sedi_dags_through_ipex():
 
 def _dhke(issuer, issuerAux, holder, holderAux, grant, rip,
           issuerSeed, holderSeed):
-    """Exchange DHKE messages and derive matching issuer and holder salts."""\
+    """Exchange DHKE messages and derive matching issuer and holder salts."""
 
     # Create the two key pairs for the DHKE
     issuerPublic, issuerPrivate = pysodium.crypto_box_seed_keypair(issuerSeed)
@@ -4505,6 +4505,20 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             assert firstAuth.sad["a"]["rd"] == statePresentation.regk
             assert firstAuth.sad["a"]["prds"] == [firstPresentation.regk]
 
+            # Exchange the bulk-copy salt during the authorization Grant.
+            firstBulkHolderSalt, firstBulkIssuerSalt = _dhke(
+                firstA, firstAux, issuer, issuerAux, firstAuthGrant,
+                firstAuthRip, bytes([9]) * 32, bytes([10]) * 32)
+            assert firstBulkIssuerSalt != firstCoreIssuerSalt
+
+            # Derive a distinct 16-byte salt for this holder's registry updates.
+            firstIssuerSalt = Noncer(raw=Salter(qb64=firstBulkIssuerSalt).stretch(
+                size=16, path="", slow=False)).qb64
+            firstHolderSalt = Noncer(raw=Salter(qb64=firstBulkHolderSalt).stretch(
+                size=16, path="", slow=False)).qb64
+            assert firstIssuerSalt == firstHolderSalt
+            assert firstIssuerSalt != firstBulkIssuerSalt
+
             # The State admits the holder-issued authorization.
             firstAuthAdmit, atc = ipexAdmit(
                 hab=issuer, message="Accept bulk issuance authorization",
@@ -4572,6 +4586,20 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             assert secondAuth.sad["a"]["rd"] == statePresentation.regk
             assert secondAuth.sad["a"]["prds"] == [secondPresentation.regk]
 
+            # Holder 2 exchanges its own bulk-copy salt.
+            secondBulkHolderSalt, secondBulkIssuerSalt = _dhke(
+                secondA, secondAux, issuer, issuerAux, secondAuthGrant,
+                secondAuthRip, bytes([11]) * 32, bytes([12]) * 32)
+            assert secondBulkIssuerSalt != secondCoreIssuerSalt
+
+            secondIssuerSalt = Noncer(raw=Salter(qb64=secondBulkIssuerSalt).stretch(
+                size=16, path="", slow=False)).qb64
+            secondHolderSalt = Noncer(raw=Salter(qb64=secondBulkHolderSalt).stretch(
+                size=16, path="", slow=False)).qb64
+            assert secondIssuerSalt == secondHolderSalt
+            assert secondIssuerSalt != secondBulkIssuerSalt
+            assert firstIssuerSalt != secondIssuerSalt
+
             # Issuer sends the Admit of the bulk authorization
             secondAuthAdmit, atc = ipexAdmit(
                 hab=issuer, message="Accept bulk issuance authorization",
@@ -4637,31 +4665,23 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             firstBCdc = _coreSedi(
                 issuer.pre, firstBReg.regk, firstSecondaryAid, agent.said,
                 primary=False, template=firstIssuerTemplate,
-                salt=firstCoreIssuerSalt, index=firstCopyIndex)
+                salt=firstBulkIssuerSalt, index=firstCopyIndex)
 
-            # The holder can generate the ACDC
-            firstHolderCopy = _coreSedi(
-                issuer.pre, firstBRip.said, firstB.pre, agent.said,
-                primary=False, template=firstIssuerTemplate,
-                salt=firstCoreHolderSalt, index=firstCopyIndex)
-
-            assert firstBCdc.raw == firstHolderCopy.raw
-
-            # Assert that the Issuer Salt can generate the same UUIDs as the Holder
+            # The bulk salt determines each copy UUID by its derivation path.
             assert firstBCdc.sad["u"] == Noncer(raw=Salter(
-                qb64=firstCoreIssuerSalt).stretch(
+                qb64=firstBulkIssuerSalt).stretch(
                     size=16, path=f"{firstCopyIndex:x}", temp=True)).qb64
 
             assert firstBCdc.sad["a"]["u"] == Noncer(raw=Salter(
-                qb64=firstCoreIssuerSalt).stretch(
+                qb64=firstBulkIssuerSalt).stretch(
                     size=16, path=f"{firstCopyIndex:x}/0", temp=True)).qb64
 
             assert firstBCdc.sad["a"]["givenName"]["u"] == Noncer(raw=Salter(
-                qb64=firstCoreIssuerSalt).stretch(
+                qb64=firstBulkIssuerSalt).stretch(
                     size=16, path=f"{firstCopyIndex:x}/0/0", temp=True)).qb64
 
             assert firstBCdc.sad["e"]["u"] == Noncer(raw=Salter(
-                qb64=firstCoreIssuerSalt).stretch(
+                qb64=firstBulkIssuerSalt).stretch(
                     size=16, path=f"{firstCopyIndex:x}/1", temp=True)).qb64
 
             identityFields = ("givenName", "middleName", "familyName",
@@ -4681,10 +4701,18 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
 
             # Holder can verify the offer and make sure the copy matches
             firstOffered = loadParsedNestedSubstreams(firstHby, firstOffer.said)
+            firstOfferedCopy = firstOffered[0].serder
 
-            assert firstOffered[0].serder.iseaid == firstB.pre  # Secondary AID
-            assert firstOffered[0].serder.sad["a"]["primary"] is False
-            assert tuple(firstOffered[0].serder.sad["a"][field]["value"]
+            # The holder learns the State's registry SAID from the Offer.
+            firstHolderCopy = _coreSedi(
+                issuer.pre, firstOfferedCopy.regid, firstB.pre, agent.said,
+                primary=False, template=firstIssuerTemplate,
+                salt=firstBulkHolderSalt, index=firstCopyIndex)
+            assert firstHolderCopy.raw == firstOfferedCopy.raw == firstBCdc.raw
+
+            assert firstOfferedCopy.iseaid == firstB.pre  # Secondary AID
+            assert firstOfferedCopy.sad["a"]["primary"] is False
+            assert tuple(firstOfferedCopy.sad["a"][field]["value"]
                          for field in identityFields) == tuple(
                 firstCore.sad["a"][field]["value"] for field in identityFields)
 
@@ -4722,22 +4750,14 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             secondBCdc = _coreSedi(
                 issuer.pre, secondBReg.regk, secondSecondaryAid, agent.said,
                 primary=False, template=secondIssuerTemplate,
-                salt=secondCoreIssuerSalt, index=secondCopyIndex)
-
-            # Holder 2 can generate the acdc
-            secondHolderCopy = _coreSedi(
-                issuer.pre, secondBRip.said, secondB.pre, agent.said,
-                primary=False, template=secondIssuerTemplate,
-                salt=secondCoreHolderSalt, index=secondCopyIndex)
-
-            assert secondBCdc.raw == secondHolderCopy.raw
+                salt=secondBulkIssuerSalt, index=secondCopyIndex)
 
             # Again note the path "a"
             assert secondBCdc.sad["u"] == Noncer(raw=Salter(
-                qb64=secondCoreIssuerSalt).stretch(
+                qb64=secondBulkIssuerSalt).stretch(
                     size=16, path="a", temp=True)).qb64
 
-            # Holder 1 and Holder 2 have different salt
+            # The holders have different bulk salts.
             assert secondBCdc.sad["u"] != firstBCdc.sad["u"]
 
             # Issuer offers the full copy and authority ACDCs before Holder 2 agrees
@@ -4755,10 +4775,18 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
 
             # Holder 2 can verify the offer and make sure the copy matches
             secondOffered = loadParsedNestedSubstreams(secondHby, secondOffer.said)
+            secondOfferedCopy = secondOffered[0].serder
 
-            assert secondOffered[0].serder.iseaid == secondB.pre
-            assert secondOffered[0].serder.sad["a"]["primary"] is False
-            assert tuple(secondOffered[0].serder.sad["a"][field]["value"]
+            # Holder 2 also takes its registry SAID from the received Offer.
+            secondHolderCopy = _coreSedi(
+                issuer.pre, secondOfferedCopy.regid, secondB.pre, agent.said,
+                primary=False, template=secondIssuerTemplate,
+                salt=secondBulkHolderSalt, index=secondCopyIndex)
+            assert secondHolderCopy.raw == secondOfferedCopy.raw == secondBCdc.raw
+
+            assert secondOfferedCopy.iseaid == secondB.pre
+            assert secondOfferedCopy.sad["a"]["primary"] is False
+            assert tuple(secondOfferedCopy.sad["a"][field]["value"]
                          for field in identityFields) == tuple(
                 secondCore.sad["a"][field]["value"] for field in identityFields)
 
@@ -4779,7 +4807,7 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             issuerHby.psr.parseOneBare(ims=bytearray(firstBGrant.raw) + atc, framed=False, exc=issuerExc)
             firstHby.psr.parseOneBare(ims=bytearray(firstBGrant.raw) + atc, framed=False, exc=firstExc)
 
-            # Assert retention for the Diffie-Hellman Key Exchange
+            # The Grant waits for its registry issuance proof.
             assert firstBGrant.said in issuerAux.grants
             assert firstBGrant.said in firstAux.grants
 
@@ -4793,22 +4821,9 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             issuerHby.psr.parseOneBare(ims=bytearray(secondBGrant.raw) + atc, framed=False, exc=issuerExc)
             secondHby.psr.parseOneBare(ims=bytearray(secondBGrant.raw) + atc, framed=False, exc=secondExc)
 
-            # Assert retention for the Diffie-Hellman Key Exchange
+            # The second Grant also waits for its registry issuance proof.
             assert secondBGrant.said in issuerAux.grants
             assert secondBGrant.said in secondAux.grants
-
-            # Do the Diffie-Hellman Key Exchange for Holder 1
-            firstIssuerSalt, firstHolderSalt = _dhke(
-                issuer, issuerAux, firstB, firstAux, firstBGrant, firstBRip,
-                bytes([5]) * 32, bytes([6]) * 32)
-
-            # Do the Diffie-Hellman Key Exchange for Holder 2
-            secondIssuerSalt, secondHolderSalt = _dhke(
-                issuer, issuerAux, secondB, secondAux, secondBGrant, secondBRip,
-                bytes([7]) * 32, bytes([8]) * 32)
-
-            # Holder 1 and Holder 2's salts differ
-            assert firstIssuerSalt != secondIssuerSalt
 
             # Issue both copies
             firstBBlinder, firstBIssued = registrar.issue(firstBReg, firstBCdc, salt=firstIssuerSalt)
