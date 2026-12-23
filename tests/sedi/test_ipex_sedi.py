@@ -4356,9 +4356,11 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             firstRgy.store.accept(firstCoreRip.said, 1, firstCoreIssued)
             firstCoreHolderEvent = firstRgy.store.headEvent(firstCoreRip.said)
 
+            # Holder 1 checks the state of the credential using the shared salt
+            # before sending the Admit
             firstCoreHolderProof = Blinder.unblind(
                 said=firstCoreHolderEvent.sad["b"], salt=firstCoreHolderSalt,
-                sn=firstCoreHolderEvent.sn, acdc=firstCore.said, states=["issued"])
+                sn=firstCoreHolderEvent.sn, acdc=firstCore.said, states=["issued", "revoked"])
 
             # Retry the Grant with the registry proof
             issuerAux.retryGrant(firstPrimaryGrant, blinders=[firstCoreProof])
@@ -4404,9 +4406,10 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             secondRgy.store.accept(secondCoreRip.said, 1, secondCoreIssued)
             secondCoreHolderEvent = secondRgy.store.headEvent(secondCoreRip.said)
 
+            # Holder 2 checks the state of the acdc before sending the Admit
             secondCoreHolderProof = Blinder.unblind(
                 said=secondCoreHolderEvent.sad["b"], salt=secondCoreHolderSalt,
-                sn=secondCoreHolderEvent.sn, acdc=secondCore.said, states=["issued"])
+                sn=secondCoreHolderEvent.sn, acdc=secondCore.said, states=["issued", "revoked"])
 
             assert secondCoreHolderProof.crew == secondCoreProof.crew
 
@@ -4611,6 +4614,23 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             assert secondAuthAdmit.ked["p"] == secondAuthGrant.said
             assert issuerHby.db.exns.get(keys=(secondAuthAdmit.said,)) is not None
 
+            # Each authorized secondary AID applies for its own SEDI copy.
+            firstApply, atc = ipexApply(
+                hab=firstB, recp=issuer.pre, message="Apply for secondary SEDI",
+                modifiers=dict(dp=[sediPlan]), ax=[True])
+            
+            issuerHby.psr.parse(ims=bytearray(firstB.replay()))
+            firstHby.psr.parseOneBare(ims=bytearray(firstApply.raw) + atc, framed=False, exc=firstExc)
+            issuerHby.psr.parseOneBare(ims=bytearray(firstApply.raw) + atc, framed=False, exc=issuerExc)
+
+            secondApply, atc = ipexApply(
+                hab=secondB, recp=issuer.pre, message="Apply for secondary SEDI",
+                modifiers=dict(dp=[sediPlan]), ax=[True])
+            issuerHby.psr.parse(ims=bytearray(secondB.replay()))
+
+            secondHby.psr.parseOneBare(ims=bytearray(secondApply.raw) + atc, framed=False, exc=secondExc)
+            issuerHby.psr.parseOneBare(ims=bytearray(secondApply.raw) + atc, framed=False, exc=issuerExc)
+
             # The Issuer creates the master registry and anchor its rip
             master = registrar.makeRegistry("master", issuer.pre)
             _anchor(issuer, master, issuerRgy.store.event(master.regk))
@@ -4648,6 +4668,7 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
 
             # Retrieve that AID
             firstSecondaryAid = firstAttributes["aids"][0]
+            assert issuerHby.db.exns.get(keys=(firstApply.said,)).pre == firstSecondaryAid
 
             firstCopyIndex = (int(firstAttributes["index"], 16)
                               + firstAttributes["aids"].index(firstSecondaryAid))
@@ -4690,14 +4711,15 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
 
             # Issuer offers the full copy and authority ACDCs before Holder 1 agrees
             firstOffer, atc = ipexOffer(
-                hab=issuer, recp=firstSecondaryAid, message="Offer secondary SEDI",
+                hab=issuer, message="Offer secondary SEDI",
                 origin=firstBCdc, artifacts=[agent, unit],
-                modifiers=dict(dp=[sediPlan]), ax=[True])
+                apply=firstApply, ax=[True])
 
             issuerHby.psr.parseOneBare(ims=bytearray(firstOffer.raw) + atc, framed=False, exc=issuerExc)
             firstHby.psr.parseOneBare(ims=bytearray(firstOffer.raw) + atc, framed=False, exc=firstExc)
 
             assert firstHby.db.exns.get(keys=(firstOffer.said,)) is not None
+            assert firstOffer.ked["p"] == firstApply.said
 
             # Holder can verify the offer and make sure the copy matches
             firstOffered = loadParsedNestedSubstreams(firstHby, firstOffer.said)
@@ -4736,6 +4758,7 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             assert len(secondAttributes["aids"]) == len(secondAttributes["prds"]) == 1
 
             secondSecondaryAid = secondAttributes["aids"][0]
+            assert issuerHby.db.exns.get(keys=(secondApply.said,)).pre == secondSecondaryAid
 
             secondCopyIndex = (int(secondAttributes["index"], 16)
                                + secondAttributes["aids"].index(secondSecondaryAid))
@@ -4762,9 +4785,9 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
 
             # Issuer offers the full copy and authority ACDCs before Holder 2 agrees
             secondOffer, atc = ipexOffer(
-                hab=issuer, recp=secondSecondaryAid, message="Offer secondary SEDI",
+                hab=issuer, message="Offer secondary SEDI",
                 origin=secondBCdc, artifacts=[agent, unit],
-                modifiers=dict(dp=[sediPlan]), ax=[True])
+                apply=secondApply, ax=[True])
 
             assert secondOffer.ked["ri"] == secondSecondaryAid
 
@@ -4772,6 +4795,7 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             secondHby.psr.parseOneBare(ims=bytearray(secondOffer.raw) + atc, framed=False, exc=secondExc)
 
             assert secondHby.db.exns.get(keys=(secondOffer.said,)) is not None
+            assert secondOffer.ked["p"] == secondApply.said
 
             # Holder 2 can verify the offer and make sure the copy matches
             secondOffered = loadParsedNestedSubstreams(secondHby, secondOffer.said)
