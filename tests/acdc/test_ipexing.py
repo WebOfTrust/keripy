@@ -24,7 +24,8 @@ from keri.core import (Aggor, Blinder, Codens, Compactor, Counter, Diger, GenDex
 from keri.db import reopenDB
 from keri.acdc import chaining
 from keri.acdc.chaining import Verdicts
-from keri.kering import Colds, InvalidCredentialStateError, MissingSignatureError, sniff
+from keri.kering import (Colds, InvalidCredentialStateError,
+                         MissingSignatureError, sniff)
 from keri.help import helping
 from keri.peer import Exchanger, cloneMessage, serializeMessage
 from keri.recording import TxnMsgCacheRecord

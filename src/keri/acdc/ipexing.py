@@ -1620,7 +1620,8 @@ class IpexHandler:
                                           acdc=acdc,
                                           cutoff=cutoff,
                                           sources=sources,
-                                          requireSource=requireSource)
+                                          requireSource=requireSource,
+                                          sitProofs=self.rgy.sitProofs)
 
             # Require the vetted chain to be the registry named by the ACDC.
             if record.regid != regk:
