@@ -256,7 +256,7 @@ def _coreSedi(issuerAid, regid, issueeAid, agentSaid, *, primary,
         paths = [path, f"{path}/0"]
         paths.extend(f"{path}/0/{slot:x}" for slot in range(9))
         paths.extend((f"{path}/1", f"{path}/1/0"))
-        uuids = [Noncer(raw=salter.stretch(size=16, path=member, temp=True)).qb64 for member in paths]
+        uuids = [Noncer(raw=salter.stretch(size=16, path=member, slow=False)).qb64 for member in paths]
 
     attributes = dict(
         d="", u=uuids[1], i=issueeAid, primary=primary,
@@ -4185,6 +4185,27 @@ def _dhke(issuer, issuerAux, holder, holderAux, grant, rip,
     return issuerSalt, holderSalt
 
 
+def test_bulk_registry_salt_derivation():
+    """Pin the SEDI registry-salt path and separate registries at the same sn."""
+    bulkSalt = Salter(raw=b"bulkissuancesalt").qb64
+    regid = "EDeRpzFV5mHB2Vlk5JYgftT7sJq3QbgkN-8JlTegDyLn"
+    path = f"BulkRegistrySalt.{1:x}.{regid}"
+    first = Noncer(raw=Salter(qb64=bulkSalt).stretch(
+        size=16, path=path, slow=False)).qb64
+
+    otherRegid = Diger(ser=b"another registry").qb64
+    otherPath = f"BulkRegistrySalt.{1:x}.{otherRegid}"
+    second = Noncer(raw=Salter(qb64=bulkSalt).stretch(
+        size=16, path=otherPath, slow=False)).qb64
+
+    assert first == "0AC4isRyrstkKn-ctSbtU0bG"
+    assert first != second
+    assert Blinder.makeUE(salt=first, sn=1, slow=False) != Blinder.makeUE(
+        salt=second, sn=1, slow=False)
+    assert Blinder.makeUE(salt=first, sn=1, slow=False) != Blinder.makeUE(
+        salt=first, sn=2, slow=False)
+
+
 def test_ipex_aux_bulk_two_holders_present_updated_credentials():
     """Two holders with primary SEDI credential authorize indexed copies, then present updated SEDI."""
     with (openHby(name="issuer", version=Vrsn_2_0) as issuerHby,
@@ -4512,15 +4533,8 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             firstBulkHolderSalt, firstBulkIssuerSalt = _dhke(
                 firstA, firstAux, issuer, issuerAux, firstAuthGrant,
                 firstAuthRip, bytes([9]) * 32, bytes([10]) * 32)
-            assert firstBulkIssuerSalt != firstCoreIssuerSalt
 
-            # Derive a distinct 16-byte salt for this holder's registry updates.
-            firstIssuerSalt = Noncer(raw=Salter(qb64=firstBulkIssuerSalt).stretch(
-                size=16, path="", slow=False)).qb64
-            firstHolderSalt = Noncer(raw=Salter(qb64=firstBulkHolderSalt).stretch(
-                size=16, path="", slow=False)).qb64
-            assert firstIssuerSalt == firstHolderSalt
-            assert firstIssuerSalt != firstBulkIssuerSalt
+            assert firstBulkIssuerSalt != firstCoreIssuerSalt
 
             # The State admits the holder-issued authorization.
             firstAuthAdmit, atc = ipexAdmit(
@@ -4593,15 +4607,8 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             secondBulkHolderSalt, secondBulkIssuerSalt = _dhke(
                 secondA, secondAux, issuer, issuerAux, secondAuthGrant,
                 secondAuthRip, bytes([11]) * 32, bytes([12]) * 32)
+         
             assert secondBulkIssuerSalt != secondCoreIssuerSalt
-
-            secondIssuerSalt = Noncer(raw=Salter(qb64=secondBulkIssuerSalt).stretch(
-                size=16, path="", slow=False)).qb64
-            secondHolderSalt = Noncer(raw=Salter(qb64=secondBulkHolderSalt).stretch(
-                size=16, path="", slow=False)).qb64
-            assert secondIssuerSalt == secondHolderSalt
-            assert secondIssuerSalt != secondBulkIssuerSalt
-            assert firstIssuerSalt != secondIssuerSalt
 
             # Issuer sends the Admit of the bulk authorization
             secondAuthAdmit, atc = ipexAdmit(
@@ -4674,6 +4681,14 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
                               + firstAttributes["aids"].index(firstSecondaryAid))
             assert firstCopyIndex == 0
 
+            # The copy index and registry SAID isolate this registry's BAB salt.
+            firstIssuerPath = f"BulkRegistrySalt.{firstCopyIndex:x}.{firstBReg.regk}"
+            
+            firstIssuerSalt = Noncer(raw=Salter(qb64=firstBulkIssuerSalt).stretch(
+                size=16, path=firstIssuerPath, slow=False)).qb64
+            
+            assert firstIssuerSalt != firstBulkIssuerSalt
+
             # The Issuer clear the primary SEDI into a template. We assume it gets issued
             # to the Holder
             firstIssuerTemplate = _coreSediTemplate(firstCore)
@@ -4691,19 +4706,19 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             # The bulk salt determines each copy UUID by its derivation path.
             assert firstBCdc.sad["u"] == Noncer(raw=Salter(
                 qb64=firstBulkIssuerSalt).stretch(
-                    size=16, path=f"{firstCopyIndex:x}", temp=True)).qb64
+                    size=16, path=f"{firstCopyIndex:x}", slow=False)).qb64
 
             assert firstBCdc.sad["a"]["u"] == Noncer(raw=Salter(
                 qb64=firstBulkIssuerSalt).stretch(
-                    size=16, path=f"{firstCopyIndex:x}/0", temp=True)).qb64
+                    size=16, path=f"{firstCopyIndex:x}/0", slow=False)).qb64
 
             assert firstBCdc.sad["a"]["givenName"]["u"] == Noncer(raw=Salter(
                 qb64=firstBulkIssuerSalt).stretch(
-                    size=16, path=f"{firstCopyIndex:x}/0/0", temp=True)).qb64
+                    size=16, path=f"{firstCopyIndex:x}/0/0", slow=False)).qb64
 
             assert firstBCdc.sad["e"]["u"] == Noncer(raw=Salter(
                 qb64=firstBulkIssuerSalt).stretch(
-                    size=16, path=f"{firstCopyIndex:x}/1", temp=True)).qb64
+                    size=16, path=f"{firstCopyIndex:x}/1", slow=False)).qb64
 
             identityFields = ("givenName", "middleName", "familyName",
                               "nameSuffix", "birthDate", "facialImageProof",
@@ -4726,6 +4741,13 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             firstOfferedCopy = firstOffered[0].serder
 
             # The holder learns the State's registry SAID from the Offer.
+            firstHolderPath = f"BulkRegistrySalt.{firstCopyIndex:x}.{firstOfferedCopy.regid}"
+          
+            firstHolderSalt = Noncer(raw=Salter(qb64=firstBulkHolderSalt).stretch(
+                size=16, path=firstHolderPath, slow=False)).qb64
+         
+            assert firstHolderSalt == firstIssuerSalt
+          
             firstHolderCopy = _coreSedi(
                 issuer.pre, firstOfferedCopy.regid, firstB.pre, agent.said,
                 primary=False, template=firstIssuerTemplate,
@@ -4766,6 +4788,13 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             # Copy index is 10 because of index="a" set in the Bulk Authorization earlier
             assert secondCopyIndex == 10
 
+            secondIssuerPath = f"BulkRegistrySalt.{secondCopyIndex:x}.{secondBReg.regk}"
+            secondIssuerSalt = Noncer(raw=Salter(qb64=secondBulkIssuerSalt).stretch(
+                size=16, path=secondIssuerPath, slow=False)).qb64
+        
+            assert secondIssuerSalt != secondBulkIssuerSalt
+            assert firstIssuerSalt != secondIssuerSalt
+
             # Issuer issues the template for Holder 2
             secondIssuerTemplate = _coreSediTemplate(secondCore)
 
@@ -4778,7 +4807,7 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             # Again note the path "a"
             assert secondBCdc.sad["u"] == Noncer(raw=Salter(
                 qb64=secondBulkIssuerSalt).stretch(
-                    size=16, path="a", temp=True)).qb64
+                    size=16, path="a", slow=False)).qb64
 
             # The holders have different bulk salts.
             assert secondBCdc.sad["u"] != firstBCdc.sad["u"]
@@ -4802,6 +4831,13 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             secondOfferedCopy = secondOffered[0].serder
 
             # Holder 2 also takes its registry SAID from the received Offer.
+            secondHolderPath = f"BulkRegistrySalt.{secondCopyIndex:x}.{secondOfferedCopy.regid}"
+          
+            secondHolderSalt = Noncer(raw=Salter(qb64=secondBulkHolderSalt).stretch(
+                size=16, path=secondHolderPath, slow=False)).qb64
+         
+            assert secondHolderSalt == secondIssuerSalt
+        
             secondHolderCopy = _coreSedi(
                 issuer.pre, secondOfferedCopy.regid, secondB.pre, agent.said,
                 primary=False, template=secondIssuerTemplate,
@@ -4850,8 +4886,8 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             assert secondBGrant.said in secondAux.grants
 
             # Issue both copies
-            firstBBlinder, firstBIssued = registrar.issue(firstBReg, firstBCdc, salt=firstIssuerSalt)
-            secondBBlinder, secondBIssued = registrar.issue(secondBReg, secondBCdc, salt=secondIssuerSalt)
+            firstBBlinder, firstBIssued = registrar.issue(firstBReg, firstBCdc, salt=firstIssuerSalt, slow=False)
+            secondBBlinder, secondBIssued = registrar.issue(secondBReg, secondBCdc, salt=secondIssuerSalt, slow=False)
 
             # Stage the bulk, anchor the update and finalize it
             issuance = registrar.stageBulk(master, [firstBIssued, secondBIssued])
@@ -4888,7 +4924,8 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             firstBHolderEvent = firstRgy.store.headEvent(firstBRip.said)
             firstBHolderBlinder = Blinder.unblind(
                 said=firstBHolderEvent.sad["b"], salt=firstHolderSalt,
-                sn=firstBHolderEvent.sn, acdc=firstBCdc.said, states=["issued"])
+                sn=firstBHolderEvent.sn, acdc=firstBCdc.said,
+                states=["issued", "revoked"], slow=False)
             assert firstBHolderBlinder.crew == firstBBlinder.crew
 
             # Retry the Grant with the registry proofs
@@ -4910,7 +4947,8 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             secondBHolderEvent = secondRgy.store.headEvent(secondBRip.said)
             secondBHolderBlinder = Blinder.unblind(
                 said=secondBHolderEvent.sad["b"], salt=secondHolderSalt,
-                sn=secondBHolderEvent.sn, acdc=secondBCdc.said, states=["issued"])
+                sn=secondBHolderEvent.sn, acdc=secondBCdc.said,
+                states=["issued", "revoked"], slow=False)
             assert secondBHolderBlinder.crew == secondBBlinder.crew
 
             # Retry the Grant with the registry proofs
@@ -4962,10 +5000,12 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
 
             # Bulk issued copy updates are done through SIT, primary credentials are done directly.
             # Let's revoke Holder 2's copy
-            secondBRevBlinder, secondBRevoked = registrar.issue(secondBReg, secondBCdc, state="revoked", salt=secondIssuerSalt)
+            secondBRevBlinder, secondBRevoked = registrar.issue(
+                secondBReg, secondBCdc, state="revoked",
+                salt=secondIssuerSalt, slow=False)
 
             # Let's do a vacuous update on Holder 1's copy
-            firstBVacBlinder, firstBVacuous = registrar.vacate(firstBReg, salt=firstIssuerSalt)
+            firstBVacBlinder, firstBVacuous = registrar.vacate(firstBReg, salt=firstIssuerSalt, slow=False)
 
             # Stage the bulk update, anchor it in the issuer KEL and finalize it
             update = registrar.stageBulk(master, [firstBVacuous, secondBRevoked])
@@ -5015,7 +5055,8 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             firstBHolderEvent = firstRgy.store.headEvent(firstBRip.said)
             firstBHolderVac = Blinder.unblind(
                 said=firstBHolderEvent.sad["b"], salt=firstHolderSalt,
-                sn=firstBHolderEvent.sn, acdc=firstBCdc.said, states=["issued", "revoked"])
+                sn=firstBHolderEvent.sn, acdc=firstBCdc.said,
+                states=["issued", "revoked"], slow=False)
             assert firstBHolderVac.state == ""
             assert firstBHolderVac.crew == firstBVacBlinder.crew
             assert (firstBHolderVac.crew.td, firstBHolderVac.crew.ts) == ("", "")
@@ -5024,7 +5065,7 @@ def test_ipex_aux_bulk_two_holders_present_updated_credentials():
             secondBHolderRev = Blinder.unblind(
                 said=secondBHolderEvent.sad["b"], salt=secondHolderSalt,
                 sn=secondBHolderEvent.sn, acdc=secondBCdc.said,
-                states=["issued", "revoked"])
+                states=["issued", "revoked"], slow=False)
             assert secondBHolderRev.state == "revoked"
             assert secondBHolderRev.crew == secondBRevBlinder.crew
 

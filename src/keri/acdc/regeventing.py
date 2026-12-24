@@ -1385,7 +1385,7 @@ class _RegEventer:
         # Separate blinder options from TEL event options.
         blindkwa = {}
         # Move each supported blinder-only option out of the event arguments.
-        for key in ("raw", "salt", "tier", "bound", "bsn", "bd"):
+        for key in ("raw", "salt", "tier", "slow", "bound", "bsn", "bd"):
             if key in kwa:
                 # These options belong to blinder construction, not the TEL
                 # event body, so peel them off before calling blindate().
