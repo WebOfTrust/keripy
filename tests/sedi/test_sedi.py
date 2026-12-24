@@ -8499,6 +8499,22 @@ def test_sedi_acdcs():
         'r': guyBulkIssueAuthzRuleMad,
     }
 
+
+    # Create double derived salt
+    # Create Salt for bulk issuance ACDC UEs  (not DH as this example is
+    # for the derived salt)
+    salt = b'bulkissuancesalt'  # base salt for bulk issuance from DH Key exchange
+    salter = Salter(raw=salt)
+    assert salter.qb64 == '0ABidWxraXNzdWFuY2VzYWx0'
+    index = 1
+    rid = sueRids[63]
+    assert rid == 'EDeRpzFV5mHB2Vlk5JYgftT7sJq3QbgkN-8JlTegDyLn'
+    path = f'BulkRegistrySalt.{index:x}.{rid}'
+    assert path == 'BulkRegistrySalt.1.EDeRpzFV5mHB2Vlk5JYgftT7sJq3QbgkN-8JlTegDyLn'
+    regsalt = Noncer(raw=salter.stretch(size=16, path=path, slow=False)).qb64
+    assert regsalt == '0AC4isRyrstkKn-ctSbtU0bG'
+    assert regsalt != salter.qb64
+
     """Done Test"""
 
 def test_bulk_anchor_update():
