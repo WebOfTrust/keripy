@@ -49,7 +49,7 @@ PreviousRoutes = {
 
 FieldMapIlks = (None, Ilks.acm, Ilks.ace)
 DisclosedNodeIlks = FieldMapIlks + (Ilks.act, Ilks.acg)
-# Parsed attachment fields forbidden on Offer ACDC nodes.
+# Parsed attachment fields forbidden on proposed Apply and Offer ACDC nodes.
 NodeAttachmentFields = ("sigers", "wigers", "cigars", "tsgs", "lsgs", "frcs",
                         "sscs", "ssts", "tdcs", "bsqs", "bsss", "tmqs",
                         "essrs", "ptds", "nests")
@@ -228,9 +228,47 @@ def _normalizeNodeStream(stream, attachment=None, *, allowAttachments=True):
             hasAttachments = any(parsedNode.get(field)
                                  for field in NodeAttachmentFields)
         if ims or len(parsed) != 1 or hasAttachments:
-            raise ValueError("offer ACDC nodes must not carry attachments")
+            raise ValueError("proposed ACDC nodes must not carry attachments")
 
     return nested
+
+
+def _proposalNests(origin, artifacts, verb):
+    """Prepare the ACDC origin and optional disclosed nodes for Apply or Offer."""
+    nests = None
+    if origin is not None:
+        if isinstance(origin, str):
+            try:
+                Saider(qb64=origin)
+            except Exception as ex:
+                raise ValueError(f"{verb} origin must be a valid ACDC SAID") from ex
+            if artifacts is not None:
+                raise ValueError(f"a SAID-only {verb} origin cannot carry artifacts")
+            said = origin
+        else:
+            originSerder = _streamSerder(origin)
+            if originSerder.proto != Protocols.acdc or originSerder.ilk not in DisclosedNodeIlks:
+                raise ValueError(f"{verb} origin must identify a disclosed ACDC node")
+            said = originSerder.said
+    else:
+        if artifacts:
+            raise ValueError(f"{verb} artifacts require an origin")
+        said = None
+
+    if artifacts is not None:
+        if not isinstance(artifacts, list):
+            raise TypeError("artifacts must be a list when provided")
+        if origin is not None:
+            nests = [_normalizeNodeStream(origin, allowAttachments=False)]
+            for artifact in artifacts:
+                artifactSerder = _streamSerder(artifact)
+                if (artifactSerder.proto != Protocols.acdc or
+                        artifactSerder.ilk not in DisclosedNodeIlks):
+                    raise ValueError(f"{verb} artifacts must identify disclosed ACDC nodes")
+                nests.append(_normalizeNodeStream(artifact,
+                                                  allowAttachments=False))
+
+    return said, nests
 
 
 def _validSingleDagList(value, itemtype):
@@ -527,8 +565,8 @@ class IpexHandler:
             attachments (list | None): Parsed attachment payloads, unused in the
                 current linear workflow validation.
             nests (list | None): Parsed V2 nested artifacts. In the current
-                single-DAG workflow ``offer`` may carry an ACDC DAG subset and
-                ``grant`` may carry the final disclosed DAG.
+                single-DAG workflow ``apply`` and ``offer`` may carry an ACDC
+                DAG subset, and ``grant`` may carry the final disclosed DAG.
             sscs (list | None): Sender source-seal couples retained after KRAM.
             evidence (tuple | None): Post-KRAM signature groups, cigars, and
                 source-seal triples accepted for route validation.
@@ -585,7 +623,7 @@ class IpexHandler:
         if verb == Ipex.agree and q["dp"][0]:
             return False
 
-        if verb == Ipex.offer:
+        if verb in (Ipex.apply, Ipex.offer):
             if "o" in attrs:
                 if not _validSingleDagList(attrs["o"], str):
                     return False
@@ -595,7 +633,7 @@ class IpexHandler:
                     return False
             elif nests:
                 return False
-        # The other verbs never disclose nested ACDC nodes.
+        # Only Grant may carry other nested ACDC disclosures.
         elif verb != Ipex.grant and nests:
             return False
 
@@ -649,17 +687,17 @@ class IpexHandler:
                                             diger=sscs[-1][1]):
                 return False
 
-        # Stage 5: validate the ACDC subgraph carried by the Offer.
-        if verb == Ipex.offer and nests:
+        # Stage 5: validate a proposed ACDC subgraph carried by Apply or Offer.
+        if verb in (Ipex.apply, Ipex.offer) and nests:
             walked = self._walkGraph(origin=attrs["o"][0], nests=nests, closed=False)
             if walked is None:
                 return False
 
-            offerNodes, offerOrder = walked
+            proposedNodes, proposedOrder = walked
             # Keep issuer proofs on the later Grant.
             hasAttachments = False
-            for said in offerOrder:
-                node = offerNodes[said]
+            for said in proposedOrder:
+                node = proposedNodes[said]
                 parsed = node if isinstance(node, Mapping) else node.__dict__
                 hasAttachments = any(parsed.get(field) for field in NodeAttachmentFields)
                 if hasAttachments:
@@ -667,8 +705,30 @@ class IpexHandler:
             if hasAttachments:
                 return False
 
-            if not self._verifyNodeSchemas(nodes=offerNodes, order=offerOrder):
+            if not self._verifyNodeSchemas(nodes=proposedNodes, order=proposedOrder):
                 return False
+
+            if verb == Ipex.apply:
+                # Match each carried template node to its requested DAG path.
+                plan = q["dp"][0]
+                if not plan:
+                    return False
+                selected = []
+                for schema, prefix, _ in plan:
+                    resolved = self._disclosedNodeAtPath(
+                        origin=attrs["o"][0], nodes=proposedNodes, prefix=prefix)
+                    if resolved is None:
+                        # The requested node may be absent from a partial template
+                        continue
+                    said, nserder = resolved
+                    nodeSchema = nserder.schema
+                    if isinstance(nodeSchema, Mapping):
+                        nodeSchema = nodeSchema.get("$id")
+                    if nodeSchema != schema:
+                        return False
+                    selected.append(said)
+                if selected != proposedOrder:
+                    return False
 
         # If the message is a Grant, resolve dp if it is empty or not
         elif verb == Ipex.grant:
@@ -1014,6 +1074,45 @@ class IpexHandler:
 
         return None
 
+    @staticmethod
+    def _disclosedNodeAtPath(origin, nodes, prefix):
+        """Resolve one DAG path to a carried ACDC node, if disclosed."""
+        said = origin
+        nest = nodes.get(said)
+        if nest is None:
+            return None
+        nserder = nest["serder"] if isinstance(nest, dict) else nest.serder
+        value = nserder.sad
+
+        # Follow each `_` hop from a near edge to its far ACDC.
+        if prefix != "/":
+            for part in prefix.strip("/").split("/"):
+                if part == "_":
+                    if isinstance(value, Mapping):
+                        said = value.get("n")
+                    elif isinstance(value, str):
+                        said = value
+                    else:
+                        return None
+                    nest = nodes.get(said)
+                    if nest is None:
+                        return None
+                    nserder = nest["serder"] if isinstance(nest, dict) else nest.serder
+                    value = nserder.sad
+                elif isinstance(value, Mapping):
+                    if part not in value:
+                        return None
+                    value = value[part]
+                elif isinstance(value, list) and part.isdigit():
+                    index = int(part)
+                    if index >= len(value):
+                        return None
+                    value = value[index]
+                else:
+                    return None
+
+        return said, nserder
+
     def _verifyDisclosurePlan(self, plan, origin, nodes, order):
         """Verify a disclosed Grant DAG against its negotiated disclose paths.
 
@@ -1025,40 +1124,10 @@ class IpexHandler:
         """
         selected = []
         for schema, prefix, fields in plan:
-            said = origin
-            nest = nodes.get(said)
-            if nest is None:
+            resolved = self._disclosedNodeAtPath(origin, nodes, prefix)
+            if resolved is None:
                 return False
-            nserder = nest["serder"] if isinstance(nest, dict) else nest.serder
-            value = nserder.sad
-
-            # Follow each virtual `_` hop from a near edge to its far ACDC.
-            if prefix != "/":
-                for part in prefix.strip("/").split("/"):
-                    if part == "_":
-                        if isinstance(value, Mapping):
-                            said = value.get("n")
-                        elif isinstance(value, str):
-                            said = value
-                        else:
-                            return False
-                        nest = nodes.get(said)
-                        if nest is None:
-                            return False
-                        nserder = nest["serder"] if isinstance(nest, dict) else nest.serder
-                        value = nserder.sad
-                    elif isinstance(value, Mapping):
-                        if part not in value:
-                            return False
-                        value = value[part]
-                    elif isinstance(value, list) and part.isdigit():
-                        index = int(part)
-                        if index >= len(value):
-                            return False
-                        value = value[index]
-                    else:
-                        return False
-
+            said, nserder = resolved
             selected.append(said)
 
             # The tuple's schema must identify the selected disclosed node.
@@ -1912,13 +1981,19 @@ class IpexHandler:
             m=attrs["m"],
         ))
 
-def apply(hab, recp, message, modifiers=None, attrs=None, dt=None, kind=None, gvrsn=None, *, ax=None):
+def apply(hab, recp, message, modifiers=None, attrs=None, dt=None, kind=None,
+          gvrsn=None, *, origin=None, artifacts=None, ax=None):
     """Create a signed V2 IPEX ``apply`` exchange.
 
     Parameters:
         hab (Hab): Habitat creating and signing the exchange.
         recp (str): Recipient AID for the application.
         message (str): Human-readable application message.
+        origin (Serder | bytes | bytearray | str | None): Optional requested
+            ACDC template root or root SAID. A body is carried when
+            ``artifacts`` is a list, including an empty list.
+        artifacts (list[Serder | bytes | bytearray] | None): Optional further
+            requested ACDC DAG nodes carried after ``origin``.
         attrs (dict | None): Optional application body payload stored in ``a``.
         dt (str | None): Optional RFC-3339 timestamp override.
         kind (str | None): Optional serialization kind override.
@@ -1957,6 +2032,10 @@ def apply(hab, recp, message, modifiers=None, attrs=None, dt=None, kind=None, gv
             raise ValueError("ax must be a one-item list of booleans")
         data["ax"] = ax
 
+    originSaid, nests = _proposalNests(origin, artifacts, verb="apply")
+    if originSaid is not None:
+        data["o"] = [originSaid]
+
     # Build the body
     serder = exchept(
         sender=hab.pre,
@@ -1971,7 +2050,7 @@ def apply(hab, recp, message, modifiers=None, attrs=None, dt=None, kind=None, gv
     )
     
     # Sign the full stream
-    atc = bytearray(_sign(hab=hab, serder=serder, gvrsn=gvrsn))
+    atc = bytearray(_sign(hab=hab, serder=serder, nests=nests, gvrsn=gvrsn))
     
     # Strip the body so we only get the attachments
     del atc[:serder.size]
@@ -2070,39 +2149,9 @@ def offer(hab, message, origin, artifacts=None, apply=None, recp=None, dt=None,
             raise ValueError("offer must echo the prior apply's anchoring requirement")
 
     # The usual Offer is metadata or partial, but other ACDC variants work too.
-    nests = None
-    if origin is not None:
-        if isinstance(origin, str):
-            try:
-                Saider(qb64=origin)
-            except Exception as ex:
-                raise ValueError("offer origin must be a valid ACDC SAID") from ex
-            if artifacts is not None:
-                raise ValueError("a SAID-only offer origin cannot carry artifacts")
-            data["o"] = [origin]
-        else:
-            originSerder = _streamSerder(origin)
-            if originSerder.proto != Protocols.acdc or originSerder.ilk not in DisclosedNodeIlks:
-                raise ValueError("offer origin must identify a disclosed ACDC node")
-            data["o"] = [originSerder.said]
-    elif artifacts:
-        raise ValueError("offer artifacts require an origin")
-
-    if artifacts is not None:
-        if not isinstance(artifacts, list):
-            raise TypeError("artifacts must be a list when provided")
-        if origin is None:
-            if artifacts:
-                raise ValueError("offer artifacts require an origin")
-        else:
-            nests = [_normalizeNodeStream(origin, allowAttachments=False)]
-            for artifact in artifacts:
-                artifactSerder = _streamSerder(artifact)
-                if (artifactSerder.proto != Protocols.acdc or
-                        artifactSerder.ilk not in DisclosedNodeIlks):
-                    raise ValueError("offer artifacts must identify disclosed ACDC nodes")
-                nests.append(_normalizeNodeStream(artifact,
-                                                  allowAttachments=False))
+    originSaid, nests = _proposalNests(origin, artifacts, verb="offer")
+    if originSaid is not None:
+        data["o"] = [originSaid]
 
     # Build the body
     kwa = dict(sender=hab.pre,
