@@ -339,7 +339,9 @@ def _validDisclosurePath(value):
                 return False
 
             segments = path.strip("/").split("/")
-            if not segments or any(not isinstance(segment, str) or not segment for segment in segments):
+            
+            # Validation far node edge hop
+            if (len(segments) < 3 or segments[0] != "e" or any(not segment for segment in segments)):
                 return False
             if segments[-1] != "_":
                 return False
@@ -718,9 +720,11 @@ class IpexHandler:
                     resolved = self._disclosedNodeAtPath(
                         origin=attrs["o"][0], nodes=proposedNodes, prefix=prefix)
                     if resolved is None:
-                        # The requested node may be absent from a partial template
-                        continue
+                        return False
                     said, nserder = resolved
+                    if nserder is None:
+                        # A valid edge may name a child omitted from the template.
+                        continue
                     nodeSchema = nserder.schema
                     if isinstance(nodeSchema, Mapping):
                         nodeSchema = nodeSchema.get("$id")
@@ -1076,7 +1080,7 @@ class IpexHandler:
 
     @staticmethod
     def _disclosedNodeAtPath(origin, nodes, prefix):
-        """Resolve one DAG path to a carried ACDC node, if disclosed."""
+        """Resolve a DAG path; return (SAID, None) for an undisclosed far node."""
         said = origin
         nest = nodes.get(said)
         if nest is None:
@@ -1094,9 +1098,11 @@ class IpexHandler:
                         said = value
                     else:
                         return None
+                    if not isinstance(said, str):
+                        return None
                     nest = nodes.get(said)
                     if nest is None:
-                        return None
+                        return said, None
                     nserder = nest["serder"] if isinstance(nest, dict) else nest.serder
                     value = nserder.sad
                 elif isinstance(value, Mapping):
@@ -1125,7 +1131,7 @@ class IpexHandler:
         selected = []
         for schema, prefix, fields in plan:
             resolved = self._disclosedNodeAtPath(origin, nodes, prefix)
-            if resolved is None:
+            if resolved is None or resolved[1] is None:
                 return False
             said, nserder = resolved
             selected.append(said)
@@ -1990,8 +1996,8 @@ def apply(hab, recp, message, modifiers=None, attrs=None, dt=None, kind=None,
         recp (str): Recipient AID for the application.
         message (str): Human-readable application message.
         origin (Serder | bytes | bytearray | str | None): Optional requested
-            ACDC template root or root SAID. A body is carried when
-            ``artifacts`` is a list, including an empty list.
+            ACDC template root or root SAID. A body requires ``artifacts``
+            to be a list, including an empty list.
         artifacts (list[Serder | bytes | bytearray] | None): Optional further
             requested ACDC DAG nodes carried after ``origin``.
         attrs (dict | None): Optional application body payload stored in ``a``.
@@ -2031,6 +2037,9 @@ def apply(hab, recp, message, modifiers=None, attrs=None, dt=None, kind=None,
         if not _validSingleDagList(ax, bool):
             raise ValueError("ax must be a one-item list of booleans")
         data["ax"] = ax
+
+    if origin is not None and not isinstance(origin, str) and artifacts is None:
+        raise ValueError("apply origin body requires artifacts=[] to carry it")
 
     originSaid, nests = _proposalNests(origin, artifacts, verb="apply")
     if originSaid is not None:

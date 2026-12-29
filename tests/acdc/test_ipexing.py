@@ -1791,6 +1791,67 @@ def test_ipex_v2_apply_rejects_unplanned_or_proof_bearing_template():
                       modifiers=dict(dp=[[[schema, "/", []]]]))
 
 
+def test_ipex_v2_apply_requires_artifacts_for_body_origin():
+    """A body origin cannot silently become a SAID-only Apply."""
+    with openHby(name="ipex-v2-apply-body-origin", base="test",
+                 version=Vrsn_2_0) as hby:
+        applicant = hby.makeHab(name="applicant")
+        issuer = hby.makeHab(name="issuer")
+        template = acdcmap(israid=issuer.pre, uuid="",
+                           attribute=dict(d="", role="requested"))
+        schema = template.sad["s"]["$id"]
+
+        # The caller must put artifacts=[] for body disclosure
+        with pytest.raises(ValueError, match="artifacts"):
+            ipexApply(hab=applicant, recp=issuer.pre,
+                      message="Request this template", origin=template,
+                      modifiers=dict(dp=[[[schema, "/", []]]]))
+
+
+def test_ipex_v2_apply_rejects_missing_edge_in_partial_template():
+    """An omitted child is valid only when the carried root names its edge."""
+    with openHby(name="ipex-v2-apply-partial-path", base="test",
+                 version=Vrsn_2_0) as hby:
+        applicant = hby.makeHab(name="applicant")
+        issuer = hby.makeHab(name="issuer")
+        child = acdcmap(israid=issuer.pre, uuid="",
+                        attribute=dict(d="", role="requested"))
+        template = acdcmap(israid=issuer.pre, uuid="",
+                           attribute=dict(d="", role="requested"),
+                           edge=_edge("member", child))
+        schema = template.sad["s"]["$id"]
+        exc = Exchanger(hby=hby, handlers=[])
+        loadHandlers(hby=hby, exc=exc, notifier=Recorder())
+
+        # The child body is omitted, but the root proves the member edge exists.
+        validPlan = [[schema, "/", []], [schema, "/e/member/_/", []]]
+        valid, atc = ipexApply(
+            hab=applicant, recp=issuer.pre, message="Request member",
+            origin=template, artifacts=[], modifiers=dict(dp=[validPlan]))
+        wire = bytearray(valid.raw) + atc
+        Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=exc)
+        assert wire == bytearray()
+        assert hby.db.exns.get(keys=(valid.said,)) is not None
+
+        # A nonexistent edge is an invalid plan, not an omitted child body.
+        invalidPlan = [[schema, "/", []], [schema, "/e/WRONG/_/", []]]
+        invalid, atc = ipexApply(
+            hab=applicant, recp=issuer.pre, message="Request missing edge",
+            origin=template, artifacts=[], modifiers=dict(dp=[invalidPlan]))
+        wire = bytearray(invalid.raw) + atc
+        Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=exc)
+        assert wire == bytearray()
+        assert hby.db.exns.get(keys=(invalid.said,)) is None
+
+        # A DAG path cannot point into the root's attribute section.
+        with pytest.raises(ValueError, match="dp"):
+            ipexApply(
+                hab=applicant, recp=issuer.pre, message="Request attribute",
+                origin=template, artifacts=[],
+                modifiers=dict(dp=[[[schema, "/", []],
+                                    [schema, "/a/role/_/", []]]]))
+
+
 def test_ipex_v2_apply_rejects_child_schemas_at_wrong_dag_paths():
     """Each disclosed Apply node must match the schema at its dp path."""
     with openHby(name="ipex-v2-apply-swapped-schemas", base="test",
