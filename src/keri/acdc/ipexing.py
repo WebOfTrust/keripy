@@ -249,6 +249,8 @@ def _proposalNests(origin, artifacts, verb):
             originSerder = _streamSerder(origin)
             if originSerder.proto != Protocols.acdc or originSerder.ilk not in DisclosedNodeIlks:
                 raise ValueError(f"{verb} origin must identify a disclosed ACDC node")
+            if verb == Ipex.apply and originSerder.sad.get("u") != "":
+                raise ValueError("apply origin must be an ACDC template with empty u")
             said = originSerder.said
     else:
         if artifacts:
@@ -265,6 +267,8 @@ def _proposalNests(origin, artifacts, verb):
                 if (artifactSerder.proto != Protocols.acdc or
                         artifactSerder.ilk not in DisclosedNodeIlks):
                     raise ValueError(f"{verb} artifacts must identify disclosed ACDC nodes")
+                if verb == Ipex.apply and artifactSerder.sad.get("u") != "":
+                    raise ValueError("apply artifacts must be ACDC templates with empty u")
                 nests.append(_normalizeNodeStream(artifact,
                                                   allowAttachments=False))
 
@@ -697,15 +701,13 @@ class IpexHandler:
 
             proposedNodes, proposedOrder = walked
             # Keep issuer proofs on the later Grant.
-            hasAttachments = False
             for said in proposedOrder:
                 node = proposedNodes[said]
                 parsed = node if isinstance(node, Mapping) else node.__dict__
-                hasAttachments = any(parsed.get(field) for field in NodeAttachmentFields)
-                if hasAttachments:
-                    break
-            if hasAttachments:
-                return False
+                if verb == Ipex.apply and parsed["serder"].sad.get("u") != "":
+                    return False
+                if any(parsed.get(field) for field in NodeAttachmentFields):
+                    return False
 
             if not self._verifyNodeSchemas(nodes=proposedNodes, order=proposedOrder):
                 return False
@@ -1989,17 +1991,21 @@ class IpexHandler:
 
 def apply(hab, recp, message, modifiers=None, attrs=None, dt=None, kind=None,
           gvrsn=None, *, origin=None, artifacts=None, ax=None):
-    """Create a signed V2 IPEX ``apply`` exchange.
+    """Create a signed V2 IPEX ``apply`` with optional ACDC metadata templates.
+
+    Attached nodes have empty top-level ``u``; their fields may state requested
+    constraints but do not authenticate an issued credential.
 
     Parameters:
         hab (Hab): Habitat creating and signing the exchange.
         recp (str): Recipient AID for the application.
         message (str): Human-readable application message.
         origin (Serder | bytes | bytearray | str | None): Optional requested
-            ACDC template root or root SAID. A body requires ``artifacts``
-            to be a list, including an empty list.
+            ACDC template root with empty ``u``, or a root SAID. A body
+            requires ``artifacts`` to be a list, including an empty list.
         artifacts (list[Serder | bytes | bytearray] | None): Optional further
-            requested ACDC DAG nodes carried after ``origin``.
+            requested ACDC template nodes with empty ``u`` carried after
+            ``origin``.
         attrs (dict | None): Optional application body payload stored in ``a``.
         dt (str | None): Optional RFC-3339 timestamp override.
         kind (str | None): Optional serialization kind override.

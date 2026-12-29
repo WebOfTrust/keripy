@@ -1808,6 +1808,52 @@ def test_ipex_v2_apply_requires_artifacts_for_body_origin():
                       modifiers=dict(dp=[[[schema, "/", []]]]))
 
 
+def test_ipex_v2_apply_rejects_populated_acdc_bodies():
+    """Apply carries metadata templates, not populated ACDC bodies."""
+    with openHby(name="ipex-v2-apply-template-only", base="test",
+                 version=Vrsn_2_0) as hby:
+        applicant = hby.makeHab(name="applicant")
+        issuer = hby.makeHab(name="issuer")
+        credential = acdcmap(israid=issuer.pre, uuid=Noncer().qb64,
+                             attribute=dict(d="", role="issued"))
+        public = acdcmap(israid=issuer.pre,
+                         attribute=dict(d="", role="issued"))
+        template = acdcmap(israid=issuer.pre, uuid="",
+                           attribute=dict(d="", role="requested"),
+                           edge=_edge("member", credential))
+        schema = template.sad["s"]["$id"]
+        rootPlan = [[schema, "/", []]]
+        childPlan = [[schema, "/", []], [schema, "/e/member/_/", []]]
+
+        # The builder rejects a populated origin or child, even without proofs.
+        with pytest.raises(ValueError, match="origin.*empty u"):
+            ipexApply(hab=applicant, recp=issuer.pre, message="Full origin",
+                      origin=credential, artifacts=[], modifiers=dict(dp=[rootPlan]))
+        with pytest.raises(ValueError, match="origin.*empty u"):
+            ipexApply(hab=applicant, recp=issuer.pre, message="Public origin",
+                      origin=public, artifacts=[], modifiers=dict(dp=[rootPlan]))
+        with pytest.raises(ValueError, match="artifacts.*empty u"):
+            ipexApply(hab=applicant, recp=issuer.pre, message="Full child",
+                      origin=template, artifacts=[credential],
+                      modifiers=dict(dp=[childPlan]))
+
+        # A forged wire message cannot bypass the builder's template rule.
+        request, _ = ipexApply(
+            hab=applicant, recp=issuer.pre, message="Full origin by SAID",
+            origin=credential.said, modifiers=dict(dp=[rootPlan]))
+        tsgs = [(applicant.kever.prefixer,
+                 Number(sn=applicant.kever.lastEst.s),
+                 Diger(qb64=applicant.kever.lastEst.d),
+                 applicant.sign(ser=request.raw, indexed=True))]
+        wire = messagize(serder=request, tsgs=tsgs, nests=[_nest(credential)],
+                         framed=False, gvrsn=Vrsn_2_0)
+        exc = Exchanger(hby=hby, handlers=[])
+        loadHandlers(hby=hby, exc=exc, notifier=Recorder())
+        Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=exc)
+        assert wire == bytearray()
+        assert hby.db.exns.get(keys=(request.said,)) is None
+
+
 def test_ipex_v2_apply_rejects_missing_edge_in_partial_template():
     """An omitted child is valid only when the carried root names its edge."""
     with openHby(name="ipex-v2-apply-partial-path", base="test",
