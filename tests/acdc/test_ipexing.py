@@ -1679,6 +1679,278 @@ def test_ipex_v2_builders_reject_registry_events_as_disclosed_nodes():
                       artifacts=[rip])
 
 
+def test_ipex_v2_apply_carries_metadata_dag_and_accepts_counteroffer():
+    """Apply carries a requested DAG without requiring the Offer to repeat it."""
+    with openHby(name="ipex-v2-apply-metadata", base="test",
+                 version=Vrsn_2_0) as hby:
+        applicant = hby.makeHab(name="applicant")
+        issuer = hby.makeHab(name="issuer")
+
+        # Build the requested root and child; dp names both DAG positions
+        child = acdcmap(israid=issuer.pre, uuid="", attribute=dict(d="", role="requested"))
+        template = acdcmap(israid=issuer.pre, uuid="",
+                           attribute=dict(d="", role="requested"),
+                           edge=_edge("member", child))
+        schema = template.sad["s"]["$id"]
+        plan = [[schema, "/", []], [schema, "/e/member/_/", []]]
+
+        recorder = Recorder()
+        exc = Exchanger(hby=hby, handlers=[])
+        loadHandlers(hby=hby, exc=exc, notifier=recorder)
+
+        # The applicant sends the metadata and its requested child
+        request, atc = ipexApply(
+            hab=applicant, recp=issuer.pre, message="Request this DAG",
+            origin=template, artifacts=[child], modifiers=dict(dp=[plan]))
+
+        # The receiver parses and accepts the signed Apply and its ACDC nodes
+        wire = bytearray(request.raw) + atc
+        Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=exc)
+        assert wire == bytearray()
+        assert hby.db.exns.get(keys=(request.said,)) is not None
+        assert request.ked["a"]["o"] == [template.said]
+
+        # Replayed evidence still includes the root followed by its child
+        stored = bytearray(serializeMessage(hby, request.said, framed=True))
+        parsed = Parser(version=Vrsn_2_0).parse(ims=stored, framed=False, processive=False)
+        assert stored == bytearray()
+        assert [nest.serder.said for nest in parsed[0].nests] == [template.said, child.said]
+
+        # The issuer may offer a different credential under the same plan
+        offeredChild = acdcmap(israid=issuer.pre, uuid=Noncer().qb64, attribute=dict(d="", role="member"))
+        offered = acdcmap(israid=issuer.pre, uuid=Noncer().qb64,
+                          attribute=dict(d="", role="member"),
+                          edge=_edge("member", offeredChild))
+
+        counteroffer, atc = ipexOffer(
+            hab=issuer, message="Counteroffer", origin=offered,
+            artifacts=[offeredChild], apply=request)
+
+        # A different Offer is accepted in the same exchange thread
+        wire = bytearray(counteroffer.raw) + atc
+        Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=exc)
+        assert wire == bytearray()
+        assert hby.db.exns.get(keys=(counteroffer.said,)) is not None
+        assert counteroffer.ked["a"]["o"] != request.ked["a"]["o"]
+
+        # A partial template may name a planned child without carrying it yet.
+        partial, atc = ipexApply(
+            hab=applicant, recp=issuer.pre, message="Request with root only",
+            origin=template, artifacts=[], modifiers=dict(dp=[plan]))
+        wire = bytearray(partial.raw) + atc
+        Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=exc)
+        assert wire == bytearray()
+        assert hby.db.exns.get(keys=(partial.said,)) is not None
+
+        # A SAID-only request remains possible without carrying the body
+        saidOnly, atc = ipexApply(
+            hab=applicant, recp=issuer.pre, message="Request by SAID",
+            origin=template.said, modifiers=dict(dp=[plan]))
+
+        # The receiver accepts a root SAID without a nested ACDC body
+        wire = bytearray(saidOnly.raw) + atc
+        Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=exc)
+        assert wire == bytearray()
+        assert saidOnly.ked["a"]["o"] == [template.said]
+        assert recorder.items[-1]["d"] == saidOnly.said
+
+
+def test_ipex_v2_apply_rejects_unplanned_or_proof_bearing_template():
+    """Requested nodes need planned schemas and cannot carry issuer proofs."""
+    with openHby(name="ipex-v2-apply-invalid-template", base="test",
+                 version=Vrsn_2_0) as hby:
+        applicant = hby.makeHab(name="applicant")
+        issuer = hby.makeHab(name="issuer")
+        template = acdcmap(israid=issuer.pre, uuid="",
+                           attribute=dict(d="", role="requested"))
+        schema = template.sad["s"]["$id"]
+        exc = Exchanger(hby=hby, handlers=[])
+        loadHandlers(hby=hby, exc=exc, notifier=Recorder())
+
+        # The receiver rejects a template whose schema is absent from dp
+        wrongSchema = Diger(ser=b"unrequested schema").qb64
+        request, atc = ipexApply(
+            hab=applicant, recp=issuer.pre, message="Wrong schema",
+            origin=template, artifacts=[],
+            modifiers=dict(dp=[[[wrongSchema, "/", []]]])) # origin and dp are disagreeing
+        wire = bytearray(request.raw) + atc
+        Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=exc)
+        assert wire == bytearray()
+        assert hby.db.exns.get(keys=(request.said,)) is None
+
+        # Apply templates cannot carry issuer proofs; those belong in Grant
+        with pytest.raises(ValueError, match="proposed ACDC nodes must not carry attachments"):
+            ipexApply(hab=applicant, recp=issuer.pre, message="Proof in Apply",
+                      origin=_signed(template, issuer), artifacts=[],
+                      modifiers=dict(dp=[[[schema, "/", []]]]))
+
+        # A SAID-only origin cannot be combined with artifacts, even []
+        with pytest.raises(ValueError, match="SAID-only apply origin"):
+            ipexApply(hab=applicant, recp=issuer.pre, message="Bad SAID-only Apply",
+                      origin=template.said, artifacts=[],
+                      modifiers=dict(dp=[[[schema, "/", []]]]))
+
+
+def test_ipex_v2_apply_requires_artifacts_for_body_origin():
+    """A body origin cannot silently become a SAID-only Apply."""
+    with openHby(name="ipex-v2-apply-body-origin", base="test",
+                 version=Vrsn_2_0) as hby:
+        applicant = hby.makeHab(name="applicant")
+        issuer = hby.makeHab(name="issuer")
+        template = acdcmap(israid=issuer.pre, uuid="",
+                           attribute=dict(d="", role="requested"))
+        schema = template.sad["s"]["$id"]
+
+        # The caller must put artifacts=[] for body disclosure
+        with pytest.raises(ValueError, match="artifacts"):
+            ipexApply(hab=applicant, recp=issuer.pre,
+                      message="Request this template", origin=template,
+                      modifiers=dict(dp=[[[schema, "/", []]]]))
+
+
+def test_ipex_v2_apply_rejects_populated_acdc_bodies():
+    """Apply carries metadata templates, not populated ACDC bodies."""
+    with openHby(name="ipex-v2-apply-template-only", base="test",
+                 version=Vrsn_2_0) as hby:
+        applicant = hby.makeHab(name="applicant")
+        issuer = hby.makeHab(name="issuer")
+        credential = acdcmap(israid=issuer.pre, uuid=Noncer().qb64,
+                             attribute=dict(d="", role="issued"))
+        public = acdcmap(israid=issuer.pre,
+                         attribute=dict(d="", role="issued"))
+        template = acdcmap(israid=issuer.pre, uuid="",
+                           attribute=dict(d="", role="requested"),
+                           edge=_edge("member", credential))
+        schema = template.sad["s"]["$id"]
+        rootPlan = [[schema, "/", []]]
+        childPlan = [[schema, "/", []], [schema, "/e/member/_/", []]]
+
+        # The builder rejects a populated origin or child, even without proofs.
+        with pytest.raises(ValueError, match="origin.*empty u"):
+            ipexApply(hab=applicant, recp=issuer.pre, message="Full origin",
+                      origin=credential, artifacts=[], modifiers=dict(dp=[rootPlan]))
+        with pytest.raises(ValueError, match="origin.*empty u"):
+            ipexApply(hab=applicant, recp=issuer.pre, message="Public origin",
+                      origin=public, artifacts=[], modifiers=dict(dp=[rootPlan]))
+        with pytest.raises(ValueError, match="artifacts.*empty u"):
+            ipexApply(hab=applicant, recp=issuer.pre, message="Full child",
+                      origin=template, artifacts=[credential],
+                      modifiers=dict(dp=[childPlan]))
+
+        # A forged wire message cannot bypass the builder's template rule.
+        request, _ = ipexApply(
+            hab=applicant, recp=issuer.pre, message="Full origin by SAID",
+            origin=credential.said, modifiers=dict(dp=[rootPlan]))
+        tsgs = [(applicant.kever.prefixer,
+                 Number(sn=applicant.kever.lastEst.s),
+                 Diger(qb64=applicant.kever.lastEst.d),
+                 applicant.sign(ser=request.raw, indexed=True))]
+        wire = messagize(serder=request, tsgs=tsgs, nests=[_nest(credential)],
+                         framed=False, gvrsn=Vrsn_2_0)
+        exc = Exchanger(hby=hby, handlers=[])
+        loadHandlers(hby=hby, exc=exc, notifier=Recorder())
+        Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=exc)
+        assert wire == bytearray()
+        assert hby.db.exns.get(keys=(request.said,)) is None
+
+
+def test_ipex_v2_apply_rejects_missing_edge_in_partial_template():
+    """An omitted child is valid only when the carried root names its edge."""
+    with openHby(name="ipex-v2-apply-partial-path", base="test",
+                 version=Vrsn_2_0) as hby:
+        applicant = hby.makeHab(name="applicant")
+        issuer = hby.makeHab(name="issuer")
+        child = acdcmap(israid=issuer.pre, uuid="",
+                        attribute=dict(d="", role="requested"))
+        template = acdcmap(israid=issuer.pre, uuid="",
+                           attribute=dict(d="", role="requested"),
+                           edge=_edge("member", child))
+        schema = template.sad["s"]["$id"]
+        exc = Exchanger(hby=hby, handlers=[])
+        loadHandlers(hby=hby, exc=exc, notifier=Recorder())
+
+        # The child body is omitted, but the root proves the member edge exists.
+        validPlan = [[schema, "/", []], [schema, "/e/member/_/", []]]
+        valid, atc = ipexApply(
+            hab=applicant, recp=issuer.pre, message="Request member",
+            origin=template, artifacts=[], modifiers=dict(dp=[validPlan]))
+        wire = bytearray(valid.raw) + atc
+        Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=exc)
+        assert wire == bytearray()
+        assert hby.db.exns.get(keys=(valid.said,)) is not None
+
+        # A nonexistent edge is an invalid plan, not an omitted child body.
+        invalidPlan = [[schema, "/", []], [schema, "/e/WRONG/_/", []]]
+        invalid, atc = ipexApply(
+            hab=applicant, recp=issuer.pre, message="Request missing edge",
+            origin=template, artifacts=[], modifiers=dict(dp=[invalidPlan]))
+        wire = bytearray(invalid.raw) + atc
+        Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=exc)
+        assert wire == bytearray()
+        assert hby.db.exns.get(keys=(invalid.said,)) is None
+
+        # A DAG path cannot point into the root's attribute section.
+        with pytest.raises(ValueError, match="dp"):
+            ipexApply(
+                hab=applicant, recp=issuer.pre, message="Request attribute",
+                origin=template, artifacts=[],
+                modifiers=dict(dp=[[[schema, "/", []],
+                                    [schema, "/a/role/_/", []]]]))
+
+
+def test_ipex_v2_apply_rejects_child_schemas_at_wrong_dag_paths():
+    """Each disclosed Apply node must match the schema at its dp path."""
+    with openHby(name="ipex-v2-apply-swapped-schemas", base="test",
+                 version=Vrsn_2_0) as hby:
+        applicant = hby.makeHab(name="applicant")
+        issuer = hby.makeHab(name="issuer")
+
+        # Give the two children different, valid schemas.
+        base = acdcmap(israid=issuer.pre, uuid="",
+                       attribute=dict(d="", role="template"))
+        leftSchema = deepcopy(base.sad["s"])
+        leftSchema["title"] = "Left template"
+        leftSchema = Schemer(sed=leftSchema)
+        rightSchema = deepcopy(base.sad["s"])
+        rightSchema["title"] = "Right template"
+        rightSchema = Schemer(sed=rightSchema)
+        left = acdcmap(israid=issuer.pre, uuid="", schema=leftSchema.sed,
+                       attribute=dict(d="", role="left"))
+        right = acdcmap(israid=issuer.pre, uuid="", schema=rightSchema.sed,
+                        attribute=dict(d="", role="right"))
+        template = acdcmap(
+            israid=issuer.pre, uuid="", attribute=dict(d="", role="root"),
+            edge=dict(d="", left=dict(d="", n=left.said),
+                      right=dict(d="", n=right.said)))
+
+        exc = Exchanger(hby=hby, handlers=[])
+        loadHandlers(hby=hby, exc=exc, notifier=Recorder())
+
+        # The same template is accepted when each child uses its own dp path.
+        validPlan = [[template.sad["s"]["$id"], "/", []],
+                     [leftSchema.said, "/e/left/_/", []],
+                     [rightSchema.said, "/e/right/_/", []]]
+        valid, atc = ipexApply(
+            hab=applicant, recp=issuer.pre, message="Matching child schemas",
+            origin=template, artifacts=[left, right], modifiers=dict(dp=[validPlan]))
+        wire = bytearray(valid.raw) + atc
+        Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=exc)
+        assert wire == bytearray()
+        assert hby.db.exns.get(keys=(valid.said,)) is not None
+
+        # The plan swaps the children's schemas even though both are present.
+        plan = [[template.sad["s"]["$id"], "/", []],
+                [rightSchema.said, "/e/left/_/", []],
+                [leftSchema.said, "/e/right/_/", []]]
+        request, atc = ipexApply(
+            hab=applicant, recp=issuer.pre, message="Swapped child schemas",
+            origin=template, artifacts=[left, right], modifiers=dict(dp=[plan]))
+        wire = bytearray(request.raw) + atc
+        Parser(version=Vrsn_2_0).parse(ims=wire, framed=False, exc=exc)
+        assert wire == bytearray()
+        assert hby.db.exns.get(keys=(request.said,)) is None
+
+
 def test_ipex_v2_offer_metadata_dag_binds_grant_nodes():
     """Offer metadata may expand into the same credential DAG in a Grant."""
     with (openHby(name="ipex-v2-offer-metadata-dag-holder",
