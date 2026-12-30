@@ -21,7 +21,7 @@ from ..kering import (Version, Vrsn_1_0, Ilks, Kinds, Roles, Schemes,
                       ValidationError, MissingEntryError, MissingSignatureError)
 from ..core import (Tholder, Diger, Prefixer, Number, Kevery, Parser, Revery,
                     Router, Counter, Salter, SealEvent, SealSource, SealLast,
-                    Codens, MtrDex, TraitDex, SeedCodeByVerferCode,
+                    Codens, Matter, MtrDex, TraitDex, SeedCodeByVerferCode,
                     messagize, exchange,)
 from ..core import eventing
 from ..recording import HabitatRecord, OobiRecord
@@ -2953,9 +2953,14 @@ class Hab(BaseHab):
 
         stem = self.name if self.ns is None else f"{self.ns}{self.name}"
         if secrecies:  # replay
+            if ncode is None:
+                # The keys created after the ingested ones carry the ingested keys' algorithm
+                # forward, for the same reason incept below defaults ncode to icode.
+                ncode = Matter(qb64=secrecies[-1][0]).code
             ipre, _ = self.mgr.ingest(secrecies,
                                       iridx=iridx,
                                       ncount=ncount,
+                                      ncode=ncode,
                                       stem=stem,
                                       transferable=transferable,
                                       temp=self.temp)
@@ -3082,7 +3087,11 @@ class Hab(BaseHab):
             # only statement of which algorithm this identifier signs with. Defaulting to
             # Ed25519 here would move a P-256 identifier onto a different curve mid-KEL, which
             # no verifier holding its certificate could survive.
-            ncode = SeedCodeByVerferCode.get(kever.verfers[0].code, MtrDex.Ed25519_Seed)
+            vcode = kever.verfers[0].code
+            if vcode not in SeedCodeByVerferCode:
+                raise ValueError(f"No seed code for verfer code = {vcode}, so rotation cannot"
+                                 f" carry this identifier's algorithm forward. Pass ncode.")
+            ncode = SeedCodeByVerferCode[vcode]
 
         try:
             verfers, digers = self.mgr.replay(pre=self.pre, erase=False)
