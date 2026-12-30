@@ -325,6 +325,8 @@ class Oobiery:
 
         self.cues = cues if cues is not None else decking.Deck()
         self.clients = dict()
+        self.hints = dict()  # name hint of a multi-OOBI, keyed by each URL it lists
+        self.passed = dict()  # when an answer last bought a Kevery escrow pass, by AID
         self.doers = [self.clienter, doing.doify(self.scoobiDo)]
 
     def registerReplyRoutes(self, router):
@@ -439,7 +441,10 @@ class Oobiery:
         There should be only one OOBIERY that minds the OOBI table, this should read from the table like an escrow"""
         for (url,), obr in self.hby.db.oobis.getTopItemIter():
             try:
-                # Don't process OOBIs we've already resolved or are in escrow being retried
+                # Skip only an OOBI that is resolved and also waiting in the retry escrow.
+                # A resolved OOBI queued again is fetched again: that is how a caller
+                # refreshes its key state, as KERIA's POST /oobis and config OOBIs at boot do.
+                # recordVerdict keeps a failed refresh from undoing the resolved verdict.
                 if ((fnd := self.hby.db.roobi.get(keys=(url,))) is not None and fnd.state == Result.resolved) and \
                         self.hby.db.eoobi.get(keys=(url,)) is not None:
                     logging.info(f"OOBI {url} already resolved, skipping")
@@ -448,25 +453,16 @@ class Oobiery:
 
                 purl = parse.urlparse(url)
 
+                # A name in the URL's query is only a hint from whoever wrote the URL. It
+                # stays out of obr.oobialias, which holds an alias the caller chose, and
+                # nameHint reads it when the answer is in.
                 if purl.path == "/oobi":  # Self and Blinded Introductions
-                    params = parse.parse_qs(purl.query)
-
-                    # If name is hinted in query string, use it as alias if not provided in OOBIRecord
-                    if "name" in params and obr.oobialias is None:
-                        obr.oobialias = params["name"][0]
-
                     self.request(url, obr)
 
                 elif (match := OOBI_RE.match(purl.path)) is not None:  # Full CID and optional EID
                     obr.cid = match.group("cid")
                     obr.eid = match.group("eid")
                     obr.role = match.group("role")
-                    params = parse.parse_qs(purl.query)
-
-                    # If name is hinted in query string, use it as alias if not provided in OOBIRecord
-                    if "name" in params and obr.oobialias is None:
-                        obr.oobialias = params["name"][0]
-
                     self.request(url, obr)
 
                 elif (match := DOOBI_RE.match(purl.path)) is not None:  # Full CID and optional EID
@@ -475,16 +471,149 @@ class Oobiery:
 
                 elif (match := WOOBI_RE.match(purl.path)) is not None:  # Well Known
                     obr.cid = match.group("cid")
-                    params = parse.parse_qs(purl.query)
-
-                    # If name is hinted in query string, use it as alias if not provided in OOBIRecord
-                    if "name" in params and obr.oobialias is None:
-                        obr.oobialias = params["name"][0]
-
                     self.request(url, obr)
 
             except ValueError as ex:
                 print(f"error requesting invalid OOBI URL {ex}", url)
+
+    # event escrows keyed by (pre, sn) whose events may yet be accepted
+    EventEscrows = ("ooes", "pses", "pwes", "pdes", "ldes")
+    # state of an OOBI waiting in the retry escrow for its escrowed events
+    Escrowed = "escrowed"
+
+    def nameHint(self, url):
+        """Return the name hinted in url's query, or in the query of the multi-OOBI that
+        listed url, or None.
+
+        Parameters:
+            url (str): the OOBI
+        """
+        names = parse.parse_qs(parse.urlparse(url).query).get("name")
+        return names[0] if names else self.hints.get(url)
+
+    # reply routes an OOBI answer carries that escrow when they precede their signer's KEL
+    ReplyRoutes = ("/end/role/add", "/end/role/cut", "/loc/scheme")
+
+    def evaluateAnswer(self, obr, body, aid=None):
+        """Return why a parsed CESR OOBI answer left the OOBI unresolved, or None.
+
+        The parser logs and discards what it cannot extract or verify, so success is evaluated
+        by what the answer left in the database, and an answer resolves only when a check
+        passes. It needs key state for the AID the OOBI names. When the OOBI names an
+        endpoint eid in a role, the AID must have authorized that eid in the role, and the
+        eid must have a location. A witness is authorized by the AID's key state, and any
+        other role by an end-role authorization. A witness OOBI that names no eid must
+        locate at least one of the AID's witnesses. An empty answer never resolves, nor does
+        a blind introduction whose answer names no AID. A data OOBI whose SAID names an
+        artifact other than an AID is not evaluated as a KEL.
+
+        Limitation: key state already held before the answer satisfies the check, so an
+        answer to a re-resolved OOBI that was discarded cannot be told from one that had
+        nothing new. Detecting stale key state is a watcher's job, not resolution's.
+
+        Parameters:
+            obr (OobiRecord): record of the OOBI whose answer was just parsed
+            body (bytes): the answer as received
+            aid (str|None): AID to evaluate the answer by, when the OOBI's record names none
+
+        Returns:
+            str|None: reason the OOBI is unresolved, or None when it resolved
+        """
+        if not body:
+            return "answer was empty"
+
+        aid = obr.cid or aid
+        if not aid:
+            if obr.said:  # a data OOBI naming an artifact other than an AID
+                return None
+            return "answer named no AID"
+
+        if aid not in self.hby.kevers:
+            return f"answer gave no key state for {aid}"
+
+        if obr.eid:
+            if not self.isAuthorized(aid, obr.role, obr.eid):
+                return f"{aid} has not authorized {obr.eid} as its {obr.role}"
+            if not self.isLocated(obr.eid):
+                return f"answer gave no location for {obr.role} {obr.eid}"
+
+        elif obr.role == Roles.witness and not any(
+                self.isLocated(wit) for wit in self.hby.kevers[aid].wits):
+            return f"answer gave no location for any witness of {aid}"
+
+        return None
+
+    def mayProcessEscrows(self, aid):
+        """Return whether an answer for aid may run a Kevery escrow pass now, and if so
+        record that it did. OOBIs for one AID get one pass per RetryDelay between them,
+        however many URLs a multi-OOBI lists for it.
+
+        Parameters:
+            aid (str): qb64 identifier prefix the answer is evaluated by
+        """
+        now = nowUTC()
+        last = self.passed.get(aid)
+        if last is not None and (now - last) <= datetime.timedelta(seconds=self.RetryDelay):
+            return False
+        self.passed[aid] = now
+        return True
+
+    def isAuthorized(self, cid, role, eid):
+        """Return whether cid has authorized eid as its endpoint in role.
+
+        Parameters:
+            cid (str): qb64 identifier prefix of the controller
+            role (str): endpoint role the OOBI names
+            eid (str): qb64 identifier prefix of the endpoint provider
+        """
+        if role == Roles.witness:
+            return eid in self.hby.kevers[cid].wits
+        if role == Roles.controller and eid == cid:
+            return True
+        end = self.hby.db.ends.get(keys=(cid, role, eid))
+        return bool(end and end.allowed)
+
+    def isLocated(self, eid):
+        """Return whether eid has an accepted location for any scheme.
+
+        Parameters:
+            eid (str): qb64 identifier prefix of the endpoint provider
+        """
+        return any(loc.url for _, loc in self.hby.db.locs.getTopItemIter(keys=(eid, "")))
+
+    def countEscrowedReplies(self):
+        """Return how many replies on the routes an OOBI answer carries wait in the reply
+        escrow for their signer's key state."""
+        return sum(1 for route in self.ReplyRoutes
+                   for _ in self.hby.db.rpes.getTopItemIter(keys=(route,)))
+
+    def recordVerdict(self, url, obr):
+        """Record obr as the verdict on the OOBI at url, unless obr failed and the OOBI is
+        already resolved. A resolved OOBI is fetched again to refresh key state, and a
+        failed refresh doesn't undo key state already accepted.
+
+        Parameters:
+            url (str): the OOBI
+            obr (OobiRecord): record carrying the new verdict in its state
+        """
+        self.hints.pop(url, None)
+        prior = self.hby.db.roobi.get(keys=(url,))
+        if (obr.state != Result.resolved and prior is not None
+                and prior.state == Result.resolved):
+            logger.error("OOBI %s: a refresh failed, keeping its resolved verdict", url)
+            return
+        self.hby.db.roobi.pin(keys=(url,), val=obr)
+
+    def countEscrowed(self, pre):
+        """Return how many events of pre are held in event escrows, whose key state may yet
+        arrive without a new answer, as when receipts or a delegator's seal come late or out
+        of order.
+
+        Parameters:
+            pre (str): qb64 identifier prefix
+        """
+        return sum(1 for name in self.EventEscrows
+                   for _ in getattr(self.hby.db, name).getAllItemIter(keys=pre))
 
     def processClients(self):
         """ Process Client responses by parsing the messages and removing the client/doer"""
@@ -509,23 +638,108 @@ class Oobiery:
                     print("invalid status for oobi response: {}".format(response["status"]))
                     self.hby.db.coobi.rem(keys=(url,))
                     obr.state = Result.failed
-                    self.hby.db.roobi.put(keys=(url,), val=obr)
+                    self.recordVerdict(url, obr)
 
                 elif response["headers"]["Content-Type"] in (
                     CESR_CONTENT_TYPE,
                     "application/json+cesr",
                     "application/cesr+json",
                 ):  # CESR Stream response to OOBI (canonical + legacy variants)
-                    self.parser.parse(ims=bytearray(response["body"]))
-                    if OOBI_AID_HEADER in response["headers"]:
-                        obr.cid = response["headers"][OOBI_AID_HEADER]
+                    # Each answer is its own CESR stream, so a genus/version code at the
+                    # head of an earlier answer must not govern this one; within the answer
+                    # it still governs every later message. Reset here rather than pass
+                    # version to parse: allParsator hands version to each groupParsator
+                    # call, and after an error in one message that would reset the version
+                    # for the rest of this answer.
+                    body = bytes(response["body"])
+                    header = (response["headers"].get(OOBI_AID_HEADER)
+                              if obr.cid is None else None)
+                    before = {pre: (pre in self.hby.kevers, self.countEscrowed(pre))
+                              for pre in (obr.cid, obr.said, header) if pre}
+                    rbefore = self.countEscrowedReplies()
+                    signers = {pre: pre in self.hby.kevers for pre in (obr.cid, obr.eid, header)
+                               if pre}  # AIDs whose escrowed replies this answer may complete
+                    self.parser.version = self.version
+                    self.parser.parse(ims=bytearray(body))
 
-                    if obr.oobialias is not None and obr.cid:
-                        self.org.update(pre=obr.cid, data=dict(alias=obr.oobialias, oobi=url))
+                    def delivered(pre):  # did this answer give key state or escrow for pre
+                        held, escrowed = before[pre]
+                        return ((pre in self.hby.kevers and not held)
+                                or self.countEscrowed(pre) > escrowed)
 
+                    evaluated = None  # AID the answer is evaluated by when the record names none
+                    if obr.cid is None and obr.said and (obr.said in self.hby.kevers
+                                                         or delivered(obr.said)):
+                        # /oobi/{aid} matches the data-OOBI pattern, so its AID arrives as
+                        # obr.said. Evaluate the answer as that AID's KEL only when the SAID
+                        # proves to be an AID, since a data OOBI may name another artifact.
+                        obr.cid = obr.said
+                    elif obr.cid is None and header:
+                        # The header is unsigned, so it may only name the AID of an OOBI
+                        # whose URL names none, never replace the one the URL names. It
+                        # binds an alias only to an AID this answer delivered: one already
+                        # held is used to evaluate the answer but stays out of the record.
+                        if before[header][0]:
+                            evaluated = header
+                        else:
+                            obr.cid = header
+
+                    aid = obr.cid or evaluated
                     self.hby.db.coobi.rem(keys=(url,))
-                    obr.state = Result.resolved
-                    self.hby.db.roobi.put(keys=(url,), val=obr)
+                    reason = self.evaluateAnswer(obr, body, aid=aid)
+                    if reason is not None and body and aid:
+                        # Escrow processing is global: each pass walks every escrow the node
+                        # holds. So an answer triggers at most one Kevery pass, and only for
+                        # events of its own AID that it escrowed, or on the one retry an
+                        # earlier escrowed answer earned. OOBIs for one AID get one Kevery
+                        # pass per RetryDelay between them. An answer triggers at most one
+                        # Revery pass, and only when it escrowed replies and also gave new key
+                        # state to the AID or endpoint that could have signed them. Kevery
+                        # goes first, since the key state it accepts may complete those replies.
+                        retried = obr.state == self.Escrowed
+                        rerun = False
+                        if (aid not in self.hby.kevers and (retried or delivered(aid))
+                                and self.mayProcessEscrows(aid)):
+                            self.parser.kvy.processEscrows()
+                            rerun = True
+                        if (self.countEscrowedReplies() > rbefore
+                                and any(pre in self.hby.kevers and not held
+                                        for pre, held in signers.items())):
+                            self.parser.rvy.processEscrowReply()
+                            rerun = True
+                        if rerun:
+                            reason = self.evaluateAnswer(obr, body, aid=aid)
+
+                        if reason is not None and aid not in self.hby.kevers:
+                            if not retried and delivered(aid):
+                                # this answer's events escrowed: not failed yet. Retry once
+                                # after RetryDelay, by when receipts or seals may have arrived.
+                                logger.info("OOBI %s: events of %s escrowed, will retry",
+                                            url, aid)
+                                obr.state = self.Escrowed
+                                obr.date = toIso8601(nowUTC())
+                                self.hby.db.eoobi.pin(keys=(url,), val=obr)
+                                continue
+                            elif retried:
+                                reason = f"events of {aid} still escrowed after a retry"
+
+                    self.hby.db.eoobi.rem(keys=(url,))
+                    if reason is None:
+                        hint = self.nameHint(url)
+                        if obr.cid and obr.oobialias is not None:  # the caller's own choice
+                            self.org.update(pre=obr.cid, data=dict(alias=obr.oobialias, oobi=url))
+                        elif (obr.cid and hint is not None
+                              and not (before[obr.cid][0]
+                                       and self.org.get(obr.cid) is not None)):
+                            # A hint comes from whoever wrote the URL, and an answer for an
+                            # AID already held proves nothing new, so the hint names only a
+                            # new contact. It never renames one or repoints its OOBI.
+                            self.org.update(pre=obr.cid, data=dict(alias=hint, oobi=url))
+                        obr.state = Result.resolved
+                    else:
+                        logger.error("OOBI %s did not resolve: %s", url, reason)
+                        obr.state = Result.failed
+                    self.recordVerdict(url, obr)
 
                 elif response["headers"]["Content-Type"] == "application/schema+json":  # Schema response to data OOBI
                     try:
@@ -541,7 +755,7 @@ class Oobiery:
 
                     obr.state = result
                     self.hby.db.coobi.rem(keys=(url,))
-                    self.hby.db.roobi.put(keys=(url,), val=obr)
+                    self.recordVerdict(url, obr)
 
                 elif response["headers"]["Content-Type"].startswith("application/json"):  # Unsigned rpy OOBI or Schema
 
@@ -555,7 +769,7 @@ class Oobiery:
 
                         obr.state = result
                         self.hby.db.coobi.rem(keys=(url,))
-                        self.hby.db.roobi.put(keys=(url,), val=obr)
+                        self.recordVerdict(url, obr)
                         continue
 
                     except (ValidationError, ValueError):
@@ -566,12 +780,12 @@ class Oobiery:
                     except ValueError:
                         obr.state = Result.failed
                         self.hby.db.coobi.rem(keys=(url,))
-                        self.hby.db.roobi.put(keys=(url,), val=obr)
+                        self.recordVerdict(url, obr)
                         continue
                     if not serder.ked['t'] == Ilks.rpy:
                         obr.state = Result.failed
                         self.hby.db.coobi.rem(keys=(url,))
-                        self.hby.db.roobi.put(keys=(url,), val=obr)
+                        self.recordVerdict(url, obr)
 
                     elif serder.ked['r'] in ('/oobi/witness', '/oobi/controller'):
                         self.processMultiOobiRpy(url, serder, obr)
@@ -579,12 +793,12 @@ class Oobiery:
                     else:
                         obr.state = Result.failed
                         self.hby.db.coobi.rem(keys=(url,))
-                        self.hby.db.roobi.put(keys=(url,), val=obr)
+                        self.recordVerdict(url, obr)
 
                 else:
                     self.hby.db.coobi.rem(keys=(url,))
                     obr.state = Result.failed
-                    self.hby.db.roobi.put(keys=(url,), val=obr)
+                    self.recordVerdict(url, obr)
                     logger.error("invalid content type for oobi response: {}"
                                  .format(response["headers"]["Content-Type"]))
 
@@ -606,7 +820,7 @@ class Oobiery:
             if complete:
                 obr.state = result
                 self.hby.db.coobi.rem(keys=(url,))
-                self.hby.db.roobi.put(keys=(url,), val=obr)
+                self.recordVerdict(url, obr)
 
     def processRetries(self):
         """ Process Client responses by parsing the messages and removing the client/doer"""
@@ -639,9 +853,12 @@ class Oobiery:
         urls = data["urls"]
         mobr.urls = urls
 
+        hint = self.nameHint(url)
         for murl in urls:
             obr = OobiRecord(date=nowIso8601())
             obr.oobialias = mobr.oobialias
+            if hint is not None:
+                self.hints[murl] = hint
             obr.cid = mobr.cid
             self.hby.db.oobis.put(keys=(murl,), val=obr)
 
